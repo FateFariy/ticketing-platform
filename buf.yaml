@@ -1,0 +1,7 @@
+version: v2
+modules:
+  - path: proto
+# lint 全部关闭
+breaking:
+  use:
+    - FILE
