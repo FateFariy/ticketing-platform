@@ -1,0 +1,70 @@
+// Package api 定义 user 服务的 HTTP 协议层
+package api
+
+import (
+	"context"
+	"net/http"
+
+	"github.com/swiftbit/ticketing-platform/pkg/common"
+)
+
+// HTTPServer HTTP 协议层的业务接口，方法签名统一为 ctx + 请求 DTO -> 响应 DTO, error；无数据体的接口仅返回 error
+type HTTPServer interface {
+	// Register 用户注册
+	Register(ctx context.Context, req *RegisterReq) (*RegisterResp, error)
+
+	// Login 用户登录
+	Login(ctx context.Context, req *LoginReq) (*LoginResp, error)
+
+	// Logout 用户登出
+	Logout(ctx context.Context, req *LogoutReq) error
+
+	// GetUser 查询用户
+	GetUser(ctx context.Context, req *GetUserReq) (*GetUserResp, error)
+
+	// UpdatePassword 修改密码
+	UpdatePassword(ctx context.Context, req *UpdatePasswordReq) error
+
+	// AddTicketUser 新增购票人
+	AddTicketUser(ctx context.Context, req *AddTicketUserReq) (*AddTicketUserResp, error)
+
+	// ListTicketUser 购票人列表
+	ListTicketUser(ctx context.Context, req *ListTicketUserReq) (*ListTicketUserResp, error)
+
+	// DeleteTicketUser 删除购票人
+	DeleteTicketUser(ctx context.Context, req *DeleteTicketUserReq) error
+}
+
+// RegisterHandler POST /user/register —— 用户注册
+func RegisterHandler(srv HTTPServer) http.HandlerFunc { return common.BindHandler(srv.Register) }
+
+// LoginHandler POST /user/login —— 用户登录
+func LoginHandler(srv HTTPServer) http.HandlerFunc { return common.BindHandler(srv.Login) }
+
+// LogoutHandler POST /user/logout —— 用户登出
+func LogoutHandler(srv HTTPServer) http.HandlerFunc { return common.BindErrHandler(srv.Logout) }
+
+// GetUserHandler POST /user/get/id —— 查询用户
+func GetUserHandler(srv HTTPServer) http.HandlerFunc {
+	return common.BindHandler(srv.GetUser)
+}
+
+// UpdatePasswordHandler POST /user/update/password —— 修改登录密码
+func UpdatePasswordHandler(srv HTTPServer) http.HandlerFunc {
+	return common.BindErrHandler(srv.UpdatePassword)
+}
+
+// AddTicketUserHandler POST /ticket/user/add —— 新增购票人
+func AddTicketUserHandler(srv HTTPServer) http.HandlerFunc {
+	return common.BindHandler(srv.AddTicketUser)
+}
+
+// ListTicketUserHandler POST /ticket/user/list —— 购票人列表
+func ListTicketUserHandler(srv HTTPServer) http.HandlerFunc {
+	return common.BindHandler(srv.ListTicketUser)
+}
+
+// DeleteTicketUserHandler POST /ticket/user/delete —— 删除购票人
+func DeleteTicketUserHandler(srv HTTPServer) http.HandlerFunc {
+	return common.BindErrHandler(srv.DeleteTicketUser)
+}

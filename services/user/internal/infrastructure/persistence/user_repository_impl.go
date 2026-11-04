@@ -10,6 +10,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/swiftbit/ticketing-platform/pkg/common"
+	"github.com/swiftbit/ticketing-platform/pkg/infra"
 	"github.com/swiftbit/ticketing-platform/pkg/utils"
 	"github.com/swiftbit/ticketing-platform/services/user/internal/domain/adapter"
 	"github.com/swiftbit/ticketing-platform/services/user/internal/domain/model/entity"
@@ -19,7 +20,7 @@ import (
 
 // UserRepositoryImpl 基于 GORM 的 UserRepository 实现
 type UserRepositoryImpl struct {
-	db *gorm.DB
+	*infra.TxManager
 }
 
 // 编译期断言：实现领域端口接口
@@ -27,7 +28,7 @@ var _ adapter.UserRepository = (*UserRepositoryImpl)(nil)
 
 // NewUserRepository 构造 user 域仓储
 func NewUserRepository(db *gorm.DB) *UserRepositoryImpl {
-	return &UserRepositoryImpl{db: db}
+	return &UserRepositoryImpl{TxManager: infra.NewTxManager(db)}
 }
 
 // InsertUser 插入用户；UserId 为零时生成雪花 ID 并回写；手机号唯一冲突返回 ErrUserExist，其他错误原样包装
@@ -46,7 +47,7 @@ func (r *UserRepositoryImpl) InsertUser(ctx context.Context, u *entity.User) err
 		IdNumber: u.IdNumber,
 		Address:  u.Address,
 	}
-	if err := r.db.WithContext(ctx).Create(&row).Error; err != nil {
+	if err := r.DBWithContext(ctx).Create(&row).Error; err != nil {
 		if isDuplicateKey(err) {
 			return fmt.Errorf("插入用户 %s: %w", u.Mobile, errorx.ErrUserExist)
 		}
@@ -58,7 +59,7 @@ func (r *UserRepositoryImpl) InsertUser(ctx context.Context, u *entity.User) err
 // SelectUserById 按 ID 查询用户；不存在返回 ErrUserNotFound
 func (r *UserRepositoryImpl) SelectUserById(ctx context.Context, UserId int64) (*entity.User, error) {
 	var u entity.User
-	err := r.db.WithContext(ctx).Model(&model.User{}).
+	err := r.DBWithContext(ctx).Model(&model.User{}).
 		Where("user_id = ?", UserId).
 		First(&u).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -73,7 +74,7 @@ func (r *UserRepositoryImpl) SelectUserById(ctx context.Context, UserId int64) (
 // SelectUserByMobile 按手机号查询用户；不存在返回 ErrUserNotFound
 func (r *UserRepositoryImpl) SelectUserByMobile(ctx context.Context, mobile string) (*entity.User, error) {
 	var u entity.User
-	err := r.db.WithContext(ctx).Model(&model.User{}).
+	err := r.DBWithContext(ctx).Model(&model.User{}).
 		Where("mobile = ?", mobile).
 		First(&u).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -87,7 +88,7 @@ func (r *UserRepositoryImpl) SelectUserByMobile(ctx context.Context, mobile stri
 
 // UpdateUserPasswordById 按 ID 更新密码散列；影响行数为 0 返回 ErrUserNotFound
 func (r *UserRepositoryImpl) UpdateUserPasswordById(ctx context.Context, UserId int64, password string) error {
-	result := r.db.WithContext(ctx).Model(&model.User{}).
+	result := r.DBWithContext(ctx).Model(&model.User{}).
 		Where("user_id = ?", UserId).
 		Update("password", password)
 	if result.Error != nil {
@@ -108,7 +109,7 @@ func (r *UserRepositoryImpl) InsertTicketUser(ctx context.Context, tu *entity.Ti
 		IdType:   tu.IdType,
 		IdNumber: tu.IdNumber,
 	}
-	if err := r.db.WithContext(ctx).Create(&row).Error; err != nil {
+	if err := r.DBWithContext(ctx).Create(&row).Error; err != nil {
 		return fmt.Errorf("插入购票人（用户 %d）: %w", tu.UserId, err)
 	}
 	tu.ID = row.ID
@@ -118,7 +119,7 @@ func (r *UserRepositoryImpl) InsertTicketUser(ctx context.Context, tu *entity.Ti
 // SelectTicketUsersByUserId 列出用户名下购票人，按 id 升序；空结果返回空切片
 func (r *UserRepositoryImpl) SelectTicketUsersByUserId(ctx context.Context, UserId int64) ([]*entity.TicketUser, error) {
 	var list []*entity.TicketUser
-	if err := r.db.WithContext(ctx).Model(&model.TicketUser{}).
+	if err := r.DBWithContext(ctx).Model(&model.TicketUser{}).
 		Where("user_id = ?", UserId).
 		Order("id").
 		Find(&list).Error; err != nil {
@@ -129,7 +130,7 @@ func (r *UserRepositoryImpl) SelectTicketUsersByUserId(ctx context.Context, User
 
 // DeleteTicketUserById 软删除购票人；影响行数为 0 返回 ErrTicketUserNotFound
 func (r *UserRepositoryImpl) DeleteTicketUserById(ctx context.Context, TicketUserId int64) error {
-	result := r.db.WithContext(ctx).
+	result := r.DBWithContext(ctx).
 		Where("id = ?", TicketUserId).
 		Delete(&model.TicketUser{})
 	if result.Error != nil {
@@ -147,7 +148,7 @@ func (r *UserRepositoryImpl) CountValidTicketUserByIds(ctx context.Context, User
 		return 0, nil
 	}
 	var cnt int64
-	if err := r.db.WithContext(ctx).
+	if err := r.DBWithContext(ctx).
 		Model(&model.TicketUser{}).
 		Where("user_id = ? AND id IN ?", UserId, ids).
 		Count(&cnt).Error; err != nil {
