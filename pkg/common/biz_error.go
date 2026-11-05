@@ -6,7 +6,7 @@ import (
 	"fmt"
 )
 
-// 10xxx 通用错误段：所有服务共享，不得重复定义
+// 1001~1099 通用错误段：所有服务共享，不得重复定义
 var (
 	ErrInvalidParam = NewBizError(1001, "参数错误")
 	ErrInternal     = NewBizError(1002, "服务内部错误")
@@ -45,8 +45,7 @@ func (e *BizError) Error() string { return fmt.Sprintf("[%d] %s", e.Code, e.Msg)
 // Unwrap 获取原始底层错误
 func (e *BizError) Unwrap() error { return e.Err }
 
-// Format 以 args 填充 Msg 中的占位符，返回新实例
-// 返回副本而非原地改写，避免并发请求互相覆盖哨兵的错误信息
+// Format 以 args 填充 Msg 中的占位符，返回新实例，返回副本而非原地改写，避免并发请求互相覆盖哨兵的错误信息
 func (e *BizError) Format(args ...any) *BizError {
 	return &BizError{
 		Code: e.Code,

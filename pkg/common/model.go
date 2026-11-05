@@ -15,9 +15,9 @@ type Model struct {
 }
 
 type AuditModel struct {
-	CreateTime time.Time             `gorm:"column:create_time;type:datetime;autoCreateTime"`
-	UpdateTime time.Time             `gorm:"column:update_time;type:datetime;autoUpdateTime"`
-	Deleted    soft_delete.DeletedAt `gorm:"column:deleted;softDelete:flag"`
+	CreatedAt time.Time             `gorm:"column:created_at;type:datetime;autoCreateTime"`
+	UpdatedAt time.Time             `gorm:"column:updated_at;type:datetime;autoUpdateTime"`
+	Deleted   soft_delete.DeletedAt `gorm:"column:deleted;softDelete:flag"`
 }
 
 func (m *Model) BeforeCreate(tx *gorm.DB) error {
