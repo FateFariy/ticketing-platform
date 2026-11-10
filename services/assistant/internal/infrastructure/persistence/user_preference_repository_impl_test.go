@@ -1,0 +1,139 @@
+package persistence
+
+import (
+	"context"
+	"strings"
+	"testing"
+
+	"github.com/DATA-DOG/go-sqlmock"
+
+	"github.com/swiftbit/ticketing-platform/pkg/infra"
+	"github.com/swiftbit/ticketing-platform/services/assistant/internal/domain/model/entity"
+	"github.com/swiftbit/ticketing-platform/services/assistant/internal/domain/model/enum"
+)
+
+// newUserPreference 构造一条偏好实体
+func newUserPreference() *entity.UserPreference {
+	return &entity.UserPreference{
+		PreferenceId: "f-1",
+		UserId:       "u-1",
+		Schema:       "genre",
+		Slot:         enum.SlotGenrePrefer,
+		Value:        "话剧",
+		Polarity:     enum.PreferencePolarityPrefer,
+		Content:      "我平时更喜欢看话剧",
+	}
+}
+
+func TestDeleteUserPreference_WithValue(t *testing.T) {
+	db, mock, captured := newMockDB(t)
+	mock.ExpectExec(`DELETE FROM .*user_preference.* WHERE \(user_id = \? AND slot = \?\) AND value = \?.*`).
+		WithArgs("u-1", "genre_prefer", "话剧").
+		WillReturnResult(sqlmock.NewResult(0, 1))
+
+	rows, err := NewUserPreferenceRepository(infra.NewTxManager(db)).
+		DeleteUserPreference(context.Background(), "u-1", enum.SlotGenrePrefer, "话剧")
+	if err != nil {
+		t.Fatalf("删除偏好失败: %v", err)
+	}
+	if rows != 1 {
+		t.Fatalf("期望受影响 1 行，实际 %d 行", rows)
+	}
+	// 物理删除：不得出现软删条件
+	assertSQLContains(t, (*captured)[0], "DELETE FROM", "`user_preference`", "WHERE (user_id = ? AND slot = ?) AND value = ?")
+	if strings.Contains((*captured)[0], "`deleted`") {
+		t.Fatalf("物理删除不应带软删条件，实际: %s", (*captured)[0])
+	}
+}
+
+func TestDeleteUserPreference_WithoutValue(t *testing.T) {
+	db, mock, captured := newMockDB(t)
+	mock.ExpectExec(`DELETE FROM .*user_preference.* WHERE user_id = \? AND slot = \?.*`).
+		WithArgs("u-1", "genre_prefer").
+		WillReturnResult(sqlmock.NewResult(0, 3))
+
+	rows, err := NewUserPreferenceRepository(infra.NewTxManager(db)).
+		DeleteUserPreference(context.Background(), "u-1", enum.SlotGenrePrefer, "")
+	if err != nil {
+		t.Fatalf("清空槽位失败: %v", err)
+	}
+	if rows != 3 {
+		t.Fatalf("期望受影响 3 行，实际 %d 行", rows)
+	}
+	sql := (*captured)[0]
+	assertSQLContains(t, sql, "DELETE FROM", "user_id = ? AND slot = ?")
+	if strings.Contains(sql, "value = ?") {
+		t.Fatalf("value 为空时不应追加 value 条件，实际: %s", sql)
+	}
+}
+
+func TestDeleteUserPreference_ZeroRowIsSuccess(t *testing.T) {
+	db, mock, _ := newMockDB(t)
+	mock.ExpectExec(`DELETE FROM .*user_preference.* WHERE \(user_id = \? AND slot = \?\) AND value = \?.*`).
+		WithArgs("u-1", "artist_avoid", "某艺人").
+		WillReturnResult(sqlmock.NewResult(0, 0))
+
+	rows, err := NewUserPreferenceRepository(infra.NewTxManager(db)).
+		DeleteUserPreference(context.Background(), "u-1", enum.SlotArtistAvoid, "某艺人")
+	if err != nil {
+		t.Fatalf("0 行删除应视为成功，实际错误: %v", err)
+	}
+	if rows != 0 {
+		t.Fatalf("期望受影响 0 行，实际 %d 行", rows)
+	}
+}
+
+func TestDeleteUserPreferenceById(t *testing.T) {
+	tests := []struct {
+		name         string
+		userId       string
+		preferenceId string
+		rows         int64
+	}{
+		{name: "本人单条删除命中", userId: "u-1", preferenceId: "f-1", rows: 1},
+		{name: "他人偏好不影响", userId: "u-2", preferenceId: "f-1", rows: 0},
+		{name: "不存在的偏好幂等成功", userId: "u-1", preferenceId: "f-missing", rows: 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			db, mock, captured := newMockDB(t)
+			mock.ExpectExec(`DELETE FROM .*user_preference.* WHERE .*preference_id = \? AND user_id = \?.*`).
+				WithArgs(tt.preferenceId, tt.userId).
+				WillReturnResult(sqlmock.NewResult(0, tt.rows))
+
+			rows, err := NewUserPreferenceRepository(infra.NewTxManager(db)).
+				DeleteUserPreferenceById(context.Background(), tt.userId, tt.preferenceId)
+			if err != nil {
+				t.Fatalf("按 ID 删除偏好失败: %v", err)
+			}
+			if rows != tt.rows {
+				t.Fatalf("期望受影响 %d 行，实际 %d 行", tt.rows, rows)
+			}
+			sql := (*captured)[0]
+			assertSQLContains(t, sql, "DELETE FROM", "`user_preference`", "preference_id = ?", "user_id = ?")
+			if strings.Contains(sql, "`deleted`") {
+				t.Fatalf("物理删除不应带软删条件，实际: %s", sql)
+			}
+		})
+	}
+}
+
+func TestUpsertUserPreference_ConflictColumns(t *testing.T) {
+	db, mock, captured := newMockDB(t)
+	mock.ExpectExec(`INSERT INTO .*user_preference.* ON DUPLICATE KEY UPDATE .*`).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+
+	if err := NewUserPreferenceRepository(infra.NewTxManager(db)).UpsertUserPreference(context.Background(), newUserPreference()); err != nil {
+		t.Fatalf("写入偏好失败: %v", err)
+	}
+	if len(*captured) != 1 {
+		t.Fatalf("期望 1 条 SQL，实际 %d 条", len(*captured))
+	}
+	sql := (*captured)[0]
+	assertSQLContains(t, sql, "INSERT INTO", "`user_preference`", "ON DUPLICATE KEY UPDATE")
+	for _, column := range []string{"`polarity`", "`content`", "`updated_at`"} {
+		if !strings.Contains(sql, column+"=") {
+			t.Fatalf("冲突更新缺少列 %s，实际: %s", column, sql)
+		}
+	}
+}

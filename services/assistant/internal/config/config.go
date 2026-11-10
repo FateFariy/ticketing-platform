@@ -1,0 +1,87 @@
+// Package config 承载 assistant 服务的运行时配置
+package config
+
+import (
+	"time"
+
+	pkgconfig "github.com/swiftbit/ticketing-platform/pkg/config"
+)
+
+// Config assistant 服务运行时配置
+type Config struct {
+	pkgconfig.BaseConfig                  // Http / Rpc / Auth / Mysql / Redis / Grpc 基础块
+	LLM                  LLMConf          // 对话模型配置
+	Agent                AgentConf        // 智能体循环配置
+	Memory               MemoryConf       // 长期记忆配置
+	Conversation         ConversationConf // 会话租约配置
+	History              HistoryConf      // 历史轮次回放配置
+	Behavior             BehaviorConf     // 行为信号拉取配置
+	Search               SearchConf       // 节目检索条数配置
+	Rank                 RankConf         // 排序权重配置
+	Relax                RelaxConf        // 条件放宽配置
+}
+
+// LLMConf 对话模型配置
+type LLMConf struct {
+	Provider           string        `json:",optional"`    // 模型供应商标识
+	Model              string        `json:",optional"`    // 主模型名
+	BaseURL            string        `json:",optional"`    // OpenAI 兼容接口地址
+	APIKey             string        `json:",optional"`    // 接口密钥，生产由环境变量注入
+	FallbackModel      string        `json:",optional"`    // 主模型失败时的降级模型名
+	Timeout            time.Duration `json:",default=60s"` // 单次请求超时
+	MaxConcurrency     int           `json:",default=2"`   // 单实例最大并发请求数
+	MinIntervalSeconds int           `json:",default=1"`   // 相邻请求最小间隔（秒）
+	MaxRetries         int           `json:",default=2"`   // 失败重试次数
+}
+
+// AgentConf 智能体循环配置
+type AgentConf struct {
+	MaxStep int `json:",default=12"` // 单轮最大推理步数
+}
+
+// MemoryConf 长期记忆配置
+type MemoryConf struct {
+	Enabled        bool          `json:",default=true"` // 是否启用长期记忆
+	ExtractTimeout time.Duration `json:",default=5s"`   // 偏好抽取超时
+}
+
+// ConversationConf 会话租约配置
+type ConversationConf struct {
+	LeaseTTL      time.Duration `json:",default=90s"` // 会话占用租约有效期
+	TouchInterval time.Duration `json:",default=30s"` // 租约续期间隔
+}
+
+// HistoryConf 历史轮次回放配置
+type HistoryConf struct {
+	HistoryRounds int `json:",default=6"` // 回放的历史轮次数
+}
+
+// BehaviorConf 行为信号单用户拉取：Limit 为默认条数，MaxLimit 为 Request 超限时的截断上限
+type BehaviorConf struct {
+	CacheTTL time.Duration `json:",default=5m"` // 行为信号缓存有效期
+	Limit    int           `json:",default=20"` // 默认拉取条数
+	MaxLimit int           `json:",default=50"` // 请求超限时的截断上限
+}
+
+// SearchConf 检索条数：初始 limit 与翻倍重查上限
+type SearchConf struct {
+	Limit    int32 `json:",default=20"` // 初始检索条数
+	MaxLimit int32 `json:",default=40"` // 翻倍重查上限
+}
+
+// RankConf 权重以十进制字符串声明，Build 内解析为 common.Decimal，避免 float64 进入计算
+type RankConf struct {
+	Relevance    string `json:",default=0.35"` // 语义相关度权重
+	Wishlist     string `json:",default=0.15"` // 收藏信号权重
+	History      string `json:",default=0.12"` // 观看历史权重
+	Preference   string `json:",default=0.08"` // 偏好权重
+	Availability string `json:",default=0.20"` // 余票可用性权重
+	Timing       string `json:",default=0.10"` // 时间匹配权重
+	Repeat       string `json:",default=0.10"` // 重复推荐惩罚权重
+}
+
+// RelaxConf 条件放宽配置
+type RelaxConf struct {
+	DateWidenDays int      `json:",default=3"` // 日期窗口放宽天数
+	MetroCities   []string `json:",optional"`  // 可放宽的周边城市
+}
