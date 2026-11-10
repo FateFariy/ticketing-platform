@@ -33,3 +33,15 @@ type UserRepository interface {
 	// CountValidTicketUserByIds 统计给定 ID 中归属该 UserId 且未删除的购票人数量
 	CountValidTicketUserByIds(ctx context.Context, UserId int64, TicketUserIds []int64) (int64, error)
 }
+
+// WishlistRepository wishlist 表的收藏关系仓储端口
+type WishlistRepository interface {
+	// InsertWishlist 插入收藏关系；复合主键冲突视为成功，不改写已有记录
+	InsertWishlist(ctx context.Context, wishlist *entity.Wishlist) error
+
+	// ListWishlistByUserId 按用户列出收藏关系，按 created_at DESC, program_id DESC 排序，limit 由实现按默认 20、上限 50 收敛
+	ListWishlistByUserId(ctx context.Context, userId int64, limit int) ([]*entity.Wishlist, error)
+
+	// DeleteWishlist 物理删除收藏关系；影响 0 行视为成功
+	DeleteWishlist(ctx context.Context, wishlist *entity.Wishlist) error
+}

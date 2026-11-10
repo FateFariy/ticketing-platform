@@ -33,18 +33,20 @@ func Build(c *config.Config) (*infra.Server, error) {
 	db := infra.NewMySQL(c.Mysql)
 	logx.Infof("[user] MySQL 已连接")
 
-	// 3. 仓储 → 登录状态端口 → 组合领域逻辑（HTTP 与 gRPC 共用同一实例）
+	// 3. 仓储 → 登录状态端口 → 收藏仓储 → 组合领域逻辑（HTTP 与 gRPC 共用同一实例）
 	repo := persistence.NewUserRepository(db)
+	wishlistRepo := persistence.NewWishlistRepository(db)
 	loginStateStore := cache.NewLoginStateStore(rdb)
-	userLogic := logic.NewUserLogic(repo, loginStateStore, c.Auth.Secret, c.Auth.Expire)
 
-	// 4. 构造 HTTP 业务实现并注册 8 个业务路由
+	userLogic := logic.NewUserLogic(repo, wishlistRepo, loginStateStore, c.Auth.Secret, c.Auth.Expire)
+
+	// 4. 构造 HTTP 业务实现并注册 11 个业务路由（含 3 个收藏端点）
 	userSvc := handler.NewUserService(userLogic)
 	httpSrv := infra.NewHTTPServer(c.Http, func(s *rest.Server) {
 		api.RegisterHandlers(s, userSvc)
 	})
 
-	// 5. 构造 gRPC Server 并注册 User 服务（下单链路依赖 VerifyTicketUser）
+	// 5. 构造 gRPC Server 并注册 User 服务（下单链路依赖 VerifyTicketUser，助手消费 ListWishlist）
 	rpcSrv := infra.NewRPCServer(c.Rpc, func(g *grpc.Server) {
 		pb.RegisterUserServer(g, userrpc.NewUserRpcServer(userLogic))
 	})

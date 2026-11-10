@@ -86,3 +86,27 @@ func (r *UpdatePasswordReq) Validate() error {
 	}
 	return nil
 }
+
+// Validate 校验添加收藏请求参数
+func (r *AddWishlistReq) Validate() error {
+	if r.UserId <= 0 || r.ProgramId <= 0 {
+		return errors.New("userId 与 programId 必须大于 0")
+	}
+	return nil
+}
+
+// Validate 校验取消收藏请求参数
+func (r *DeleteWishlistReq) Validate() error {
+	if r.UserId <= 0 || r.ProgramId <= 0 {
+		return errors.New("userId 与 programId 必须大于 0")
+	}
+	return nil
+}
+
+// Validate 校验收藏清单请求参数
+func (r *ListWishlistReq) Validate() error {
+	if r.UserId <= 0 {
+		return errors.New("userId 必须大于 0")
+	}
+	return nil
+}

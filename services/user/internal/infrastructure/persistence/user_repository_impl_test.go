@@ -107,7 +107,7 @@ func TestSelectUserById_NotFound(t *testing.T) {
 		WithArgs(int64(123), int64(0), 1).
 		WillReturnRows(sqlmock.NewRows([]string{
 			"user_id", "name", "rel_name", "mobile", "gender", "password",
-			"id_number", "address", "create_time", "update_time", "deleted",
+			"id_number", "address", "created_at", "updated_at", "deleted",
 		}))
 
 	got, err := repo.SelectUserById(context.Background(), 123)
@@ -129,7 +129,7 @@ func TestSelectTicketUsersByUserId_FiltersDeleted(t *testing.T) {
 
 	now := time.Now()
 	rows := sqlmock.NewRows([]string{
-		"id", "user_id", "rel_name", "id_type", "id_number", "create_time", "update_time", "deleted",
+		"id", "user_id", "rel_name", "id_type", "id_number", "created_at", "updated_at", "deleted",
 	}).
 		AddRow(int64(11), int64(1001), "张三", int32(1), "110101199001011234", now, now, int64(0)).
 		AddRow(int64(12), int64(1001), "李四", int32(5), "E12345678", now, now, int64(0))

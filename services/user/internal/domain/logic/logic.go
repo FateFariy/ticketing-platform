@@ -44,9 +44,22 @@ type TicketUserLogic interface {
 	VerifyTicketUser(ctx context.Context, UserId int64, TicketUserIds []int64) error
 }
 
-// UserLogic user 域组合接口，聚合三个角色能力
+// WishlistLogic 收藏角色：添加、取消与按用户隔离的清单查询
+type WishlistLogic interface {
+	// AddWishlist 添加收藏；重复收藏返回成功且不改写已有记录
+	AddWishlist(ctx context.Context, wishlist *entity.Wishlist) error
+
+	// ListWishlist 列出用户名下的收藏关系；limit 由仓储按默认 20、上限 50 收敛，空结果返回非 nil 空切片
+	ListWishlist(ctx context.Context, userId int64, limit int) ([]*entity.Wishlist, error)
+
+	// DeleteWishlist 取消收藏；关系不存在返回成功
+	DeleteWishlist(ctx context.Context, userId, programId int64) error
+}
+
+// UserLogic user 域组合接口，聚合四个角色能力
 type UserLogic interface {
 	UserAuthLogic
 	UserInfoLogic
 	TicketUserLogic
+	WishlistLogic
 }

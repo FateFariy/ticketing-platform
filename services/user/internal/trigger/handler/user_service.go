@@ -107,3 +107,26 @@ func (s *UserService) ListTicketUser(ctx context.Context, req *api.ListTicketUse
 func (s *UserService) DeleteTicketUser(ctx context.Context, req *api.DeleteTicketUserReq) error {
 	return s.userLogic.Delete(ctx, req.TicketUserId)
 }
+
+// AddWishlist 添加节目收藏
+func (s *UserService) AddWishlist(ctx context.Context, req *api.AddWishlistReq) error {
+	return s.userLogic.AddWishlist(ctx, &entity.Wishlist{UserId: req.UserId, ProgramId: req.ProgramId})
+}
+
+// DeleteWishlist 取消节目收藏
+func (s *UserService) DeleteWishlist(ctx context.Context, req *api.DeleteWishlistReq) error {
+	return s.userLogic.DeleteWishlist(ctx, req.UserId, req.ProgramId)
+}
+
+// ListWishlist 查询收藏节目清单，只返回 programId
+func (s *UserService) ListWishlist(ctx context.Context, req *api.ListWishlistReq) (*api.ListWishlistResp, error) {
+	list, err := s.userLogic.ListWishlist(ctx, req.UserId, req.Limit)
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]int64, 0, len(list))
+	for _, wishlist := range list {
+		ids = append(ids, wishlist.ProgramId)
+	}
+	return &api.ListWishlistResp{ProgramIds: ids}, nil
+}

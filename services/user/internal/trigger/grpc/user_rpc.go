@@ -9,18 +9,22 @@ import (
 	"github.com/swiftbit/ticketing-platform/services/user/internal/domain/logic"
 )
 
-// UserRpcServer 实现 pb.UserServer 接口；目前仅暴露下单前的购票人校验
+// UserRpcServer 实现 pb.UserServer 接口；暴露下单前的购票人校验与只读收藏清单
 type UserRpcServer struct {
 	pb.UnimplementedUserServer
 
 	ticketUserLogic logic.TicketUserLogic // 购票人角色接口，gRPC 只依赖该最小接口
+	wishlistLogic   logic.WishlistLogic   // 收藏角色接口
 }
 
 var _ pb.UserServer = (*UserRpcServer)(nil)
 
-// NewUserRpcServer 构造 gRPC handler
-func NewUserRpcServer(ticketUserLogic logic.TicketUserLogic) *UserRpcServer {
-	return &UserRpcServer{ticketUserLogic: ticketUserLogic}
+// NewUserRpcServer 构造 gRPC handler；两个角色由同一个组合领域服务提供
+func NewUserRpcServer(userLogic logic.UserLogic) *UserRpcServer {
+	return &UserRpcServer{
+		ticketUserLogic: userLogic,
+		wishlistLogic:   userLogic,
+	}
 }
 
 // VerifyTicketUser 校验购票人集合全部归属于该用户且未删除，供下单链路前置调用
@@ -42,4 +46,25 @@ func (s *UserRpcServer) VerifyTicketUser(ctx context.Context, req *pb.VerifyTick
 	}
 
 	return &pb.VerifyTicketUserResp{Code: 0, Msg: "ok"}, nil
+}
+
+// ListWishlist 只读返回该用户的 programId 列表，字段、顺序与有界规则与 HTTP 清单一致
+func (s *UserRpcServer) ListWishlist(ctx context.Context, req *pb.ListWishlistReq) (*pb.ListWishlistResp, error) {
+	var bizErr *common.BizError
+	if req.GetUserId() <= 0 {
+		bizErr = common.ErrInvalidParam
+		return &pb.ListWishlistResp{Code: int32(bizErr.Code), Msg: bizErr.Msg}, nil
+	}
+
+	list, err := s.wishlistLogic.ListWishlist(ctx, req.GetUserId(), int(req.GetLimit()))
+	if err != nil {
+		bizErr = common.AsBizError(err)
+		return &pb.ListWishlistResp{Code: int32(bizErr.Code), Msg: bizErr.Msg}, nil
+	}
+
+	ids := make([]int64, 0, len(list))
+	for _, wishlist := range list {
+		ids = append(ids, wishlist.ProgramId)
+	}
+	return &pb.ListWishlistResp{Code: 0, Msg: "ok", ProgramIds: ids}, nil
 }

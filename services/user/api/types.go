@@ -88,3 +88,26 @@ type ListTicketUserResp struct {
 type DeleteTicketUserReq struct {
 	TicketUserId int64 `path:"ticketUserId"` // 待删除的购票人 ID
 }
+
+// AddWishlistReq 添加节目收藏请求
+type AddWishlistReq struct {
+	UserId    int64 `json:"userId"`    // 用户 ID
+	ProgramId int64 `json:"programId"` // 节目 ID
+}
+
+// DeleteWishlistReq 取消节目收藏请求
+type DeleteWishlistReq struct {
+	ProgramId int64 `path:"programId"` // 节目 ID
+	UserId    int64 `form:"userId"`    // 用户 ID
+}
+
+// ListWishlistReq 收藏清单请求
+type ListWishlistReq struct {
+	UserId int64 `form:"userId"`           // 用户 ID
+	Limit  int   `form:"limit,default=20"` // 返回条数，默认取 20、上限 50
+}
+
+// ListWishlistResp 收藏清单响应
+type ListWishlistResp struct {
+	ProgramIds []int64 `json:"programIds"` // 节目 ID 列表，按收藏创建时间倒序
+}

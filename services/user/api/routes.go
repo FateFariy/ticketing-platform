@@ -6,7 +6,7 @@ import (
 	"github.com/zeromicro/go-zero/rest"
 )
 
-// RegisterHandlers 注册 user 服务的全部 HTTP 路由，公共前缀 /api/v1 由 rest.WithPrefix 统一挂载。
+// RegisterHandlers 注册 user 服务的全部 HTTP 路由，公共前缀 /api/v1 由 rest.WithPrefix 统一挂载
 func RegisterHandlers(server *rest.Server, srv HTTPServer) {
 	server.AddRoutes([]rest.Route{
 		// 用户账号相关端点
@@ -20,5 +20,10 @@ func RegisterHandlers(server *rest.Server, srv HTTPServer) {
 		{Method: http.MethodGet, Path: "/ticket-users", Handler: ListTicketUserHandler(srv)},
 		{Method: http.MethodPost, Path: "/ticket-users", Handler: AddTicketUserHandler(srv)},
 		{Method: http.MethodDelete, Path: "/ticket-users/:ticketUserId", Handler: DeleteTicketUserHandler(srv)},
+
+		// 收藏相关端点
+		{Method: http.MethodPost, Path: "/wishlists", Handler: AddWishlistHandler(srv)},
+		{Method: http.MethodDelete, Path: "/wishlists/:programId", Handler: DeleteWishlistHandler(srv)},
+		{Method: http.MethodGet, Path: "/wishlists", Handler: ListWishlistHandler(srv)},
 	}, rest.WithPrefix("/api/v1"))
 }
