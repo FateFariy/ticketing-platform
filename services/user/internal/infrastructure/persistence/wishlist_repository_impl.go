@@ -14,12 +14,6 @@ import (
 	"github.com/swiftbit/ticketing-platform/services/user/internal/infrastructure/persistence/model"
 )
 
-// 收藏清单的有界取值，由仓储在分页前收敛
-const (
-	defaultWishlistLimit = 20 // 未提供 limit 时取 20
-	maxWishlistLimit     = 50 // limit 上限
-)
-
 // WishlistRepositoryImpl 基于 GORM 的 WishlistRepository 实现
 type WishlistRepositoryImpl struct {
 	*infra.TxManager
@@ -56,19 +50,13 @@ func (r *WishlistRepositoryImpl) DeleteWishlist(ctx context.Context, wishlist *e
 	return nil
 }
 
-// ListWishlistByUserId 按用户列出收藏关系，按 created_at DESC, program_id DESC 排序并受 limit 封顶
+// ListWishlistByUserId 按用户列出收藏关系，按 created_at DESC, program_id DESC 排序
 func (r *WishlistRepositoryImpl) ListWishlistByUserId(ctx context.Context, userId int64, limit int) ([]*entity.Wishlist, error) {
-	if limit <= 0 {
-		limit = defaultWishlistLimit
-	}
-	pageSize := utils.Clamp(limit, 1, maxWishlistLimit)
-
 	var list []*entity.Wishlist
 	if err := r.DBWithContext(ctx).Model(&model.Wishlist{}).
-		Select("user_id", "program_id").
 		Where("user_id = ?", userId).
 		Order("created_at DESC, program_id DESC").
-		Scopes(utils.Paginate(1, pageSize)).
+		Scopes(utils.Paginate(1, limit)).
 		Find(&list).Error; err != nil {
 		return nil, fmt.Errorf("查询收藏清单（用户 %d）: %w", userId, err)
 	}

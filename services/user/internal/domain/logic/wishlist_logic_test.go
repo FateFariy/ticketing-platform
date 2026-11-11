@@ -140,19 +140,3 @@ func TestWishlist_List_OnlyOwn(t *testing.T) {
 		t.Fatalf("清单 = %v, 期望 [11 12]", ids)
 	}
 }
-
-func TestWishlist_List_Empty(t *testing.T) {
-	repo := newFakeWishlistRepo()
-	instance := NewWishlistLogicImpl(repo)
-
-	list, err := instance.ListWishlist(context.Background(), 7, 0)
-	if err != nil {
-		t.Fatalf("ListWishlist: %v", err)
-	}
-	if list == nil {
-		t.Fatal("空结果应为非 nil 空切片")
-	}
-	if len(list) != 0 {
-		t.Fatalf("空结果长度 = %d, 期望 0", len(list))
-	}
-}

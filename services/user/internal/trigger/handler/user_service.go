@@ -4,6 +4,7 @@ package handler
 import (
 	"context"
 
+	"github.com/swiftbit/ticketing-platform/pkg/utils"
 	"github.com/swiftbit/ticketing-platform/services/user/api"
 	"github.com/swiftbit/ticketing-platform/services/user/internal/domain/logic"
 	"github.com/swiftbit/ticketing-platform/services/user/internal/domain/model/entity"
@@ -120,13 +121,14 @@ func (s *UserService) DeleteWishlist(ctx context.Context, req *api.DeleteWishlis
 
 // ListWishlist 查询收藏节目清单，只返回 programId
 func (s *UserService) ListWishlist(ctx context.Context, req *api.ListWishlistReq) (*api.ListWishlistResp, error) {
+	if req.Limit <= 0 {
+		req.Limit = 20
+	}
+	req.Limit = min(req.Limit, 50)
 	list, err := s.userLogic.ListWishlist(ctx, req.UserId, req.Limit)
 	if err != nil {
 		return nil, err
 	}
-	ids := make([]int64, 0, len(list))
-	for _, wishlist := range list {
-		ids = append(ids, wishlist.ProgramId)
-	}
+	ids := utils.Map(list, func(item *entity.Wishlist) int64 { return item.ProgramId })
 	return &api.ListWishlistResp{ProgramIds: ids}, nil
 }

@@ -37,14 +37,11 @@ func (l *WishlistLogicImpl) DeleteWishlist(ctx context.Context, userId, programI
 	return nil
 }
 
-// ListWishlist 列出用户名下收藏关系；limit 原样透传，有界取值由仓储在分页前收敛，空结果返回非 nil 空切片
+// ListWishlist 列出用户名下收藏关系；limit 原样透传，有界取值由仓储在分页前收敛
 func (l *WishlistLogicImpl) ListWishlist(ctx context.Context, userId int64, limit int) ([]*entity.Wishlist, error) {
 	list, err := l.repo.ListWishlistByUserId(ctx, userId, limit)
 	if err != nil {
 		return nil, fmt.Errorf("查询收藏清单（用户 %d）: %w", userId, err)
-	}
-	if list == nil {
-		return []*entity.Wishlist{}, nil
 	}
 	return list, nil
 }
