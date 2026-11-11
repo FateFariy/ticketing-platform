@@ -1,0 +1,115 @@
+// Package handler 实现 program 服务的 HTTP 业务入口
+package handler
+
+import (
+	"context"
+
+	"github.com/swiftbit/ticketing-platform/pkg/utils"
+	"github.com/swiftbit/ticketing-platform/services/program/api"
+	"github.com/swiftbit/ticketing-platform/services/program/internal/domain/logic"
+	"github.com/swiftbit/ticketing-platform/services/program/internal/domain/model/aggregate"
+	"github.com/swiftbit/ticketing-platform/services/program/internal/domain/model/entity"
+	"github.com/swiftbit/ticketing-platform/services/program/internal/domain/model/vo"
+)
+
+// ProgramService program 服务的 HTTP 业务实现
+type ProgramService struct {
+	programLogic logic.ProgramLogic
+}
+
+var _ api.HTTPServer = (*ProgramService)(nil)
+
+// NewProgramService 构造 HTTP 业务实现
+func NewProgramService(programLogic logic.ProgramLogic) *ProgramService {
+	return &ProgramService{programLogic: programLogic}
+}
+
+// SearchPrograms 多条件检索已上架节目
+func (s *ProgramService) SearchPrograms(ctx context.Context, req *api.SearchProgramsReq) (*api.SearchProgramsResp, error) {
+	q, err := vo.NewProgramQuery(&vo.SearchProgramsParams{
+		Keyword:  req.Keyword,
+		City:     req.City,
+		Genres:   req.Genres,
+		Venues:   req.Venues,
+		Artists:  req.Artists,
+		DateFrom: req.DateFrom,
+		DateTo:   req.DateTo,
+		PriceMin: req.PriceMin,
+		PriceMax: req.PriceMax,
+		Page:     req.Page,
+		PageSize: req.PageSize,
+	})
+	if err != nil {
+		return nil, err
+	}
+	summaries, total, err := s.programLogic.SearchPrograms(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	return &api.SearchProgramsResp{Programs: utils.Map(summaries, toSummaryItem), Total: total}, nil
+}
+
+// GetProgramDetail 查询节目详情
+func (s *ProgramService) GetProgramDetail(ctx context.Context, req *api.GetProgramDetailReq) (*api.GetProgramDetailResp, error) {
+	detail, err := s.programLogic.GetProgramDetail(ctx, req.ProgramId)
+	if err != nil {
+		return nil, err
+	}
+	return &api.GetProgramDetailResp{
+		Program: &api.ProgramDetailItem{
+			ProgramSummaryItem: toSummaryItem(detail),
+			Description:        detail.Program.Description,
+		},
+	}, nil
+}
+
+// Remain 查询票档实时余量
+func (s *ProgramService) Remain(ctx context.Context, req *api.RemainReq) (*api.RemainResp, error) {
+	remain, err := s.programLogic.Remain(ctx, req.ProgramId, req.TicketCategoryId)
+	if err != nil {
+		return nil, err
+	}
+	return &api.RemainResp{Remain: remain}, nil
+}
+
+// toSummaryItem 把领域聚合转换为 HTTP DTO，字符串格式化在此处完成
+func toSummaryItem(agg *aggregate.Program) *api.ProgramSummaryItem {
+	if agg == nil || agg.Program == nil {
+		return nil
+	}
+	categories := utils.Map(agg.Categories, func(item *entity.TicketCategory) *api.ProgramCategoryItem {
+		return &api.ProgramCategoryItem{
+			TicketCategoryId: item.ID,
+			Name:             item.Name,
+			Price:            item.Price,
+			Total:            item.Total,
+			Remain:           agg.Remains[item.ID],
+			ShowTimeId:       item.ShowTimeId,
+		}
+	})
+	showTimeItems := utils.Map(agg.ShowTimes, func(item *entity.ShowTime) *api.ShowTimeItem {
+		return &api.ShowTimeItem{
+			ShowTimeId: item.ID,
+			ShowTime:   utils.FormatDateTime(item.ShowTime),
+		}
+	})
+	showTime := ""
+	if len(agg.ShowTimes) > 0 {
+		showTime = utils.FormatDateTime(agg.ShowTimes[0].ShowTime)
+	}
+	return &api.ProgramSummaryItem{
+		ProgramId:     agg.Program.ID,
+		Title:         agg.Program.Title,
+		City:          agg.Program.City,
+		Venue:         agg.Program.Venue,
+		Artists:       utils.CloneNonNil(agg.Program.Artists),
+		Genres:        utils.CloneNonNil(agg.Program.Genres),
+		Listed:        agg.Program.Listed,
+		SaleStartTime: utils.FormatDateTime(agg.Program.SaleStartTime),
+		LimitPerUser:  agg.Program.LimitPerUser,
+		ShowTime:      showTime,
+		MinPrice:      agg.MinPrice,
+		ShowTimes:     showTimeItems,
+		Categories:    categories,
+	}
+}

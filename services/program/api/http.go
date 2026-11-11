@@ -1,10 +1,35 @@
-// Package api 定义 program 服务的 HTTP 协议层（骨架占位）
 package api
 
-import "github.com/zeromicro/go-zero/rest"
+import (
+	"context"
+	"net/http"
 
-// HTTPServer program 服务 HTTP 接入层接口（骨架占位，待补齐业务方法）
-type HTTPServer interface{}
+	"github.com/swiftbit/ticketing-platform/pkg/common"
+)
 
-// RegisterHandlers 注册 program 服务 HTTP 路由（骨架占位，暂无业务路由）
-func RegisterHandlers(server *rest.Server, srv HTTPServer) {}
+// HTTPServer program 服务 HTTP 接入层接口
+type HTTPServer interface {
+	// SearchPrograms 多条件检索已上架节目
+	SearchPrograms(ctx context.Context, req *SearchProgramsReq) (*SearchProgramsResp, error)
+
+	// GetProgramDetail 查询节目详情
+	GetProgramDetail(ctx context.Context, req *GetProgramDetailReq) (*GetProgramDetailResp, error)
+
+	// Remain 查询票档实时余量
+	Remain(ctx context.Context, req *RemainReq) (*RemainResp, error)
+}
+
+// SearchProgramsHandler GET /programs —— 多条件检索已上架节目
+func SearchProgramsHandler(srv HTTPServer) http.HandlerFunc {
+	return common.BindHandler(srv.SearchPrograms)
+}
+
+// GetProgramDetailHandler GET /programs/:programId —— 节目详情
+func GetProgramDetailHandler(srv HTTPServer) http.HandlerFunc {
+	return common.BindHandler(srv.GetProgramDetail)
+}
+
+// RemainHandler GET /programs/:programId/categories/:ticketCategoryId/remain —— 票档实时余量
+func RemainHandler(srv HTTPServer) http.HandlerFunc {
+	return common.BindHandler(srv.Remain)
+}

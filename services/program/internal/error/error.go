@@ -4,7 +4,7 @@ package error
 import "github.com/swiftbit/ticketing-platform/pkg/common"
 
 var (
-	ErrProgramNotFound        = common.NewBizError(3001, "活动不存在")
+	ErrProgramNotFound        = common.NewBizError(3001, "节目不存在")
 	ErrSeatNotFound           = common.NewBizError(3002, "座位不存在")
 	ErrRemainNotEnough        = common.NewBizError(3003, "余票不足")
 	ErrSeatOccupied           = common.NewBizError(3004, "座位已锁定")
