@@ -1,0 +1,27 @@
+// Package adapter 定义 program 领域端口
+package adapter
+
+import (
+	"context"
+
+	"github.com/swiftbit/ticketing-platform/services/program/internal/domain/model/entity"
+	"github.com/swiftbit/ticketing-platform/services/program/internal/domain/model/vo"
+)
+
+// ProgramRepository 节目只读仓储端口
+type ProgramRepository interface {
+	// SearchPrograms 按检索条件与分页取已上架节目，返回命中总数
+	SearchPrograms(ctx context.Context, q *vo.ProgramQuery) ([]*entity.Program, int64, error)
+
+	// ListProgramsByIds 按 ID 批量取回，不按下架状态过滤
+	ListProgramsByIds(ctx context.Context, programIds []int64) ([]*entity.Program, error)
+
+	// SelectProgramById 取单个节目；不存在返回 ErrProgramNotFound
+	SelectProgramById(ctx context.Context, programId int64) (*entity.Program, error)
+
+	// ListShowTimesByProgramIds 按节目 ID 分组返回场次
+	ListShowTimesByProgramIds(ctx context.Context, programIds []int64) (map[int64][]*entity.ShowTime, error)
+
+	// ListCategoriesByProgramIds 按节目 ID 分组返回票档
+	ListCategoriesByProgramIds(ctx context.Context, programIds []int64) (map[int64][]*entity.TicketCategory, error)
+}
