@@ -5,8 +5,6 @@ import (
 	"context"
 	"fmt"
 
-	"gorm.io/gorm"
-
 	"github.com/swiftbit/ticketing-platform/pkg/infra"
 	"github.com/swiftbit/ticketing-platform/pkg/utils"
 	"github.com/swiftbit/ticketing-platform/services/user/internal/domain/adapter"
@@ -23,8 +21,8 @@ type WishlistRepositoryImpl struct {
 var _ adapter.WishlistRepository = (*WishlistRepositoryImpl)(nil)
 
 // NewWishlistRepository 构造收藏关系仓储
-func NewWishlistRepository(db *gorm.DB) *WishlistRepositoryImpl {
-	return &WishlistRepositoryImpl{TxManager: infra.NewTxManager(db)}
+func NewWishlistRepository(tx *infra.TxManager) *WishlistRepositoryImpl {
+	return &WishlistRepositoryImpl{TxManager: tx}
 }
 
 // InsertWishlist 插入收藏关系；复合主键冲突（MySQL 1062）视为成功，不发起任何列改写

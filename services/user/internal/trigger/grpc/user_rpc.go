@@ -36,15 +36,12 @@ func NewUserRpcServer(userLogic logic.UserLogic) *UserRpcServer {
 //
 // 领域层已完成去重与 COUNT 比对，此处只做编排与码值透传
 func (s *UserRpcServer) VerifyTicketUser(ctx context.Context, req *pb.VerifyTicketUserReq) (*pb.VerifyTicketUserResp, error) {
-	var bizErr *common.BizError
 	if req.GetUserId() <= 0 || len(req.GetTicketUserIds()) == 0 {
-		bizErr = common.ErrInvalidParam
-		return &pb.VerifyTicketUserResp{Code: int32(bizErr.Code), Msg: bizErr.Msg}, nil
+		return verifyError(common.ErrInvalidParam), nil
 	}
 
 	if err := s.ticketUserLogic.VerifyTicketUser(ctx, req.GetUserId(), req.GetTicketUserIds()); err != nil {
-		bizErr = common.AsBizError(err)
-		return &pb.VerifyTicketUserResp{Code: int32(bizErr.Code), Msg: bizErr.Msg}, nil
+		return verifyError(err), nil
 	}
 
 	return &pb.VerifyTicketUserResp{Code: 0, Msg: "ok"}, nil
@@ -52,17 +49,26 @@ func (s *UserRpcServer) VerifyTicketUser(ctx context.Context, req *pb.VerifyTick
 
 // ListWishlist 只读返回该用户的 programId 列表，字段、顺序与有界规则与 HTTP 清单一致
 func (s *UserRpcServer) ListWishlist(ctx context.Context, req *pb.ListWishlistReq) (*pb.ListWishlistResp, error) {
-	var bizErr *common.BizError
 	if req.GetUserId() <= 0 {
-		bizErr = common.ErrInvalidParam
-		return &pb.ListWishlistResp{Code: int32(bizErr.Code), Msg: bizErr.Msg}, nil
+		return wishlistError(common.ErrInvalidParam), nil
 	}
 
 	list, err := s.wishlistLogic.ListWishlist(ctx, req.GetUserId(), int(req.GetLimit()))
 	if err != nil {
-		bizErr = common.AsBizError(err)
-		return &pb.ListWishlistResp{Code: int32(bizErr.Code), Msg: bizErr.Msg}, nil
+		return wishlistError(err), nil
 	}
 	ids := utils.Map(list, func(item *entity.Wishlist) int64 { return item.ProgramId })
 	return &pb.ListWishlistResp{Code: 0, Msg: "ok", ProgramIds: ids}, nil
+}
+
+// verifyError 把领域错误归一为校验响应
+func verifyError(err error) *pb.VerifyTicketUserResp {
+	code, msg := common.CodeMsg(err)
+	return &pb.VerifyTicketUserResp{Code: code, Msg: msg}
+}
+
+// wishlistError 把领域错误归一为收藏清单响应
+func wishlistError(err error) *pb.ListWishlistResp {
+	code, msg := common.CodeMsg(err)
+	return &pb.ListWishlistResp{Code: code, Msg: msg}
 }

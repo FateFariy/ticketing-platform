@@ -12,6 +12,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/schema"
 
+	"github.com/swiftbit/ticketing-platform/pkg/infra"
 	"github.com/swiftbit/ticketing-platform/services/user/internal/domain/model/entity"
 	errorx "github.com/swiftbit/ticketing-platform/services/user/internal/error"
 )
@@ -43,7 +44,7 @@ func newTestDB(t *testing.T) (*gorm.DB, sqlmock.Sqlmock) {
 // TestInsertUser_DuplicateMobile 验证唯一索引冲突被转换为 ErrUserExist
 func TestInsertUser_DuplicateMobile(t *testing.T) {
 	db, mock := newTestDB(t)
-	repo := NewUserRepository(db)
+	repo := NewUserRepository(infra.NewTxManager(db))
 
 	mock.ExpectExec("INSERT INTO .user.").
 		WillReturnError(&gomysql.MySQLError{Number: 1062, Message: "Duplicate entry '13800138000' for key 'uk_mobile'"})
@@ -60,7 +61,7 @@ func TestInsertUser_DuplicateMobile(t *testing.T) {
 // TestInsertUser_Success 验证插入成功时生成非零 UserId 并回写入参实体
 func TestInsertUser_Success(t *testing.T) {
 	db, mock := newTestDB(t)
-	repo := NewUserRepository(db)
+	repo := NewUserRepository(infra.NewTxManager(db))
 
 	u := &entity.User{Name: "张三", Mobile: "13800138000"}
 	mock.ExpectExec("INSERT INTO .user.").
@@ -80,7 +81,7 @@ func TestInsertUser_Success(t *testing.T) {
 // TestInsertTicketUser_Success 验证插入成功时主键由公共模型 BeforeCreate 生成雪花并回写入参实体
 func TestInsertTicketUser_Success(t *testing.T) {
 	db, mock := newTestDB(t)
-	repo := NewUserRepository(db)
+	repo := NewUserRepository(infra.NewTxManager(db))
 
 	tu := &entity.TicketUser{UserId: 1001, RelName: "李四", IdType: 1, IdNumber: "110101199001011234"}
 	mock.ExpectExec("INSERT INTO .ticket_user.").
@@ -100,7 +101,7 @@ func TestInsertTicketUser_Success(t *testing.T) {
 // TestSelectUserById_NotFound 验证查询未命中返回 ErrUserNotFound，且软删除条件由 GORM 自动追加
 func TestSelectUserById_NotFound(t *testing.T) {
 	db, mock := newTestDB(t)
-	repo := NewUserRepository(db)
+	repo := NewUserRepository(infra.NewTxManager(db))
 
 	mock.ExpectQuery("SELECT .+ FROM .user. WHERE user_id = \\? AND .+ = \\? ORDER BY .+ LIMIT \\?").
 		// First 会追加软删除条件（deleted = 0）与 ORDER BY 主键、LIMIT ?（第三个参数）
@@ -125,7 +126,7 @@ func TestSelectUserById_NotFound(t *testing.T) {
 // TestSelectTicketUsersByUserId_FiltersDeleted 验证查询不手写状态条件，软删除由 GORM 自动过滤且结果正确转换
 func TestSelectTicketUsersByUserId_FiltersDeleted(t *testing.T) {
 	db, mock := newTestDB(t)
-	repo := NewUserRepository(db)
+	repo := NewUserRepository(infra.NewTxManager(db))
 
 	now := time.Now()
 	rows := sqlmock.NewRows([]string{
@@ -155,7 +156,7 @@ func TestSelectTicketUsersByUserId_FiltersDeleted(t *testing.T) {
 // TestCountValidTicketUserByIds_EmptyIDs 验证空 ids 直接返回 0 且不发起任何查询
 func TestCountValidTicketUserByIds_EmptyIDs(t *testing.T) {
 	db, mock := newTestDB(t)
-	repo := NewUserRepository(db)
+	repo := NewUserRepository(infra.NewTxManager(db))
 
 	cnt, err := repo.CountValidTicketUserByIds(context.Background(), 1001, nil)
 	if err != nil {
@@ -172,7 +173,7 @@ func TestCountValidTicketUserByIds_EmptyIDs(t *testing.T) {
 // TestDeleteTicketUserById_NotAffected 验证影响 0 行时返回 ErrTicketUserNotFound
 func TestDeleteTicketUserById_NotAffected(t *testing.T) {
 	db, mock := newTestDB(t)
-	repo := NewUserRepository(db)
+	repo := NewUserRepository(infra.NewTxManager(db))
 
 	mock.ExpectExec("UPDATE .ticket_user. SET .+ WHERE id = \\? AND .+ = \\?").
 		// SET 的 deleted 时间戳由 GORM 软删除自动写入，无法预知具体值；随后是 WHERE 的 id 与 deleted 条件

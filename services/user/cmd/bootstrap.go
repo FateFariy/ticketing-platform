@@ -34,8 +34,8 @@ func Build(c *config.Config) (*infra.Server, error) {
 	logx.Infof("[user] MySQL 已连接")
 
 	// 3. 仓储 → 登录状态端口 → 收藏仓储 → 组合领域逻辑（HTTP 与 gRPC 共用同一实例）
-	repo := persistence.NewUserRepository(db)
-	wishlistRepo := persistence.NewWishlistRepository(db)
+	repo := persistence.NewUserRepository(infra.NewTxManager(db))
+	wishlistRepo := persistence.NewWishlistRepository(infra.NewTxManager(db))
 	loginStateStore := cache.NewLoginStateStore(rdb)
 
 	userLogic := logic.NewUserLogic(repo, wishlistRepo, loginStateStore, c.Auth.Secret, c.Auth.Expire)

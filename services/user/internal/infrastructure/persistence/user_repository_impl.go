@@ -27,8 +27,8 @@ type UserRepositoryImpl struct {
 var _ adapter.UserRepository = (*UserRepositoryImpl)(nil)
 
 // NewUserRepository 构造 user 域仓储
-func NewUserRepository(db *gorm.DB) *UserRepositoryImpl {
-	return &UserRepositoryImpl{TxManager: infra.NewTxManager(db)}
+func NewUserRepository(tx *infra.TxManager) *UserRepositoryImpl {
+	return &UserRepositoryImpl{TxManager: tx}
 }
 
 // InsertUser 插入用户；UserId 为零时生成雪花 ID 并回写；手机号唯一冲突返回 ErrUserExist，其他错误原样包装

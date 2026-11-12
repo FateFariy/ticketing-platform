@@ -8,6 +8,7 @@ import (
 	gomysql "github.com/go-sql-driver/mysql"
 	"gorm.io/gorm"
 
+	"github.com/swiftbit/ticketing-platform/pkg/infra"
 	"github.com/swiftbit/ticketing-platform/services/user/internal/domain/model/entity"
 )
 
@@ -25,7 +26,7 @@ func TestInsertWishlist_DuplicateKey(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			db, mock := newTestDB(t)
-			repo := NewWishlistRepository(db)
+			repo := NewWishlistRepository(infra.NewTxManager(db))
 
 			mock.ExpectExec("INSERT INTO .wishlist. ").WillReturnError(c.err)
 
@@ -42,7 +43,7 @@ func TestInsertWishlist_DuplicateKey(t *testing.T) {
 
 func TestDeleteWishlist_ZeroRows(t *testing.T) {
 	db, mock := newTestDB(t)
-	repo := NewWishlistRepository(db)
+	repo := NewWishlistRepository(infra.NewTxManager(db))
 
 	mock.ExpectExec("DELETE FROM .wishlist. WHERE user_id = \\? AND program_id = \\?").
 		WithArgs(int64(1001), int64(2001)).
@@ -58,7 +59,7 @@ func TestDeleteWishlist_ZeroRows(t *testing.T) {
 
 func TestListWishlistByUserId_OrderedAndLimited(t *testing.T) {
 	db, mock := newTestDB(t)
-	repo := NewWishlistRepository(db)
+	repo := NewWishlistRepository(infra.NewTxManager(db))
 
 	rows := sqlmock.NewRows([]string{"user_id", "program_id"}).
 		AddRow(int64(1001), int64(2003)).
@@ -100,7 +101,7 @@ func TestListWishlistByUserId_LimitNormalized(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			db, mock := newTestDB(t)
-			repo := NewWishlistRepository(db)
+			repo := NewWishlistRepository(infra.NewTxManager(db))
 
 			mock.ExpectQuery("SELECT .+ FROM .wishlist. WHERE user_id = \\? ORDER BY created_at DESC, program_id DESC LIMIT \\?").
 				WithArgs(int64(1001), c.want).
