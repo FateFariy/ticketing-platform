@@ -2,11 +2,9 @@ package vo
 
 // RunInput 单轮生成的模型入参
 type RunInput struct {
-	SystemPrompt string         `json:"systemPrompt"`
-	History      []*MessagePair `json:"history"`
-	MemoryBlock  string         `json:"memoryBlock"`
-	Message      string         `json:"message"`
-	Tools        []string       `json:"tools"`
+	History     []*MessagePair `json:"history"`
+	MemoryBlock string         `json:"memoryBlock"`
+	Message     string         `json:"message"`
 }
 
 // RunResult 单轮生成结果

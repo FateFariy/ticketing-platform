@@ -23,13 +23,26 @@ func ConversationContextFrom(ctx context.Context) (*ConversationContext, bool) {
 
 type emitterContextKey struct{}
 
-// WithEmitter 把事件发射口写入 ctx
+// WithEmitter 把本轮事件发射口写入 ctx
 func WithEmitter(ctx context.Context, e Emitter) context.Context {
 	return context.WithValue(ctx, emitterContextKey{}, e)
 }
 
-// EmitterFrom 从 ctx 取事件发射口，未命中返回 false
+// EmitterFrom 从 ctx 取本轮发射口
 func EmitterFrom(ctx context.Context) (Emitter, bool) {
 	e, ok := ctx.Value(emitterContextKey{}).(Emitter)
 	return e, ok
+}
+
+type memoryBlockContextKey struct{}
+
+// WithMemoryBlock 把本轮长期记忆注入块写入 ctx
+func WithMemoryBlock(ctx context.Context, block string) context.Context {
+	return context.WithValue(ctx, memoryBlockContextKey{}, block)
+}
+
+// MemoryBlockFrom 从 ctx 取长期记忆注入块，未命中返回空串
+func MemoryBlockFrom(ctx context.Context) string {
+	block, _ := ctx.Value(memoryBlockContextKey{}).(string)
+	return block
 }

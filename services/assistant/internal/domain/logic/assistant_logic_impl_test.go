@@ -42,12 +42,12 @@ func cloneConversation(c *entity.Conversation) *entity.Conversation {
 	return &clone
 }
 
-func (f *fakeConversationRepo) SelectConversationById(_ context.Context, conversationId string) (*entity.Conversation, error) {
+func (f *fakeConversationRepo) SelectConversationById(_ context.Context, conversationId, userId string) (*entity.Conversation, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	conv, ok := f.conversations[conversationId]
-	if !ok {
-		return nil, nil
+	if !ok || conv.UserId != userId {
+		return nil, errorx.ErrRunNotFound
 	}
 	return cloneConversation(conv), nil
 }
@@ -102,78 +102,94 @@ func (f *fakeConversationRepo) deleteCount() int {
 	return f.deleteCalls
 }
 
-// fakeMessageRepo 消息仓储替身，按 seq 倒序返回并按会话过滤
-type fakeMessageRepo struct {
+// fakeTurnRepo 会话轮次仓储替身，按创建时间倒序返回并按会话过滤
+type fakeTurnRepo struct {
 	mu          sync.Mutex
-	messages    []*entity.ConversationMessage
+	turns       []*entity.ConversationTurn
 	insertErrAt int
 	insertCalls int
+	updateCalls int
+	updateErr   error
 	listLimits  []int
 }
 
-var _ adapter.ConversationMessageRepository = (*fakeMessageRepo)(nil)
+var _ adapter.ConversationTurnRepository = (*fakeTurnRepo)(nil)
 
-func newFakeMessageRepo() *fakeMessageRepo {
-	return &fakeMessageRepo{}
+func newFakeTurnRepo() *fakeTurnRepo {
+	return &fakeTurnRepo{}
 }
 
-func (f *fakeMessageRepo) SelectNextMessageSeq(_ context.Context, conversationId string) (int64, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	var maxSeq int64
-	for _, m := range f.messages {
-		if m.ConversationId == conversationId && m.Seq > maxSeq {
-			maxSeq = m.Seq
-		}
-	}
-	return maxSeq + 1, nil
-}
-
-func (f *fakeMessageRepo) InsertMessage(_ context.Context, turn *entity.ConversationMessage) error {
+func (f *fakeTurnRepo) InsertTurn(_ context.Context, turn *entity.ConversationTurn) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.insertCalls++
 	if f.insertErrAt > 0 && f.insertCalls == f.insertErrAt {
-		return errors.New("写入消息失败")
+		return errors.New("写入轮次失败")
 	}
 	clone := *turn
-	f.messages = append(f.messages, &clone)
+	if clone.CreatedAt.IsZero() {
+		clone.CreatedAt = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC).Add(time.Duration(f.insertCalls) * time.Second)
+	}
+	f.turns = append(f.turns, &clone)
 	return nil
 }
 
-func (f *fakeMessageRepo) ListMessageByConversation(_ context.Context, userId, conversationId string, limit int) ([]*entity.ConversationMessage, error) {
+func (f *fakeTurnRepo) UpdateTurnAnswer(_ context.Context, conversationId, turnId, answer string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.updateCalls++
+	if f.updateErr != nil {
+		return f.updateErr
+	}
+	for _, turn := range f.turns {
+		if turn.TurnId == turnId && turn.ConversationId == conversationId {
+			turn.Answer = answer
+			return nil
+		}
+	}
+	return nil
+}
+
+func (f *fakeTurnRepo) ListTurnByConversation(_ context.Context, _, conversationId string, limit int) ([]*entity.ConversationTurn, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.listLimits = append(f.listLimits, limit)
 	if limit <= 0 {
-		return []*entity.ConversationMessage{}, nil
+		return []*entity.ConversationTurn{}, nil
 	}
-	matched := make([]*entity.ConversationMessage, 0, len(f.messages))
-	for _, m := range f.messages {
-		if m.ConversationId == conversationId {
-			clone := *m
-			matched = append(matched, &clone)
+	matched := make([]*entity.ConversationTurn, 0, len(f.turns))
+	for i := len(f.turns) - 1; i >= 0; i-- {
+		if f.turns[i].ConversationId != conversationId {
+			continue
 		}
+		clone := *f.turns[i]
+		matched = append(matched, &clone)
 	}
-	sort.Slice(matched, func(i, j int) bool { return matched[i].Seq > matched[j].Seq })
+	sort.SliceStable(matched, func(i, j int) bool { return matched[i].CreatedAt.After(matched[j].CreatedAt) })
 	if len(matched) > limit {
 		matched = matched[:limit]
 	}
 	return matched, nil
 }
 
-func (f *fakeMessageRepo) snapshot() []*entity.ConversationMessage {
+func (f *fakeTurnRepo) snapshot() []*entity.ConversationTurn {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	out := make([]*entity.ConversationMessage, 0, len(f.messages))
-	for _, m := range f.messages {
-		clone := *m
+	out := make([]*entity.ConversationTurn, 0, len(f.turns))
+	for _, turn := range f.turns {
+		clone := *turn
 		out = append(out, &clone)
 	}
 	return out
 }
 
-func (f *fakeMessageRepo) lastListLimit() int {
+func (f *fakeTurnRepo) updateCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.updateCalls
+}
+
+func (f *fakeTurnRepo) lastListLimit() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if len(f.listLimits) == 0 {
@@ -194,9 +210,6 @@ type fakeRunRepo struct {
 	terminalRowsSet    bool
 	terminalStoreState enum.RunStatus
 	partialCalls       int
-	cancelledCalls     int
-	cancelledRows      int64
-	cancelledRowsSet   bool
 }
 
 var _ adapter.AgentRunRepository = (*fakeRunRepo)(nil)
@@ -270,20 +283,6 @@ func (f *fakeRunRepo) UpdateAgentRunTerminal(_ context.Context, run *entity.Agen
 	return 1, nil
 }
 
-func (f *fakeRunRepo) UpdateAgentRunCancelled(_ context.Context, run *entity.AgentRun) (int64, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.cancelledCalls++
-	if f.cancelledRowsSet {
-		return f.cancelledRows, nil
-	}
-	if stored, ok := f.runs[run.RunId]; ok {
-		stored.Status = enum.RunStatusCancelled
-		stored.FinishedAt = run.FinishedAt
-	}
-	return 1, nil
-}
-
 func (f *fakeRunRepo) UpdateAgentRunPartial(_ context.Context, run *entity.AgentRun) (int64, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -301,12 +300,6 @@ func (f *fakeRunRepo) partialCount() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.partialCalls
-}
-
-func (f *fakeRunRepo) cancelledCount() int {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.cancelledCalls
 }
 
 // frameRecorder 记录写出的帧，供断言帧序与帧内容
@@ -372,7 +365,7 @@ func (f *fakeRunner) AgentRun(ctx context.Context, in *vo.RunInput, emit adapter
 // logicFixture 组装全部 fake 依赖与被测逻辑
 type logicFixture struct {
 	conv     *fakeConversationRepo
-	msg      *fakeMessageRepo
+	turns    *fakeTurnRepo
 	run      *fakeRunRepo
 	emitter  *frameRecorder
 	registry *RunRegistry
@@ -385,24 +378,24 @@ type logicFixture struct {
 func newLogicFixture() *logicFixture {
 	f := &logicFixture{
 		conv:     newFakeConversationRepo(),
-		msg:      newFakeMessageRepo(),
+		turns:    newFakeTurnRepo(),
 		run:      newFakeRunRepo(),
 		emitter:  &frameRecorder{},
 		runner:   &fakeRunner{},
 		registry: NewRunRegistry(&fakeAbortSignal{}),
 	}
 	f.logic = NewAssistantLogic(&LogicDeps{
-		Conversations: f.conv,
-		Messages:      f.msg,
-		Runs:          f.run,
-		Registry:      f.registry,
-		Runner:        f.runner,
-		LeaseTTL:      time.Minute,
-		TouchInterval: time.Minute,
-		HistoryRounds: 3,
-		Owner:         "owner-1",
-		Now:           func() time.Time { return time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC) },
-		NewId:         f.nextId,
+		ConversationsRepo: f.conv,
+		TurnsRepo:         f.turns,
+		RunsRepo:          f.run,
+		Registry:          f.registry,
+		Runner:            f.runner,
+		LeaseTTL:          time.Minute,
+		TouchInterval:     time.Minute,
+		HistoryRounds:     3,
+		Owner:             "owner-1",
+		Now:               func() time.Time { return time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC) },
+		NewId:             f.nextId,
 	}).(*assistantLogic)
 	return f
 }
@@ -410,11 +403,6 @@ func newLogicFixture() *logicFixture {
 func (f *logicFixture) nextId() string {
 	f.idSeq++
 	return fmt.Sprintf("id-%d", f.idSeq)
-}
-
-// runContext 构造带发射口的上下文
-func runContext(f *logicFixture) context.Context {
-	return adapter.WithEmitter(context.Background(), f.emitter)
 }
 
 // registryHas 判断运行是否仍登记在册
@@ -454,7 +442,7 @@ func TestAssistantRunConversationBusy(t *testing.T) {
 		ClaimExpireAt:  utils.Pointer(now.Add(time.Minute)),
 	}
 
-	err := f.logic.Run(runContext(f), "user-1", "conv-1", "查询演出")
+	err := f.logic.Run(context.Background(), f.emitter, "user-1", "conv-1", "查询演出")
 
 	if !errors.Is(err, errorx.ErrConversationBusy) {
 		t.Fatalf("期望返回 7001，实际 %v", err)
@@ -475,7 +463,7 @@ func TestAssistantRunSuccess(t *testing.T) {
 	f.runner.text = "你好世界"
 	f.runner.result = &vo.RunResult{Steps: 2}
 
-	if err := f.logic.Run(runContext(f), "user-1", "", "你好"); err != nil {
+	if err := f.logic.Run(context.Background(), f.emitter, "user-1", "", "你好"); err != nil {
 		t.Fatalf("运行返回错误: %v", err)
 	}
 
@@ -518,15 +506,15 @@ func TestAssistantRunSuccess(t *testing.T) {
 		t.Fatalf("轮次终态字段错误: %+v", stored)
 	}
 
-	messages := f.msg.snapshot()
-	if len(messages) != 2 {
-		t.Fatalf("期望用户与助手各一条，实际 %d 条", len(messages))
+	turns := f.turns.snapshot()
+	if len(turns) != 1 {
+		t.Fatalf("期望一轮问答，实际 %d 轮", len(turns))
 	}
-	if messages[0].Role != messageRoleUser || messages[0].Content != "你好" || messages[0].Seq != 1 {
-		t.Fatalf("用户发言错误: %+v", messages[0])
+	if turns[0].Question != "你好" || turns[0].Answer != "你好世界" {
+		t.Fatalf("问答对错误: %+v", turns[0])
 	}
-	if messages[1].Role != messageRoleAssistant || messages[1].Content != "你好世界" || messages[1].Seq != 2 {
-		t.Fatalf("助手发言错误: %+v", messages[1])
+	if n := f.turns.updateCount(); n != 1 {
+		t.Fatalf("期望补写回答 1 次，实际 %d 次", n)
 	}
 
 	if n := f.conv.deleteCount(); n != 1 {
@@ -544,16 +532,16 @@ func TestAssistantRunCancelledRace(t *testing.T) {
 	f.run.terminalRows = 0
 	f.run.terminalStoreState = enum.RunStatusCancelled
 
-	if err := f.logic.Run(runContext(f), "user-1", "", "你好"); err != nil {
+	if err := f.logic.Run(context.Background(), f.emitter, "user-1", "", "你好"); err != nil {
 		t.Fatalf("运行返回错误: %v", err)
 	}
 
 	if n := f.run.partialCount(); n != 1 {
 		t.Fatalf("期望补写半截文本 1 次，实际 %d 次", n)
 	}
-	messages := f.msg.snapshot()
-	if len(messages) != 1 || messages[0].Role != messageRoleUser {
-		t.Fatalf("取消竞争后不应写助手消息，实际 %+v", messages)
+	turns := f.turns.snapshot()
+	if len(turns) != 1 || turns[0].Answer != "" {
+		t.Fatalf("取消竞争后不应补写回答，实际 %+v", turns)
 	}
 
 	frames := f.emitter.snapshot()
@@ -571,7 +559,7 @@ func TestAssistantRunFailed(t *testing.T) {
 	f := newLogicFixture()
 	f.runner.err = errors.New("模型不可用")
 
-	if err := f.logic.Run(runContext(f), "user-1", "", "你好"); err != nil {
+	if err := f.logic.Run(context.Background(), f.emitter, "user-1", "", "你好"); err != nil {
 		t.Fatalf("生成失败不应向调用方抛错，实际 %v", err)
 	}
 
@@ -583,25 +571,32 @@ func TestAssistantRunFailed(t *testing.T) {
 	if n := countFrames(frames, "RUN_FINISHED"); n != 0 {
 		t.Fatalf("错误路径不应发 RUN_FINISHED，实际 %d 个", n)
 	}
-	if messages := f.msg.snapshot(); len(messages) != 1 {
-		t.Fatalf("错误路径不应写助手消息，实际 %d 条", len(messages))
+	turns := f.turns.snapshot()
+	if len(turns) != 1 || turns[0].Answer != "" {
+		t.Fatalf("错误路径不应补写回答，实际 %+v", turns)
 	}
 	if stored := f.run.get("id-2"); stored == nil || stored.Status != enum.RunStatusError {
 		t.Fatalf("轮次终态期望 error，实际 %+v", stored)
 	}
 }
 
-func TestAssistantRunAssistantMessageInsertFailed(t *testing.T) {
+func TestAssistantRunAnswerUpdateFailed(t *testing.T) {
 	f := newLogicFixture()
 	f.runner.text = "回答"
-	f.msg.insertErrAt = 2
+	f.turns.updateErr = errors.New("补写回答失败")
 
-	if err := f.logic.Run(runContext(f), "user-1", "", "你好"); err != nil {
+	if err := f.logic.Run(context.Background(), f.emitter, "user-1", "", "你好"); err != nil {
 		t.Fatalf("运行返回错误: %v", err)
 	}
 
 	if stored := f.run.get("id-2"); stored == nil || stored.Status != enum.RunStatusFinished {
-		t.Fatalf("助手发言写入失败不应回改终态，实际 %+v", stored)
+		t.Fatalf("回答补写失败不应回改终态，实际 %+v", stored)
+	}
+	if n := f.turns.updateCount(); n != 1 {
+		t.Fatalf("期望补写回答 1 次，实际 %d 次", n)
+	}
+	if turns := f.turns.snapshot(); len(turns) != 1 || turns[0].Answer != "" {
+		t.Fatalf("补写失败时回答应为空，实际 %+v", turns)
 	}
 	frames := f.emitter.snapshot()
 	finished, ok := frames[len(frames)-1].(*vo.RunFinished)
@@ -615,10 +610,10 @@ func TestAssistantRunLeaseLost(t *testing.T) {
 	f.conv.leaseRowsSet = true
 	f.conv.leaseRows = 0
 	f.runner.block = true
-	f.logic.deps.TouchInterval = 2 * time.Millisecond
+	f.logic.TouchInterval = 2 * time.Millisecond
 
 	done := make(chan error, 1)
-	go func() { done <- f.logic.Run(runContext(f), "user-1", "", "你好") }()
+	go func() { done <- f.logic.Run(context.Background(), f.emitter, "user-1", "", "你好") }()
 
 	select {
 	case err := <-done:
@@ -669,7 +664,7 @@ func TestAssistantCancelRun(t *testing.T) {
 		if aborted != 1 {
 			t.Fatalf("期望触发本地取消 1 次，实际 %d 次", aborted)
 		}
-		if n := f.run.cancelledCount(); n != 1 {
+		if n := f.run.terminalCount(); n != 1 {
 			t.Fatalf("期望条件更新 1 次，实际 %d 次", n)
 		}
 		if stored := f.run.get("run-1"); stored == nil || stored.Status != enum.RunStatusCancelled {
@@ -682,8 +677,8 @@ func TestAssistantCancelRun(t *testing.T) {
 		existing := entity.NewAgentRun("run-1", "conv-1", "user-1")
 		existing.Status = enum.RunStatusCancelled
 		f.run.put(existing)
-		f.run.cancelledRowsSet = true
-		f.run.cancelledRows = 0
+		f.run.terminalRowsSet = true
+		f.run.terminalRows = 0
 		aborted := 0
 		f.registry.Register("run-1", func() { aborted++ })
 
@@ -702,28 +697,26 @@ func TestAssistantCancelRun(t *testing.T) {
 
 func TestAssistantListMessages(t *testing.T) {
 	f := newLogicFixture()
-	for seq := int64(1); seq <= 5; seq++ {
-		role := messageRoleUser
-		if seq%2 == 0 {
-			role = messageRoleAssistant
-		}
-		f.msg.messages = append(f.msg.messages, &entity.ConversationMessage{
-			MessageId:      fmt.Sprintf("m-%d", seq),
+	base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	for i := int64(1); i <= 5; i++ {
+		f.turns.turns = append(f.turns.turns, &entity.ConversationTurn{
+			TurnId:         fmt.Sprintf("t-%d", i),
 			ConversationId: "conv-1",
-			Role:           role,
-			Content:        fmt.Sprintf("内容%d", seq),
-			Seq:            seq,
+			Question:       fmt.Sprintf("问题%d", i),
+			Answer:         fmt.Sprintf("回答%d", i),
+			CreatedAt:      base.Add(time.Duration(i) * time.Second),
 		})
 	}
 
 	cases := []struct {
-		name      string
-		limit     int
-		wantLimit int
+		name  string
+		limit int
+		want  int
 	}{
-		{name: "零取默认", limit: 0, wantLimit: 20},
-		{name: "超上限截断", limit: 99, wantLimit: 50},
-		{name: "负数取默认", limit: -1, wantLimit: 20},
+		{name: "正整数截断", limit: 3, want: 3},
+		{name: "超过总数", limit: 99, want: 5},
+		{name: "零返回空", limit: 0, want: 0},
+		{name: "负数返回空", limit: -1, want: 0},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -731,16 +724,16 @@ func TestAssistantListMessages(t *testing.T) {
 			if err != nil {
 				t.Fatalf("查询失败: %v", err)
 			}
-			if n := f.msg.lastListLimit(); n != c.wantLimit {
-				t.Fatalf("仓储收到 limit = %d，期望 %d", n, c.wantLimit)
+			if n := f.turns.lastListLimit(); n != c.limit {
+				t.Fatalf("仓储收到 limit = %d，期望 %d", n, c.limit)
 			}
 			for i := 1; i < len(list); i++ {
-				if list[i-1].Seq >= list[i].Seq {
-					t.Fatalf("结果未升序: %+v", list)
+				if !list[i].CreatedAt.After(list[i-1].CreatedAt) {
+					t.Fatalf("结果未按创建时间升序: %+v", list)
 				}
 			}
-			if len(list) != 5 {
-				t.Fatalf("期望 5 条消息，实际 %d 条", len(list))
+			if len(list) != c.want {
+				t.Fatalf("期望 %d 轮，实际 %d 轮", c.want, len(list))
 			}
 		})
 	}
@@ -758,4 +751,31 @@ func TestAssistantListMessages(t *testing.T) {
 			t.Fatalf("期望空结果，实际 %d 条", len(list))
 		}
 	})
+}
+
+func TestAssistantLoadHistorySkipsUnansweredTurn(t *testing.T) {
+	f := newLogicFixture()
+	base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	f.turns.turns = append(f.turns.turns,
+		&entity.ConversationTurn{TurnId: "t-1", ConversationId: "conv-1", Question: "问题1", Answer: "回答1", CreatedAt: base.Add(time.Second)},
+		&entity.ConversationTurn{TurnId: "t-2", ConversationId: "conv-1", Question: "问题2", CreatedAt: base.Add(2 * time.Second)},
+		&entity.ConversationTurn{TurnId: "t-3", ConversationId: "conv-1", Question: "问题3", Answer: "回答3", CreatedAt: base.Add(3 * time.Second)},
+	)
+
+	pairs, err := f.logic.loadHistory(context.Background(), "user-1", "conv-1")
+	if err != nil {
+		t.Fatalf("查询历史失败: %v", err)
+	}
+	if len(pairs) != 2 {
+		t.Fatalf("未回答的轮次应被丢弃，实际 %d 组: %+v", len(pairs), pairs)
+	}
+	if pairs[0].User != "问题1" || pairs[0].Assistant != "回答1" {
+		t.Fatalf("第一组问答错误: %+v", pairs[0])
+	}
+	if pairs[1].User != "问题3" || pairs[1].Assistant != "回答3" {
+		t.Fatalf("第二组问答错误: %+v", pairs[1])
+	}
+	if n := f.turns.lastListLimit(); n != 3 {
+		t.Fatalf("历史查询 limit 应为 3 轮，实际 %d", n)
+	}
 }

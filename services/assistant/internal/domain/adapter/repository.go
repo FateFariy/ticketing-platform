@@ -11,8 +11,8 @@ import (
 
 // ConversationRepository 会话仓储：持有会话执行权与租约的读写
 type ConversationRepository interface {
-	// SelectConversationById 按会话 ID 查询会话；不存在时返回 (nil, nil)，调用方据此走创建分支
-	SelectConversationById(ctx context.Context, conversationId string) (*entity.Conversation, error)
+	// SelectConversationById 按会话 ID 与用户 ID 查询会话；归属不符或不存在时直接返回 ErrRunNotFound
+	SelectConversationById(ctx context.Context, conversationId, userId string) (*entity.Conversation, error)
 
 	// UpsertConversation 插入会话，已存在时不覆盖执行权字段
 	UpsertConversation(ctx context.Context, s *entity.Conversation) error
@@ -27,16 +27,16 @@ type ConversationRepository interface {
 	DeleteConversationClaim(ctx context.Context, conversationId, owner string) (int64, error)
 }
 
-// ConversationMessageRepository 对话消息仓储
-type ConversationMessageRepository interface {
-	// SelectNextMessageSeq 取会话内最大序号加一，空会话返回 1
-	SelectNextMessageSeq(ctx context.Context, conversationId string) (int64, error)
+// ConversationTurnRepository 对话轮次仓储
+type ConversationTurnRepository interface {
+	// InsertTurn 写入一轮问答，answer 留空等待成功收口补写
+	InsertTurn(ctx context.Context, turn *entity.ConversationTurn) error
 
-	// InsertMessage 写入一条轮次消息
-	InsertMessage(ctx context.Context, turn *entity.ConversationMessage) error
+	// UpdateTurnAnswer 按轮次 ID 与会话 ID 补写助手回答
+	UpdateTurnAnswer(ctx context.Context, conversationId, turnId, answer string) error
 
-	// ListMessageByConversation 按会话归属列出最近轮次，按 seq 倒序返回；limit <= 0 时返回空切片
-	ListMessageByConversation(ctx context.Context, userId, conversationId string, limit int) ([]*entity.ConversationMessage, error)
+	// ListTurnByConversation 按会话归属列出最近轮次，按 created_at 倒序返回；limit <= 0 时返回空切片
+	ListTurnByConversation(ctx context.Context, userId, conversationId string, limit int) ([]*entity.ConversationTurn, error)
 }
 
 // AgentRunRepository 轮次运行态仓储
@@ -47,11 +47,8 @@ type AgentRunRepository interface {
 	// SelectAgentRunById 按用户与运行 ID 查询运行记录，未命中返回 7003
 	SelectAgentRunById(ctx context.Context, userId, runId string) (*entity.AgentRun, error)
 
-	// UpdateAgentRunTerminal 以运行实体更新状态、最终文本、步数与结束时间，返回受影响行数
+	// UpdateAgentRunTerminal 以运行实体更新终态：仅当该轮仍为 running 时按实体状态、最终文本、步数与结束时间条件更新，返回受影响行数
 	UpdateAgentRunTerminal(ctx context.Context, run *entity.AgentRun) (int64, error)
-
-	// UpdateAgentRunCancelled 取消置终态：仅当该轮仍为 running 时写入 cancelled 与结束时间，返回受影响行数
-	UpdateAgentRunCancelled(ctx context.Context, run *entity.AgentRun) (int64, error)
 
 	// UpdateAgentRunPartial 补写取消轮次的半截文本与步数：仅当状态为 cancelled 且 final_text 为空时生效
 	UpdateAgentRunPartial(ctx context.Context, run *entity.AgentRun) (int64, error)

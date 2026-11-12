@@ -1,0 +1,40 @@
+// Package tools 定义 assistant 领域工具契约：强类型入参、双视图输出与错误降级约定
+package tools
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+
+	"github.com/swiftbit/ticketing-platform/services/assistant/internal/domain/model/vo"
+)
+
+// Tool 领域工具契约；I 为模型可见入参，O 为该工具的结构化结果载荷
+type Tool[I any, O any] interface {
+	// Name 返回工具名，与模型发起调用时的函数名一致
+	Name() string
+
+	// Description 返回工具用途说明，供模型判断何时调用
+	Description() string
+
+	// Invoke 执行工具并返回双视图输出；工具不自行写事件帧，也不从入参读取用户身份
+	Invoke(ctx context.Context, in *I) (*ToolOutput, error)
+}
+
+// ToolOutput 工具双视图：ModelView 回灌模型，Result 结构化下发前端
+type ToolOutput struct {
+	ModelView string                `json:"modelView"` // 模型可见文本
+	Result    *vo.ToolResultMessage `json:"result"`    // 结构化结果，随 tool.result 帧下发
+}
+
+// NewToolOutput 由结构化结果派生模型可见文本，保证两份视图恒出一源
+func NewToolOutput(result *vo.ToolResultMessage) (*ToolOutput, error) {
+	if result == nil {
+		return nil, errors.New("tools: 工具结果不能为空")
+	}
+	modelView, err := json.Marshal(result)
+	if err != nil {
+		return nil, err
+	}
+	return &ToolOutput{ModelView: string(modelView), Result: result}, nil
+}

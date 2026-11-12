@@ -93,14 +93,6 @@ type ToolResult struct {
 // Name 返回事件名 CUSTOM
 func (*ToolResult) Name() string { return "CUSTOM" }
 
-// ModelRetry 模型调用重试，Attempt 为第几次尝试
-type ModelRetry struct {
-	Attempt int32 `json:"attempt"`
-}
-
-// Name 返回事件名 MODEL_RETRY
-func (*ModelRetry) Name() string { return "MODEL_RETRY" }
-
 // RunError 轮次异常结束，Code 为业务错误码
 type RunError struct {
 	Code int32  `json:"code"`
@@ -119,18 +111,3 @@ type RunFinished struct {
 
 // Name 返回事件名 RUN_FINISHED
 func (*RunFinished) Name() string { return "RUN_FINISHED" }
-
-var (
-	_ Event = (*RunStarted)(nil)
-	_ Event = (*StateSnapshot)(nil)
-	_ Event = (*TextMessageStart)(nil)
-	_ Event = (*TextMessageContent)(nil)
-	_ Event = (*TextMessageEnd)(nil)
-	_ Event = (*ToolCallStart)(nil)
-	_ Event = (*ToolCallArgs)(nil)
-	_ Event = (*ToolCallEnd)(nil)
-	_ Event = (*ToolResult)(nil)
-	_ Event = (*ModelRetry)(nil)
-	_ Event = (*RunError)(nil)
-	_ Event = (*RunFinished)(nil)
-)
