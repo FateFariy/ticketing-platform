@@ -18,17 +18,17 @@ type RunResp struct {
 	FinishedAt     string         `json:"finishedAt"`
 }
 
-// MessageItem 会话消息
-type MessageItem struct {
-	MessageId string `json:"messageId"`
-	Role      string `json:"role"`
-	Content   string `json:"content"`
+// MessagePairItem 会话中的一轮问答；answer 为空表示本轮未成功收口
+type MessagePairItem struct {
+	TurnId    string `json:"turnId"`
+	Question  string `json:"question"`
+	Answer    string `json:"answer"`
 	CreatedAt string `json:"createdAt"`
 }
 
-// MessagesResp 消息列表响应
+// MessagesResp 轮次列表响应
 type MessagesResp struct {
-	Messages []*MessageItem `json:"messages"`
+	Messages []*MessagePairItem `json:"messages"`
 }
 
 // GetRunReq 查询单轮
@@ -41,7 +41,7 @@ type CancelRunReq struct {
 	RunId string `path:"runId"`
 }
 
-// MessagesReq 会话消息列表
+// MessagesReq 会话轮次列表，limit 按问答对轮数计
 type MessagesReq struct {
 	ConversationId string `path:"conversationId"`
 	Limit          int32  `form:"limit,default=20"`

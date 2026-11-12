@@ -67,12 +67,12 @@ func (s *AssistantService) ListMessages(ctx context.Context, req *api.MessagesRe
 	if err != nil {
 		return nil, err
 	}
-	messages := utils.Map(list, func(message *entity.ConversationMessage) *api.MessageItem {
-		return &api.MessageItem{
-			MessageId: message.MessageId,
-			Role:      message.Role,
-			Content:   message.Content,
-			CreatedAt: utils.FormatDateTime(message.CreatedAt),
+	messages := utils.Map(list, func(turn *entity.ConversationTurn) *api.MessagePairItem {
+		return &api.MessagePairItem{
+			TurnId:    turn.TurnId,
+			Question:  turn.Question,
+			Answer:    turn.Answer,
+			CreatedAt: utils.FormatDateTime(turn.CreatedAt),
 		}
 	})
 	return &api.MessagesResp{Messages: messages}, nil
@@ -111,7 +111,6 @@ func (s *AssistantService) RunStream(w http.ResponseWriter, r *http.Request, req
 		return
 	}
 
-	ctx := adapter.WithEmitter(r.Context(), newStreamEmitter(w, enc))
 	stopHeartbeat := make(chan struct{})
 	heartbeatDone := make(chan struct{})
 	go func() {
@@ -123,7 +122,7 @@ func (s *AssistantService) RunStream(w http.ResponseWriter, r *http.Request, req
 		<-heartbeatDone
 	}()
 
-	if err = s.logic.Run(ctx, userId, req.ConversationId, req.Message); err != nil {
+	if err = s.logic.Run(r.Context(), newStreamEmitter(w, enc), userId, req.ConversationId, req.Message); err != nil {
 		if !enc.Started() {
 			common.Error(w, err)
 			return

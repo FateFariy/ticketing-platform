@@ -7,8 +7,8 @@ import (
 )
 
 const (
-	defaultMessageLimit int32 = 20
-	maxMessageLimit     int32 = 50
+	defaultTurnLimit int32 = 20
+	maxTurnLimit     int32 = 50
 )
 
 // Validate 校验发起对话参数：消息去空白后不能为空
@@ -35,13 +35,13 @@ func (r *CancelRunReq) Validate() error {
 	return nil
 }
 
-// Validate 校验消息列表参数并归一 limit 上限
+// Validate 校验轮次列表参数并归一 limit 上限，limit 按问答对轮数计
 func (r *MessagesReq) Validate() error {
 	if r.Limit <= 0 {
-		r.Limit = defaultMessageLimit
+		r.Limit = defaultTurnLimit
 	}
-	if r.Limit > maxMessageLimit {
-		r.Limit = maxMessageLimit
+	if r.Limit > maxTurnLimit {
+		r.Limit = maxTurnLimit
 	}
 	return nil
 }

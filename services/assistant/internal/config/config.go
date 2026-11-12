@@ -23,15 +23,16 @@ type Config struct {
 
 // LLMConf 对话模型配置
 type LLMConf struct {
-	Provider           string        `json:",optional"`    // 模型供应商标识
-	Model              string        `json:",optional"`    // 主模型名
-	BaseURL            string        `json:",optional"`    // OpenAI 兼容接口地址
-	APIKey             string        `json:",optional"`    // 接口密钥，生产由环境变量注入
-	FallbackModel      string        `json:",optional"`    // 主模型失败时的降级模型名
-	Timeout            time.Duration `json:",default=60s"` // 单次请求超时
-	MaxConcurrency     int           `json:",default=2"`   // 单实例最大并发请求数
-	MinIntervalSeconds int           `json:",default=1"`   // 相邻请求最小间隔（秒）
-	MaxRetries         int           `json:",default=2"`   // 失败重试次数
+	Provider      string        `json:",optional"`    // 模型供应商：openai | ark
+	Model         string        `json:",optional"`    // 主模型名
+	BaseURL       string        `json:",optional"`    // 接口地址：openai 必填，ark 缺省走官方地址
+	APIKey        string        `json:",optional"`    // 接口密钥，生产由环境变量注入
+	FallbackModel string        `json:",optional"`    // 主模型失败时的降级模型名
+	Timeout       time.Duration `json:",default=60s"` // 单次请求超时
+	Temperature   *float32      `json:",optional"`    // 采样温度，缺省不下发
+	TopP          *float32      `json:",optional"`    // 核采样参数，缺省不下发
+	MaxTokens     int           `json:",optional"`    // 单次最大输出 token，0 表示不下发
+	Think         *bool         `json:",optional"`    // 深度思考开关，缺省不下发
 }
 
 // AgentConf 智能体循环配置
