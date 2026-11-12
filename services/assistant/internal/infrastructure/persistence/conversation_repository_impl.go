@@ -13,6 +13,7 @@ import (
 	"github.com/swiftbit/ticketing-platform/pkg/infra"
 	"github.com/swiftbit/ticketing-platform/services/assistant/internal/domain/adapter"
 	"github.com/swiftbit/ticketing-platform/services/assistant/internal/domain/model/entity"
+	errorx "github.com/swiftbit/ticketing-platform/services/assistant/internal/error"
 	"github.com/swiftbit/ticketing-platform/services/assistant/internal/infrastructure/persistence/model"
 )
 
@@ -29,13 +30,14 @@ func NewConversationRepository(tx *infra.TxManager) *ConversationRepositoryImpl 
 	return &ConversationRepositoryImpl{TxManager: tx}
 }
 
-// SelectConversationById 按会话 ID 查询会话；不存在返回 (nil, nil)，会话由 upsert 创建
-func (r *ConversationRepositoryImpl) SelectConversationById(ctx context.Context, conversationId string) (*entity.Conversation, error) {
+// SelectConversationById 按会话 ID 与用户 ID 查询会话；归属不符或不存在直接返回 ErrRunNotFound
+func (r *ConversationRepositoryImpl) SelectConversationById(ctx context.Context, conversationId, userId string) (*entity.Conversation, error) {
 	var conversation entity.Conversation
 	err := r.DBWithContext(ctx).Model(&model.Conversation{}).
-		Where("conversation_id = ?", conversationId).Take(&conversation).Error
+		Where("conversation_id = ? AND user_id = ?", conversationId, userId).
+		Take(&conversation).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, nil
+		return nil, errorx.ErrRunNotFound
 	}
 	if err != nil {
 		return nil, fmt.Errorf("查询会话 %s: %w", conversationId, err)

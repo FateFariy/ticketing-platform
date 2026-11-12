@@ -24,27 +24,39 @@ func setClause(t *testing.T, sql string) string {
 	return sql[start:end]
 }
 
-// newCancelledRun 构造待取消的轮次，FinalText 非空用于验证取消语句不写该列。
-func newCancelledRun() *entity.AgentRun {
-	text := "不应写入的文本"
+// newCancelTerminalRun 构造待取消的轮次：仅置 cancelled 与结束时间，FinalText 为 nil、Steps 为 0（不应写入）
+func newCancelTerminalRun() *entity.AgentRun {
 	finishedAt := time.Date(2026, 3, 1, 10, 0, 0, 0, time.Local)
 	return &entity.AgentRun{
 		RunId:      "r-1",
 		UserId:     "u-1",
 		Status:     enum.RunStatusCancelled,
-		FinalText:  &text,
 		FinishedAt: &finishedAt,
 	}
 }
 
-func TestUpdateAgentRunCancelled_AffectsOneRow(t *testing.T) {
+// newFinishedTerminalRun 构造正常结束的轮次：终态字段齐全，验证统一方法会写入 final_text 与 steps
+func newFinishedTerminalRun() *entity.AgentRun {
+	text := "最终回答"
+	finishedAt := time.Date(2026, 3, 1, 10, 0, 0, 0, time.Local)
+	return &entity.AgentRun{
+		RunId:      "r-1",
+		UserId:     "u-1",
+		Status:     enum.RunStatusFinished,
+		FinalText:  &text,
+		Steps:      5,
+		FinishedAt: &finishedAt,
+	}
+}
+
+func TestUpdateAgentRunTerminalCancel_AffectsOneRow(t *testing.T) {
 	db, mock, captured := newMockDB(t)
-	run := newCancelledRun()
+	run := newCancelTerminalRun()
 	mock.ExpectExec(`UPDATE .*agent_run.* SET .* WHERE .*user_id = \? AND run_id = \? AND status = \?.*`).
 		WithArgs(sqlmock.AnyArg(), "cancelled", sqlmock.AnyArg(), "u-1", "r-1", "running", sqlmock.AnyArg()).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
-	rows, err := NewAgentRunRepository(infra.NewTxManager(db)).UpdateAgentRunCancelled(context.Background(), run)
+	rows, err := NewAgentRunRepository(infra.NewTxManager(db)).UpdateAgentRunTerminal(context.Background(), run)
 	if err != nil {
 		t.Fatalf("取消运行失败: %v", err)
 	}
@@ -61,18 +73,21 @@ func TestUpdateAgentRunCancelled_AffectsOneRow(t *testing.T) {
 		"`deleted` = ?",
 	)
 	if set := setClause(t, (*captured)[0]); strings.Contains(set, "final_text") {
-		t.Fatalf("取消语句不应写 final_text，SET 实际: %s", set)
+		t.Fatalf("取消态语句不应写 final_text，SET 实际: %s", set)
+	}
+	if set := setClause(t, (*captured)[0]); strings.Contains(set, "steps") {
+		t.Fatalf("取消态语句不应写 steps，SET 实际: %s", set)
 	}
 }
 
-func TestUpdateAgentRunCancelled_AffectsZeroRow(t *testing.T) {
+func TestUpdateAgentRunTerminalCancel_AffectsZeroRow(t *testing.T) {
 	db, mock, captured := newMockDB(t)
-	run := newCancelledRun()
+	run := newCancelTerminalRun()
 	mock.ExpectExec(`UPDATE .*agent_run.* SET .* WHERE .*user_id = \? AND run_id = \? AND status = \?.*`).
 		WithArgs(sqlmock.AnyArg(), "cancelled", sqlmock.AnyArg(), "u-1", "r-1", "running", sqlmock.AnyArg()).
 		WillReturnResult(sqlmock.NewResult(0, 0))
 
-	rows, err := NewAgentRunRepository(infra.NewTxManager(db)).UpdateAgentRunCancelled(context.Background(), run)
+	rows, err := NewAgentRunRepository(infra.NewTxManager(db)).UpdateAgentRunTerminal(context.Background(), run)
 	if err != nil {
 		t.Fatalf("取消运行不应返回错误: %v", err)
 	}
@@ -83,6 +98,28 @@ func TestUpdateAgentRunCancelled_AffectsZeroRow(t *testing.T) {
 		t.Fatalf("期望 1 条 SQL，实际 %d 条", len(*captured))
 	}
 	assertSQLContains(t, (*captured)[0], "status = ?")
+}
+
+// TestUpdateAgentRunTerminalFinish_WritesAllColumns 校验统一方法对正常结束态写入 status/final_text/steps/finished_at 全列
+func TestUpdateAgentRunTerminalFinish_WritesAllColumns(t *testing.T) {
+	db, mock, captured := newMockDB(t)
+	run := newFinishedTerminalRun()
+	mock.ExpectExec(`UPDATE .*agent_run.* SET .* WHERE .*user_id = \? AND run_id = \? AND status = \?.*`).
+		WithArgs(
+			sqlmock.AnyArg(), "finished", "最终回答", 5, sqlmock.AnyArg(),
+			"u-1", "r-1", "running", sqlmock.AnyArg(),
+		).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+
+	rows, err := NewAgentRunRepository(infra.NewTxManager(db)).UpdateAgentRunTerminal(context.Background(), run)
+	if err != nil {
+		t.Fatalf("写入终态失败: %v", err)
+	}
+	if rows != 1 {
+		t.Fatalf("期望受影响 1 行，实际 %d 行", rows)
+	}
+	assertSQLContains(t, (*captured)[0],
+		"`status`=?", "`final_text`=?", "`steps`=?", "`finished_at`=?")
 }
 
 func TestUpdateAgentRunPartial_AffectsZeroRow(t *testing.T) {

@@ -66,7 +66,7 @@ func (r *AgentRunRepositoryImpl) SelectAgentRunById(ctx context.Context, userId,
 	return &run, nil
 }
 
-// UpdateAgentRunTerminal 以运行实体更新终态字段，返回受影响行数
+// UpdateAgentRunTerminal 以运行实体更新终态：仅当该轮仍为 running 时按实体状态、最终文本、步数与结束时间条件更新，返回受影响行数
 func (r *AgentRunRepositoryImpl) UpdateAgentRunTerminal(ctx context.Context, run *entity.AgentRun) (int64, error) {
 	result := r.DBWithContext(ctx).
 		Where("user_id = ? AND run_id = ? AND status = ?", run.UserId, run.RunId, string(enum.RunStatusRunning)).
@@ -78,20 +78,6 @@ func (r *AgentRunRepositoryImpl) UpdateAgentRunTerminal(ctx context.Context, run
 		})
 	if result.Error != nil {
 		return 0, fmt.Errorf("更新运行 %s 终态: %w", run.RunId, result.Error)
-	}
-	return result.RowsAffected, nil
-}
-
-// UpdateAgentRunCancelled 取消置终态：仅当该轮仍为 running 时写入 cancelled 与结束时间，返回受影响行数
-func (r *AgentRunRepositoryImpl) UpdateAgentRunCancelled(ctx context.Context, run *entity.AgentRun) (int64, error) {
-	result := r.DBWithContext(ctx).Model(&model.AgentRun{}).
-		Where("user_id = ? AND run_id = ? AND status = ?", run.UserId, run.RunId, string(enum.RunStatusRunning)).
-		Updates(&model.AgentRun{
-			Status:     string(enum.RunStatusCancelled),
-			FinishedAt: run.FinishedAt,
-		})
-	if result.Error != nil {
-		return 0, fmt.Errorf("取消运行 %s: %w", run.RunId, result.Error)
 	}
 	return result.RowsAffected, nil
 }
