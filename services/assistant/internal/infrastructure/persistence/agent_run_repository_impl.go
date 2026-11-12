@@ -70,7 +70,6 @@ func (r *AgentRunRepositoryImpl) SelectAgentRunById(ctx context.Context, userId,
 func (r *AgentRunRepositoryImpl) UpdateAgentRunTerminal(ctx context.Context, run *entity.AgentRun) (int64, error) {
 	result := r.DBWithContext(ctx).
 		Where("user_id = ? AND run_id = ? AND status = ?", run.UserId, run.RunId, string(enum.RunStatusRunning)).
-		Select("status", "final_text", "steps", "finished_at").
 		Updates(&model.AgentRun{
 			Status:     string(run.Status),
 			FinalText:  run.FinalText,
@@ -79,6 +78,34 @@ func (r *AgentRunRepositoryImpl) UpdateAgentRunTerminal(ctx context.Context, run
 		})
 	if result.Error != nil {
 		return 0, fmt.Errorf("更新运行 %s 终态: %w", run.RunId, result.Error)
+	}
+	return result.RowsAffected, nil
+}
+
+// UpdateAgentRunCancelled 取消置终态：仅当该轮仍为 running 时写入 cancelled 与结束时间，返回受影响行数
+func (r *AgentRunRepositoryImpl) UpdateAgentRunCancelled(ctx context.Context, run *entity.AgentRun) (int64, error) {
+	result := r.DBWithContext(ctx).Model(&model.AgentRun{}).
+		Where("user_id = ? AND run_id = ? AND status = ?", run.UserId, run.RunId, string(enum.RunStatusRunning)).
+		Updates(&model.AgentRun{
+			Status:     string(enum.RunStatusCancelled),
+			FinishedAt: run.FinishedAt,
+		})
+	if result.Error != nil {
+		return 0, fmt.Errorf("取消运行 %s: %w", run.RunId, result.Error)
+	}
+	return result.RowsAffected, nil
+}
+
+// UpdateAgentRunPartial 补写取消轮次的半截文本与步数：仅当状态为 cancelled 且 final_text 为空时生效
+func (r *AgentRunRepositoryImpl) UpdateAgentRunPartial(ctx context.Context, run *entity.AgentRun) (int64, error) {
+	result := r.DBWithContext(ctx).
+		Where("user_id = ? AND run_id = ? AND status = ? AND final_text IS NULL", run.UserId, run.RunId, string(enum.RunStatusCancelled)).
+		Updates(&model.AgentRun{
+			FinalText: run.FinalText,
+			Steps:     run.Steps,
+		})
+	if result.Error != nil {
+		return 0, fmt.Errorf("补写运行 %s 半截文本: %w", run.RunId, result.Error)
 	}
 	return result.RowsAffected, nil
 }

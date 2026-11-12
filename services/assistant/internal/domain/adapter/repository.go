@@ -49,6 +49,12 @@ type AgentRunRepository interface {
 
 	// UpdateAgentRunTerminal 以运行实体更新状态、最终文本、步数与结束时间，返回受影响行数
 	UpdateAgentRunTerminal(ctx context.Context, run *entity.AgentRun) (int64, error)
+
+	// UpdateAgentRunCancelled 取消置终态：仅当该轮仍为 running 时写入 cancelled 与结束时间，返回受影响行数
+	UpdateAgentRunCancelled(ctx context.Context, run *entity.AgentRun) (int64, error)
+
+	// UpdateAgentRunPartial 补写取消轮次的半截文本与步数：仅当状态为 cancelled 且 final_text 为空时生效
+	UpdateAgentRunPartial(ctx context.Context, run *entity.AgentRun) (int64, error)
 }
 
 // UserPreferenceRepository 长期记忆偏好仓储

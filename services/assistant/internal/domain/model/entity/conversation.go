@@ -1,6 +1,11 @@
 package entity
 
-import "time"
+import (
+	"time"
+
+	"github.com/swiftbit/ticketing-platform/pkg/utils"
+	errorx "github.com/swiftbit/ticketing-platform/services/assistant/internal/error"
+)
 
 // Conversation 会话，持有会话执行权与租约字段
 type Conversation struct {
@@ -14,4 +19,15 @@ type Conversation struct {
 // NewConversation 构造会话，执行权字段保持未占用
 func NewConversation(conversationId, userId string) *Conversation {
 	return &Conversation{ConversationId: conversationId, UserId: userId}
+}
+
+// Acquire 抢占会话执行权：租约仍有效时返回 7001，否则写入持有者、抢占时间与到期时间
+func (s *Conversation) Acquire(owner string, now time.Time, ttl time.Duration) error {
+	if s.ClaimedBy != nil && s.ClaimExpireAt != nil && s.ClaimExpireAt.After(now) {
+		return errorx.ErrConversationBusy
+	}
+	s.ClaimedBy = utils.Pointer(owner)
+	s.ClaimedAt = utils.Pointer(now)
+	s.ClaimExpireAt = utils.Pointer(now.Add(ttl))
+	return nil
 }
