@@ -22,9 +22,9 @@ func (*RunStarted) Name() string { return "RUN_STARTED" }
 
 // StateSnapshot 全量状态快照，前端据此覆盖本地视图
 type StateSnapshot struct {
-	Status       enum.RunStatus `json:"status"`
-	ProgramCards []*ProgramCard `json:"programCards"`
-	MissingSlots []enum.Slot    `json:"missingSlots"`
+	Status             enum.RunStatus `json:"status"`
+	ProgramCards       []*ProgramCard `json:"programCards"`
+	DroppedConstraints []enum.Slot    `json:"droppedConstraints,omitempty"`
 }
 
 // Name 返回事件名 STATE_SNAPSHOT

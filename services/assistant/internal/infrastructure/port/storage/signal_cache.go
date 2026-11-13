@@ -35,8 +35,7 @@ func NewSignalCache(client *redis.Client, ttl time.Duration) *SignalCacheImpl {
 	return &SignalCacheImpl{client: client, ttl: ttl}
 }
 
-// Load 读取缓存；某一路键不存在或解析失败视为该路不可用，
-// 返回的第三值表示是否至少有一路可用
+// Load 读取缓存；某一路键不存在或解析失败视为该路不可用，返回的第三值表示是否至少有一路可用
 func (c *SignalCacheImpl) Load(ctx context.Context, userId string) (*vo.FavoriteSignals, *vo.WatchSignals, bool) {
 	favorite := loadSignal[vo.FavoriteSignals](ctx, c.client, favoriteSignalKeyPrefix+userId)
 	watch := loadSignal[vo.WatchSignals](ctx, c.client, watchSignalKeyPrefix+userId)

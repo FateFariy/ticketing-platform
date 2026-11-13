@@ -6,8 +6,6 @@ type FilterReason string
 const (
 	FilterReasonNotOnSale                 FilterReason = "not_on_sale"                  // 未开售
 	FilterReasonSoldOut                   FilterReason = "sold_out"                     // 已售罄
-	FilterReasonInsufficientRemain        FilterReason = "insufficient_remain"          // 余量不足
-	FilterReasonPurchaseLimitExceeded     FilterReason = "purchase_limit_exceeded"      // 超出限购
 	FilterReasonShowtimeMismatch          FilterReason = "showtime_mismatch"            // 场次时间不符
 	FilterReasonCityMismatch              FilterReason = "city_mismatch"                // 城市不符
 	FilterReasonTagExcludedByConversation FilterReason = "tag_excluded_by_conversation" // 被对话标签排除

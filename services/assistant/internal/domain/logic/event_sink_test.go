@@ -57,10 +57,10 @@ func TestEventSinkToolResultSnapshot(t *testing.T) {
 	}, func() {}, clock.now)
 
 	cards := []*vo.ProgramCard{{ProgramId: 11, CategoryId: 2, Title: "测试演出"}}
-	missing := []enum.Slot{enum.SlotCity, enum.SlotBudgetMax}
+	dropped := []enum.Slot{enum.SlotTimePref}
 	sinkEmitOK(t, sink, &vo.ToolResult{
 		EventName: "tool.result",
-		Value:     &vo.ToolResultMessage{Tool: "search_program", ProgramCards: cards, MissingSlots: missing},
+		Value:     &vo.ToolResultMessage{Tool: "search_program", ProgramCards: cards, DroppedConstraints: dropped},
 	})
 
 	if len(rec.frames) != 2 {
@@ -82,8 +82,8 @@ func TestEventSinkToolResultSnapshot(t *testing.T) {
 	if !reflect.DeepEqual(snapshot.ProgramCards, cards) {
 		t.Fatalf("快照节目卡与工具结果不一致: %+v", snapshot.ProgramCards)
 	}
-	if !reflect.DeepEqual(snapshot.MissingSlots, missing) {
-		t.Fatalf("快照缺失槽与工具结果不一致: %+v", snapshot.MissingSlots)
+	if !reflect.DeepEqual(snapshot.DroppedConstraints, dropped) {
+		t.Fatalf("快照丢弃约束与工具结果不一致: %+v", snapshot.DroppedConstraints)
 	}
 	if reads != 1 {
 		t.Fatalf("期望读回 1 次，实际 %d 次", reads)

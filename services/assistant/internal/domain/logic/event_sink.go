@@ -30,7 +30,7 @@ type EventSink struct {
 	lastRead     time.Time
 	terminalSent bool
 	cards        []*vo.ProgramCard
-	missing      []enum.Slot
+	dropped      []enum.Slot
 }
 
 var _ adapter.Emitter = (*EventSink)(nil)
@@ -72,11 +72,11 @@ func (s *EventSink) Emit(ctx context.Context, e vo.Event) error {
 
 	if ev, ok := e.(*vo.ToolResult); ok && ev.Value != nil {
 		s.cards = ev.Value.ProgramCards
-		s.missing = ev.Value.MissingSlots
+		s.dropped = ev.Value.DroppedConstraints
 		snapshot := &vo.StateSnapshot{
-			Status:       s.run.Status,
-			ProgramCards: s.cards,
-			MissingSlots: s.missing,
+			Status:             s.run.Status,
+			ProgramCards:       s.cards,
+			DroppedConstraints: s.dropped,
 		}
 		if err := s.next.Emit(ctx, snapshot); err != nil {
 			return err
@@ -90,9 +90,9 @@ func (s *EventSink) Emit(ctx context.Context, e vo.Event) error {
 // emitTerminal 先补发终态快照再写收口帧，写入成功后锁定收口，终态帧后不再读回
 func (s *EventSink) emitTerminal(ctx context.Context, status enum.RunStatus, frame vo.Event) error {
 	snapshot := &vo.StateSnapshot{
-		Status:       status,
-		ProgramCards: s.cards,
-		MissingSlots: s.missing,
+		Status:             status,
+		ProgramCards:       s.cards,
+		DroppedConstraints: s.dropped,
 	}
 	if err := s.next.Emit(ctx, snapshot); err != nil {
 		return err

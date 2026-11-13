@@ -86,6 +86,10 @@ func (l *assistantLogic) Run(ctx context.Context, emit adapter.Emitter, userId, 
 
 	genCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	defer cancel()
+	genCtx = adapter.WithConversationContext(genCtx, &adapter.ConversationContext{
+		ConversationId: conversationId,
+		UserId:         userId,
+	})
 
 	sink := NewEventSink(emit, run, l.readStatus(userId, run.RunId), cancel, l.Now)
 	l.Registry.Register(run.RunId, cancel)

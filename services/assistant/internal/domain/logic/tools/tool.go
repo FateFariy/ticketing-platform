@@ -9,7 +9,7 @@ import (
 	"github.com/swiftbit/ticketing-platform/services/assistant/internal/domain/model/vo"
 )
 
-// Tool 领域工具契约；I 为模型可见入参，O 为该工具的结构化结果载荷
+// Tool 领域工具契约；I 为模型可见入参，O 为该工具的结构化模型视图
 type Tool[I any, O any] interface {
 	// Name 返回工具名，与模型发起调用时的函数名一致
 	Name() string
@@ -32,9 +32,20 @@ func NewToolOutput(result *vo.ToolResultMessage) (*ToolOutput, error) {
 	if result == nil {
 		return nil, errors.New("tools: 工具结果不能为空")
 	}
-	modelView, err := json.Marshal(result)
+	return NewToolOutputWithModel(result, result)
+}
+
+// NewToolOutputWithModel 以独立的模型视图构造双视图：事件侧保留全量载荷，模型侧只序列化传入的精简结构
+func NewToolOutputWithModel(result *vo.ToolResultMessage, modelView any) (*ToolOutput, error) {
+	if result == nil {
+		return nil, errors.New("tools: 工具结果不能为空")
+	}
+	if modelView == nil {
+		return nil, errors.New("tools: 模型视图不能为空")
+	}
+	encoded, err := json.Marshal(modelView)
 	if err != nil {
 		return nil, err
 	}
-	return &ToolOutput{ModelView: string(modelView), Result: result}, nil
+	return &ToolOutput{ModelView: string(encoded), Result: result}, nil
 }

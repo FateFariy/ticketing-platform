@@ -11,7 +11,7 @@ type Emitter interface {
 	Emit(ctx context.Context, e vo.Event) error
 }
 
-// AgentRunner 单轮生成端口，A2 用确定性桩实现，A3 替换为真实编排
+// AgentRunner 单轮生成端口
 type AgentRunner interface {
 	AgentRun(ctx context.Context, in *vo.RunInput, emit Emitter) (*vo.RunResult, error)
 }
@@ -20,4 +20,43 @@ type AgentRunner interface {
 type AbortSignal interface {
 	Publish(ctx context.Context, runId string) error
 	Subscribe(ctx context.Context, onAbort func(runId string)) error
+}
+
+// ProgramQueryClient 节目检索与批量取回端口，pb 翻译由适配层完成
+type ProgramQueryClient interface {
+	// SearchPrograms 按规格检索已上架节目，返回余量快照
+	SearchPrograms(ctx context.Context, q *vo.ProgramQuery) ([]*vo.ProgramHit, error)
+
+	// ListPrograms 按 ID 批量取回节目，用于行为信号的艺人、类型补齐
+	ListPrograms(ctx context.Context, programIds []int64) ([]*vo.ProgramHit, error)
+}
+
+// WishlistClient 收藏清单只读端口，只消费节目 ID
+type WishlistClient interface {
+	// ListWishlist 取用户收藏的节目 ID
+	ListWishlist(ctx context.Context, userId string, limit int32) (*vo.FavoriteSignals, error)
+}
+
+// WatchHistoryClient 观看历史只读端口，只消费节目 ID
+type WatchHistoryClient interface {
+	// ListWatchedPrograms 取用户看过的节目 ID
+	ListWatchedPrograms(ctx context.Context, userId string, limit int32) (*vo.WatchSignals, error)
+}
+
+// SignalCache 行为信号的会话外缓存：nil 信号表示该路不可用
+type SignalCache interface {
+	// Load 读取缓存，第三个返回值表示是否命中
+	Load(ctx context.Context, userId string) (*vo.FavoriteSignals, *vo.WatchSignals, bool)
+
+	// Save 回写缓存，不可用的一路传 nil
+	Save(ctx context.Context, userId string, favorite *vo.FavoriteSignals, watch *vo.WatchSignals)
+}
+
+// AppliedSpecStore 生效规格的会话级缓存，读写失败只记日志不阻断检索
+type AppliedSpecStore interface {
+	// Load 读取会话的生效规格，未命中或解析失败返回 nil
+	Load(ctx context.Context, conversationId string) *vo.AppliedSpec
+
+	// Save 写入会话的生效规格
+	Save(ctx context.Context, conversationId string, spec *vo.AppliedSpec)
 }
