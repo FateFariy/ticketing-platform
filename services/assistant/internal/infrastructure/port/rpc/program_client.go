@@ -1,0 +1,157 @@
+// Package rpc 提供 assistant 域出站 gRPC 适配
+package rpc
+
+import (
+	"context"
+	"fmt"
+
+	"google.golang.org/grpc"
+
+	"github.com/swiftbit/ticketing-platform/pkg/common"
+	pb "github.com/swiftbit/ticketing-platform/pkg/grpc/gen/program"
+	"github.com/swiftbit/ticketing-platform/pkg/utils"
+	"github.com/swiftbit/ticketing-platform/services/assistant/internal/domain/adapter"
+	"github.com/swiftbit/ticketing-platform/services/assistant/internal/domain/model/enum"
+	"github.com/swiftbit/ticketing-platform/services/assistant/internal/domain/model/vo"
+)
+
+// ProgramClientImpl 包装 program 服务的检索与批量取回接口
+type ProgramClientImpl struct {
+	client pb.ProgramClient
+}
+
+var _ adapter.ProgramQueryClient = (*ProgramClientImpl)(nil)
+
+// NewProgramClient 构造节目检索客户端
+func NewProgramClient(client pb.ProgramClient) *ProgramClientImpl {
+	if client == nil {
+		panic("program client: 依赖为 nil")
+	}
+	return &ProgramClientImpl{client: client}
+}
+
+// NewProgramClientFromConn 从出站连接构造节目检索客户端
+func NewProgramClientFromConn(conn *grpc.ClientConn) *ProgramClientImpl {
+	return NewProgramClient(pb.NewProgramClient(conn))
+}
+
+// SearchPrograms 按规格检索已上架节目，返回余量快照
+func (c *ProgramClientImpl) SearchPrograms(ctx context.Context, q *vo.ProgramQuery) ([]*vo.ProgramHit, error) {
+	resp, err := c.client.SearchPrograms(ctx, buildSearchReq(q))
+	if err != nil {
+		return nil, common.WrapErr(common.ErrUnavailable.Code, common.ErrUnavailable.Msg, err)
+	}
+	if resp.GetCode() != 0 {
+		return nil, common.NewBizError(int(resp.GetCode()), resp.GetMsg())
+	}
+	return toProgramHits(resp.GetPrograms())
+}
+
+// ListPrograms 按 ID 批量取回节目，用于行为信号的艺人、类型补齐
+func (c *ProgramClientImpl) ListPrograms(ctx context.Context, programIds []int64) ([]*vo.ProgramHit, error) {
+	resp, err := c.client.ListPrograms(ctx, &pb.ListProgramsReq{ProgramIds: programIds})
+	if err != nil {
+		return nil, common.WrapErr(common.ErrUnavailable.Code, common.ErrUnavailable.Msg, err)
+	}
+	if resp.GetCode() != 0 {
+		return nil, common.NewBizError(int(resp.GetCode()), resp.GetMsg())
+	}
+	return toProgramHits(resp.GetPrograms())
+}
+
+// buildSearchReq 把领域检索规格翻译为 pb 请求，只下推正向标签
+func buildSearchReq(q *vo.ProgramQuery) *pb.SearchProgramsReq {
+	req := &pb.SearchProgramsReq{}
+	if q == nil {
+		return req
+	}
+	req.Keyword = q.Keyword
+	req.City = q.City
+	req.Page = int32(q.Page)
+	req.PageSize = q.PageSize
+	for _, tag := range q.IncludeTags {
+		if tag.Polarity != enum.TagPolarityInclude {
+			continue
+		}
+		switch tag.Kind {
+		case enum.TagKindGenre:
+			req.Genres = append(req.Genres, tag.Value)
+		case enum.TagKindVenue:
+			req.Venues = append(req.Venues, tag.Value)
+		case enum.TagKindArtist:
+			req.Artists = append(req.Artists, tag.Value)
+		}
+	}
+	if q.DateFrom != nil {
+		req.DateFrom = utils.FormatDateOnly(*q.DateFrom)
+	}
+	if q.DateTo != nil {
+		req.DateTo = utils.FormatDateOnly(*q.DateTo)
+	}
+	return req
+}
+
+// toProgramHits 批量翻译节目摘要，任一字段解析失败即返回错误
+func toProgramHits(summaries []*pb.ProgramSummary) ([]*vo.ProgramHit, error) {
+	hits := make([]*vo.ProgramHit, 0, len(summaries))
+	for _, s := range summaries {
+		hit, err := toProgramHit(s)
+		if err != nil {
+			return nil, err
+		}
+		hits = append(hits, hit)
+	}
+	return hits, nil
+}
+
+// toProgramHit 把 pb 节目摘要翻译为领域命中，丢弃未消费字段
+func toProgramHit(s *pb.ProgramSummary) (*vo.ProgramHit, error) {
+	minPrice, err := common.NewFromString(s.GetMinPrice())
+	if err != nil {
+		return nil, fmt.Errorf("节目 %d 最低价 %q 非法: %w", s.GetProgramId(), s.GetMinPrice(), err)
+	}
+	saleStartTime, err := utils.ParseDateTime(s.GetSaleStartTime())
+	if err != nil {
+		return nil, fmt.Errorf("节目 %d 开售时间 %q 非法: %w", s.GetProgramId(), s.GetSaleStartTime(), err)
+	}
+	categories := make([]*vo.CategoryItem, 0, len(s.GetCategories()))
+	for _, c := range s.GetCategories() {
+		price, err := common.NewFromString(c.GetPrice())
+		if err != nil {
+			return nil, fmt.Errorf("票档 %d 单价 %q 非法: %w", c.GetTicketCategoryId(), c.GetPrice(), err)
+		}
+		categories = append(categories, &vo.CategoryItem{
+			CategoryId: c.GetTicketCategoryId(),
+			Name:       c.GetName(),
+			Price:      &price,
+			Total:      int32(c.GetTotal()),
+			Remain:     int32(c.GetRemain()),
+			ShowTimeId: c.GetShowTimeId(),
+		})
+	}
+	showTimes := make([]*vo.ShowTimeBrief, 0, len(s.GetShowTimes()))
+	for _, st := range s.GetShowTimes() {
+		showTime, err := utils.ParseDateTime(st.GetShowTime())
+		if err != nil {
+			return nil, fmt.Errorf("场次 %d 演出时间 %q 非法: %w", st.GetShowTimeId(), st.GetShowTime(), err)
+		}
+		showTimes = append(showTimes, &vo.ShowTimeBrief{
+			ShowTimeId: st.GetShowTimeId(),
+			ShowTime:   showTime,
+		})
+	}
+	return &vo.ProgramHit{
+		ProgramId:     s.GetProgramId(),
+		Name:          s.GetTitle(),
+		City:          s.GetCity(),
+		Venue:         s.GetVenue(),
+		Artists:       s.GetArtists(),
+		Genres:        s.GetGenres(),
+		Listed:        s.GetListed() == 1,
+		MinPrice:      &minPrice,
+		SaleStartTime: saleStartTime,
+		LimitPerUser:  s.GetLimitPerUser(),
+		Categories:    categories,
+		ShowTimes:     showTimes,
+	}, nil
+}
