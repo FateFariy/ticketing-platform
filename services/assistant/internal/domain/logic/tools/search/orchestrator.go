@@ -55,6 +55,7 @@ type Orchestrator struct {
 	Signals        *SignalLoader              // 行为信号加载
 	Baselines      adapter.AppliedSpecStore   // 生效规格会话缓存
 	Memory         memory.PreferenceReader    // 记忆偏好读取端口
+	Normalizer     adapter.TagNormalizer      // 标签与城市归一端口，nil 表示不解析
 	filter         *ConstraintFilter          // 硬约束过滤器
 	ranker         *Ranker                    // 七信号排序器
 	relaxer        *Relaxer                   // 三级放宽器
@@ -70,10 +71,10 @@ type Orchestrator struct {
 var _ ProgramSearcher = (*Orchestrator)(nil)
 
 // NewOrchestrator 构造检索推荐编排者；关键依赖缺失属于装配期错误。
-// searchLimit/maxLimit/minResults 非正时取默认值
+// normalizer 为 nil 表示检索入口不解析标签与城市；searchLimit/maxLimit/minResults 非正时取默认值
 func NewOrchestrator(query adapter.ProgramQueryClient, signals *SignalLoader,
-	baselines adapter.AppliedSpecStore, memory memory.PreferenceReader, weights *RankWeights,
-	now func() time.Time, dateWidenDays int, metroCities map[string][]string,
+	baselines adapter.AppliedSpecStore, memory memory.PreferenceReader, normalizer adapter.TagNormalizer,
+	weights *RankWeights, now func() time.Time, dateWidenDays int, metroCities map[string][]string,
 	searchLimit, searchMaxLimit, minResults int32) *Orchestrator {
 	limit := searchLimit
 	if limit <= 0 {
@@ -95,6 +96,7 @@ func NewOrchestrator(query adapter.ProgramQueryClient, signals *SignalLoader,
 		Signals:        signals,
 		Baselines:      baselines,
 		Memory:         memory,
+		Normalizer:     normalizer,
 		Weights:        weights,
 		DateWidenDays:  dateWidenDays,
 		MetroCities:    metroCities,
@@ -123,7 +125,7 @@ func (m *Orchestrator) Search(ctx context.Context, in *SearchInput) (*SearchOutp
 	if m.Memory != nil {
 		memoryTags = m.Memory.Tags(ctx, in.UserId)
 	}
-	spec, dropped, err := BuildSpec(in, baseline, memoryTags, now)
+	spec, dropped, err := BuildSpec(ctx, in, baseline, memoryTags, now, m.Normalizer)
 	if err != nil {
 		return nil, err
 	}
@@ -150,11 +152,12 @@ func (m *Orchestrator) Search(ctx context.Context, in *SearchInput) (*SearchOutp
 // finalizeRanking 排序后处理：城市圈放宽时按本城优先稳定分组，再截断到本轮检索条数上界
 func (m *Orchestrator) finalizeRanking(hits []*vo.ProgramHit, reasons []*vo.RankReason,
 	spec *SearchSpec, relaxation *vo.Relaxation) ([]*vo.ProgramHit, []*vo.RankReason) {
+	// 城市圈放宽时主城优先分组依据内部匹配值，未解析时回退原话
 	mainCity := ""
 	if relaxation != nil && slices.ContainsFunc(relaxation.Steps, func(step *vo.RelaxStep) bool {
 		return step.Dim == relaxCityRing
 	}) {
-		mainCity = spec.City
+		mainCity = spec.QueryCity()
 	}
 	return groupMainCityFirstAndTruncate(hits, reasons, mainCity, m.SearchLimit)
 }
@@ -222,7 +225,7 @@ func (m *Orchestrator) similar(ctx context.Context, spec *SearchSpec, dropped []
 func (m *Orchestrator) runSearch(ctx context.Context, spec *SearchSpec, now time.Time,
 	minResults int32) ([]*vo.ProgramHit, *vo.Relaxation, error) {
 	allowed := allowedCities(spec)
-	hits, err := m.Query.SearchPrograms(ctx, buildProgramQuery(spec, spec.City, m.SearchLimit))
+	hits, err := m.Query.SearchPrograms(ctx, buildProgramQuery(spec, spec.QueryCity(), m.SearchLimit))
 	if err != nil {
 		return nil, nil, fmt.Errorf("检索节目: %w", err)
 	}
@@ -233,7 +236,7 @@ func (m *Orchestrator) runSearch(ctx context.Context, spec *SearchSpec, now time
 	}
 	doubled := min(m.SearchLimit*2, m.SearchMaxLimit)
 	if doubled > m.SearchLimit {
-		retry, retryErr := m.Query.SearchPrograms(ctx, buildProgramQuery(spec, spec.City, doubled))
+		retry, retryErr := m.Query.SearchPrograms(ctx, buildProgramQuery(spec, spec.QueryCity(), doubled))
 		if retryErr != nil {
 			logx.Errorf("assistant 翻倍重查失败，按首次结果继续: %v", retryErr)
 		} else {
@@ -276,12 +279,13 @@ func newOutput(cards []*vo.ProgramCard, reasons []*vo.RankReason,
 	}
 }
 
-// allowedCities 未指定城市时返回 nil，表示不限城市
+// allowedCities 未指定城市时返回 nil，表示不限城市；有城市时取内部匹配值
 func allowedCities(spec *SearchSpec) []string {
-	if spec.City == "" {
+	city := spec.QueryCity()
+	if city == "" {
 		return nil
 	}
-	return []string{spec.City}
+	return []string{city}
 }
 
 // selectTags 按维度与极性筛选标签；艺人的记忆偏好只参与排序，不作为相似推荐阶段条件

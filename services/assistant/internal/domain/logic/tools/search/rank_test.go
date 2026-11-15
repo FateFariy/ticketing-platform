@@ -195,6 +195,13 @@ func TestRankPreference(t *testing.T) {
 				Source:   enum.TagSourceMemory,
 			},
 		}}, rankTestDecimal("0")},
+		{"按内部匹配值命中记忆标签", &SearchSpec{Tags: []vo.TagCondition{
+			{
+				TagInput:   vo.TagInput{Kind: enum.TagKindGenre, Value: "悬疑剧", Polarity: enum.TagPolarityInclude},
+				Source:     enum.TagSourceMemory,
+				MatchValue: "悬疑",
+			},
+		}}, rankTestDecimal("1")},
 		{"三命中二记三分之二", &SearchSpec{Tags: []vo.TagCondition{
 			rankTestIncludeTag(enum.TagKindArtist, "某剧团", enum.TagSourceMemory),
 			rankTestIncludeTag(enum.TagKindGenre, "喜剧", enum.TagSourceMemory),

@@ -8,6 +8,7 @@ const (
 	TagKindGenre  TagKind = "genre"  // 类型标签
 	TagKindVenue  TagKind = "venue"  // 场馆标签
 	TagKindArtist TagKind = "artist" // 艺人标签
+	TagKindCity   TagKind = "city"   // 城市标签
 )
 
 // TagPolarity 标签极性：包含或排除

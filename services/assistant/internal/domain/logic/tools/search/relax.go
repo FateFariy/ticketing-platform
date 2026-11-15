@@ -60,8 +60,8 @@ func (r *Relaxer) Apply(ctx context.Context, plan *SearchPlan, query adapter.Pro
 		QueryCities:   slices.Clone(plan.QueryCities),
 		PageSize:      plan.PageSize,
 	}
-	if len(plan.QueryCities) == 0 && plan.Spec.City != "" {
-		plan.QueryCities = []string{plan.Spec.City}
+	if len(plan.QueryCities) == 0 && plan.Spec.QueryCity() != "" {
+		plan.QueryCities = []string{plan.Spec.QueryCity()}
 	}
 
 	steps := []struct {
@@ -210,17 +210,18 @@ func (r *Relaxer) applyRelaxGenrePreference(plan *SearchPlan) bool {
 	return true
 }
 
-// applyRelaxCityRing 把查询城市扩展为主城与其邻城；本轮城市未配置为主城时不适用
+// applyRelaxCityRing 把查询城市扩展为主城与其邻城；本轮城市（内部匹配值）未配置为主城时不适用
 func (r *Relaxer) applyRelaxCityRing(plan *SearchPlan) bool {
 	if len(plan.QueryCities) == 0 {
 		return false
 	}
-	neighbors := r.metroCities[normalizeCity(plan.Spec.City)]
+	city := plan.Spec.QueryCity()
+	neighbors := r.metroCities[normalizeCity(city)]
 	if len(neighbors) == 0 {
 		return false
 	}
 	cities := make([]string, 0, len(neighbors)+1)
-	cities = append(cities, plan.Spec.City)
+	cities = append(cities, city)
 	cities = append(cities, neighbors...)
 	plan.QueryCities = cities
 	plan.AllowedCities = slices.Clone(cities)

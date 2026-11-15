@@ -174,6 +174,19 @@ func TestConstraintFilter_ProgramVisible(t *testing.T) {
 			}},
 		},
 		{
+			name: "排除标签按内部匹配值命中",
+			hit: func() *vo.ProgramHit {
+				hit := baseHit()
+				hit.Genres = []string{"悬疑"}
+				return hit
+			}(),
+			spec: &SearchSpec{Tags: []vo.TagCondition{{
+				TagInput:   vo.TagInput{Kind: enum.TagKindGenre, Value: "悬疑剧", Polarity: enum.TagPolarityExclude},
+				Source:     enum.TagSourceConversation,
+				MatchValue: "悬疑",
+			}}},
+		},
+		{
 			name: "对话标签与记忆标签同时命中仍剔除",
 			hit: func() *vo.ProgramHit {
 				hit := baseHit()

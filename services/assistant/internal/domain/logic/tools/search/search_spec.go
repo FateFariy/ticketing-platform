@@ -1,12 +1,15 @@
 package search
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"time"
 
 	"github.com/swiftbit/ticketing-platform/pkg/common"
+	"github.com/swiftbit/ticketing-platform/pkg/logx"
 	"github.com/swiftbit/ticketing-platform/pkg/utils"
+	"github.com/swiftbit/ticketing-platform/services/assistant/internal/domain/adapter"
 	"github.com/swiftbit/ticketing-platform/services/assistant/internal/domain/model/enum"
 	"github.com/swiftbit/ticketing-platform/services/assistant/internal/domain/model/vo"
 )
@@ -14,12 +17,24 @@ import (
 // SearchSpec 检索规格：工具内部使用的强类型条件，时间与金额为领域类型
 type SearchSpec struct {
 	Query             string            `json:"query,omitempty"`             // 自由文本检索词
-	City              string            `json:"city,omitempty"`              // 城市
+	City              string            `json:"city,omitempty"`              // 城市原话
+	CityMatch         string            `json:"-"`                           // 城市内部匹配值：归一后的目录规范命名，空表示回退 City
 	Tags              []vo.TagCondition `json:"tags"`                        // nil 未指定，[] 明确不限
 	DateFrom          *time.Time        `json:"dateFrom,omitempty"`          // nil 表示未指定
 	DateTo            *time.Time        `json:"dateTo,omitempty"`            // nil 表示未指定
 	PriceMax          *common.Decimal   `json:"priceMax,omitempty"`          // 元；nil 表示不限
 	ExcludeProgramIds []int64           `json:"excludeProgramIds,omitempty"` // 相似推荐时排除的节目
+}
+
+// QueryCity 返回检索与城市圈匹配使用的城市：优先内部匹配值，未解析时回退原话
+func (s *SearchSpec) QueryCity() string {
+	if s == nil {
+		return ""
+	}
+	if s.CityMatch != "" {
+		return s.CityMatch
+	}
+	return s.City
 }
 
 // ToApplied 把领域规格转为边界表示；时间按 UTC+8 的 YYYY-MM-DD HH:mm:ss 输出，金额按十进制字符串输出
@@ -30,7 +45,7 @@ func (s *SearchSpec) ToApplied() *vo.AppliedSpec {
 	applied := &vo.AppliedSearchSpec{
 		Query: s.Query,
 		City:  s.City,
-		Tags:  s.Tags,
+		Tags:  appliedTags(s.Tags),
 	}
 	if s.DateFrom != nil {
 		applied.DateFrom = utils.FormatDateTime(*s.DateFrom)
@@ -42,6 +57,19 @@ func (s *SearchSpec) ToApplied() *vo.AppliedSpec {
 		applied.PriceMax = s.PriceMax.String()
 	}
 	return &vo.AppliedSpec{Spec: *applied, UpdatedAt: utils.FormatDateTime(time.Now())}
+}
+
+// appliedTags 克隆对外投影的标签并清空内部匹配值，仅保留原话；nil 入参仍为 nil
+func appliedTags(tags []vo.TagCondition) []vo.TagCondition {
+	if tags == nil {
+		return nil
+	}
+	out := make([]vo.TagCondition, len(tags))
+	for i, tag := range tags {
+		tag.MatchValue = ""
+		out[i] = tag
+	}
+	return out
 }
 
 // ToBaseline 返回写入会话基线的规格：剔除来源为记忆的标签，避免记忆补空固化成本轮条件
@@ -97,8 +125,11 @@ func FromApplied(a *vo.AppliedSpec) *SearchSpec {
 }
 
 // BuildSpec 按「本轮显式 > baseline > memoryTags 补空」合成检索规格。
+// 合并前把本轮标签与基线包含型标签按维度批量解析为目录规范值，只写入内部匹配值；城市同样解析；
+// 解析报错或零候选保留原值，不阻断检索。记忆标签不重复解析。
 // 不修改入参 baseline 与 memoryTags；时间无法解析时丢弃该窗口并记入 dropped，金额非法返回 common.ErrInvalidParam
-func BuildSpec(in *SearchInput, baseline *SearchSpec, memoryTags []vo.TagCondition, now time.Time) (*SearchSpec, []enum.Slot, error) {
+func BuildSpec(ctx context.Context, in *SearchInput, baseline *SearchSpec, memoryTags []vo.TagCondition,
+	now time.Time, normalizer adapter.TagNormalizer) (*SearchSpec, []enum.Slot, error) {
 	var dropped []enum.Slot
 	spec := &SearchSpec{}
 	if baseline != nil {
@@ -137,12 +168,103 @@ func BuildSpec(in *SearchInput, baseline *SearchSpec, memoryTags []vo.TagConditi
 		}
 		inTags = in.Tags
 	}
-	spec.Tags = mergeSpecTags(baseline, inTags, memoryTags)
+	matches := normalizeTagMatches(ctx, normalizer, baseline, inTags)
+	spec.Tags = mergeSpecTags(baseline, inTags, memoryTags, matches)
+	spec.CityMatch = normalizeCityMatch(ctx, normalizer, spec.City)
 	return spec, dropped, nil
 }
 
-// mergeSpecTags 合并标签：基线只保留 include，本轮覆盖同 (kind,value) 项，记忆补空 genre/venue 正向槽位
-func mergeSpecTags(baseline *SearchSpec, inTags []vo.TagInput, memoryTags []vo.TagCondition) []vo.TagCondition {
+// normalizeTagMatches 按维度批量解析本轮标签与基线包含型标签，返回「维度 + 原话」到规范值的映射；
+// 某维度解析报错只记日志并跳过该维度，零候选不产生映射
+func normalizeTagMatches(ctx context.Context, normalizer adapter.TagNormalizer,
+	baseline *SearchSpec, inTags []vo.TagInput) map[string]string {
+	if normalizer == nil {
+		return nil
+	}
+	groups := make(map[enum.TagKind][]string, 3)
+	seen := make(map[string]bool)
+	collect := func(kind enum.TagKind, value string) {
+		if !isNormalizeKind(kind) {
+			return
+		}
+		value = utils.Trim(value)
+		if value == "" {
+			return
+		}
+		key := tagValueKey(kind, value)
+		if seen[key] {
+			return
+		}
+		seen[key] = true
+		groups[kind] = append(groups[kind], value)
+	}
+	for _, tag := range inTags {
+		collect(tag.Kind, tag.Value)
+	}
+	if baseline != nil {
+		for _, tag := range baseline.Tags {
+			if tag.Polarity == enum.TagPolarityInclude {
+				collect(tag.Kind, tag.Value)
+			}
+		}
+	}
+
+	matches := make(map[string]string)
+	// 固定维度顺序保证批量调用可预期，最多三次
+	for _, kind := range []enum.TagKind{enum.TagKindGenre, enum.TagKindVenue, enum.TagKindArtist} {
+		values := groups[kind]
+		if len(values) == 0 {
+			continue
+		}
+		candidates, err := normalizer.NormalizeTags(ctx, kind, values)
+		if err != nil {
+			logx.Errorf("assistant 检索标签归一失败，按原值继续: kind=%s, err=%v", kind, err)
+			continue
+		}
+		for i, value := range values {
+			if i >= len(candidates) || len(candidates[i]) == 0 {
+				continue
+			}
+			matches[tagValueKey(kind, value)] = candidates[i][0]
+		}
+	}
+	return matches
+}
+
+// normalizeCityMatch 解析城市为目录规范命名；归一端口缺失、报错或零候选时返回空串，由调用方回退原话
+func normalizeCityMatch(ctx context.Context, normalizer adapter.TagNormalizer, city string) string {
+	if normalizer == nil || city == "" {
+		return ""
+	}
+	candidates, err := normalizer.NormalizeTags(ctx, enum.TagKindCity, []string{city})
+	if err != nil {
+		logx.Errorf("assistant 检索城市归一失败，按原值继续: city=%s, err=%v", city, err)
+		return ""
+	}
+	if len(candidates) == 0 || len(candidates[0]) == 0 {
+		return ""
+	}
+	return candidates[0][0]
+}
+
+// isNormalizeKind 判断维度是否参与检索入口归一
+func isNormalizeKind(kind enum.TagKind) bool {
+	switch kind {
+	case enum.TagKindGenre, enum.TagKindVenue, enum.TagKindArtist:
+		return true
+	}
+	return false
+}
+
+// tagValueKey 生成归一映射的查找键：维度 + 忽略大小写与空白的原话
+func tagValueKey(kind enum.TagKind, value string) string {
+	return vo.TagInput{Kind: kind, Value: value}.Key()
+}
+
+// mergeSpecTags 合并标签：基线只保留 include，本轮覆盖同 (kind,匹配值) 项，记忆补空 genre/venue 正向槽位；
+// matches 为本轮与基线原话到规范值的映射，只写入 MatchValue，不改变原话
+func mergeSpecTags(baseline *SearchSpec, inTags []vo.TagInput, memoryTags []vo.TagCondition,
+	matches map[string]string) []vo.TagCondition {
 	var merged []vo.TagCondition
 	positions := make(map[string]int)
 	if baseline != nil {
@@ -150,14 +272,17 @@ func mergeSpecTags(baseline *SearchSpec, inTags []vo.TagInput, memoryTags []vo.T
 			if tag.Polarity != enum.TagPolarityInclude {
 				continue
 			}
+			tag.MatchValue = matches[tagValueKey(tag.Kind, tag.Value)]
 			positions[tag.Key()] = len(merged)
 			merged = append(merged, tag)
 		}
 	}
 	for _, tag := range inTags {
+		value := utils.Trim(tag.Value)
 		condition := vo.TagCondition{
-			TagInput: vo.TagInput{Kind: tag.Kind, Value: utils.Trim(tag.Value), Polarity: tag.Polarity},
-			Source:   enum.TagSourceConversation,
+			TagInput:   vo.TagInput{Kind: tag.Kind, Value: value, Polarity: tag.Polarity},
+			Source:     enum.TagSourceConversation,
+			MatchValue: matches[tagValueKey(tag.Kind, value)],
 		}
 		key := condition.Key()
 		if at, ok := positions[key]; ok {

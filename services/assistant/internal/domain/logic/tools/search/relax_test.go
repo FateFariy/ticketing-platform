@@ -364,3 +364,30 @@ func TestRelaxer_CityRingAllFailed(t *testing.T) {
 		t.Fatalf("应对主城与邻城各检索一次，实际 %d 次", len(query.calls()))
 	}
 }
+
+// TestRelaxer_CityRingUsesCityMatch 断言城市圈匹配与查询城市都取城市的内部匹配值
+func TestRelaxer_CityRingUsesCityMatch(t *testing.T) {
+	neighborHit := relaxHit(9, []string{"话剧"}, time.Date(2026, 7, 4, 19, 30, 0, 0, relaxTestNow.Location()))
+	neighborHit.City = "苏州"
+	query := &relaxFakeQuery{respond: func(q *vo.ProgramQuery) ([]*vo.ProgramHit, error) {
+		if q.City == "苏州" {
+			return []*vo.ProgramHit{neighborHit}, nil
+		}
+		return nil, nil
+	}}
+	relaxer := NewRelaxer(0, map[string][]string{"上海": {"苏州"}})
+
+	result := relaxer.Apply(context.Background(), &SearchPlan{
+		Spec: &SearchSpec{City: "上海市", CityMatch: "上海"}, AllowedCities: []string{"上海"}, PageSize: 20,
+	}, query, NewConstraintFilter(), relaxTestNow, 3, 0)
+
+	if len(result.Steps) != 1 || result.Steps[0].Dim != relaxCityRing {
+		t.Fatalf("城市规范值命中主城时应放宽城市圈，实际 %v", relaxStepDims(result.Steps))
+	}
+	if !slices.Equal(result.Steps[0].Cities, []string{"上海", "苏州"}) {
+		t.Fatalf("查询城市应使用规范值且主城在前: %v", result.Steps[0].Cities)
+	}
+	if len(result.Passed) != 1 || result.Passed[0].ProgramId != 9 {
+		t.Fatalf("应返回邻城节目: %+v", result.Passed)
+	}
+}

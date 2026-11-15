@@ -79,6 +79,7 @@ func newOrchestratorForTest(t *testing.T, query adapter.ProgramQueryClient, metr
 		search.NewSignalLoader(nil, nil, query, nil, 0, 0, 0),
 		baseline,
 		reader,
+		nil,
 		toolTestWeights(),
 		func() time.Time { return toolTestNow },
 		3,

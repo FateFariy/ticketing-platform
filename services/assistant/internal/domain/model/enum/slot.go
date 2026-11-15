@@ -25,3 +25,38 @@ func (s Slot) IsMemorySlot() bool {
 		return false
 	}
 }
+
+// Schema 返回记忆槽位所属槽位族；城市、时间窗与预算等非记忆槽位返回 false
+func (s Slot) Schema() (PreferenceSchema, bool) {
+	switch s {
+	case SlotGenrePrefer, SlotGenreAvoid:
+		return PreferenceSchemaGenre, true
+	case SlotVenuePrefer, SlotVenueAvoid:
+		return PreferenceSchemaVenue, true
+	case SlotArtistPrefer, SlotArtistAvoid:
+		return PreferenceSchemaArtist, true
+	default:
+		return "", false
+	}
+}
+
+// TagKind 返回记忆槽位对应的标签维度；非记忆槽位返回 false
+func (s Slot) TagKind() (TagKind, bool) {
+	schema, ok := s.Schema()
+	if !ok {
+		return "", false
+	}
+	return schema.TagKind()
+}
+
+// Polarity 返回记忆槽位对应的偏好极性；非记忆槽位返回 false
+func (s Slot) Polarity() (PreferencePolarity, bool) {
+	switch s {
+	case SlotGenrePrefer, SlotVenuePrefer, SlotArtistPrefer:
+		return PreferencePolarityPrefer, true
+	case SlotGenreAvoid, SlotVenueAvoid, SlotArtistAvoid:
+		return PreferencePolarityAvoid, true
+	default:
+		return "", false
+	}
+}

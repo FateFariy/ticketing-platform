@@ -112,3 +112,32 @@ func TestOrchestrator_RunSearchThreshold(t *testing.T) {
 		})
 	}
 }
+
+// TestOrchestrator_CityMatchPushdown 断言检索下推与允许城市都取城市的内部匹配值
+func TestOrchestrator_CityMatchPushdown(t *testing.T) {
+	query := &relaxFakeQuery{respond: func(_ *vo.ProgramQuery) ([]*vo.ProgramHit, error) {
+		return relaxHits(1, 2, 3), nil
+	}}
+	orchestrator := &Orchestrator{
+		Query:          query,
+		filter:         NewConstraintFilter(),
+		relaxer:        NewRelaxer(0, nil),
+		SearchLimit:    20,
+		SearchMaxLimit: 50,
+		MinResults:     3,
+	}
+	spec := &SearchSpec{City: "上海市", CityMatch: "上海"}
+
+	passed, _, err := orchestrator.runSearch(context.Background(), spec, relaxTestNow, 3)
+	if err != nil {
+		t.Fatalf("检索失败: %v", err)
+	}
+	calls := query.calls()
+	if len(calls) != 1 || calls[0].City != "上海" {
+		t.Fatalf("检索入参应使用城市规范值: %+v", calls)
+	}
+	// 允许城市同样取规范值，命中城市为「上海」的节目应保留
+	if len(passed) != 3 {
+		t.Fatalf("城市匹配值未用于本地过滤: got %d", len(passed))
+	}
+}

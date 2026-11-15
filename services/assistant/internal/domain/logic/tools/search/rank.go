@@ -220,15 +220,16 @@ func (r *Ranker) preference(hit *vo.ProgramHit, spec *SearchSpec) common.Decimal
 	return common.NewFromInt(matched).Div(common.NewFromInt(total))
 }
 
-// tagMatched 按标签维度判定节目是否命中该标签取值
+// tagMatched 按标签维度与内部匹配值判定节目是否命中该标签
 func (r *Ranker) tagMatched(hit *vo.ProgramHit, tag vo.TagCondition) bool {
+	value := tag.Match()
 	switch tag.Kind {
 	case enum.TagKindArtist:
-		return hit.MatchesArtist(tag.Value)
+		return hit.MatchesArtist(value)
 	case enum.TagKindGenre:
-		return hit.MatchesGenre(tag.Value)
+		return hit.MatchesGenre(value)
 	case enum.TagKindVenue:
-		return hit.MatchesVenue(tag.Value)
+		return hit.MatchesVenue(value)
 	}
 	return false
 }
