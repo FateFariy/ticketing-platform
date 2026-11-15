@@ -11,6 +11,7 @@ import (
 
 	"github.com/swiftbit/ticketing-platform/pkg/logx"
 	"github.com/swiftbit/ticketing-platform/services/assistant/internal/domain/adapter"
+	"github.com/swiftbit/ticketing-platform/services/assistant/internal/domain/logic/tools/memory"
 	"github.com/swiftbit/ticketing-platform/services/assistant/internal/domain/model/entity"
 	"github.com/swiftbit/ticketing-platform/services/assistant/internal/domain/model/enum"
 	"github.com/swiftbit/ticketing-platform/services/assistant/internal/domain/model/vo"
@@ -24,50 +25,63 @@ const (
 	runFailedMessage           = "本轮执行失败，请稍后重试" // 生成失败时对外暴露的提示
 )
 
-// LogicDeps 运行入口依赖
-type LogicDeps struct {
-	ConversationsRepo adapter.ConversationRepository     // 会话仓储
-	TurnsRepo         adapter.ConversationTurnRepository // 对话轮次仓储
-	RunsRepo          adapter.AgentRunRepository         // 轮次运行态仓储
-	Registry          *RunRegistry                       // 本进程运行登记表
-	Runner            adapter.AgentRunner                // 单轮生成端口
-	LeaseTTL          time.Duration                      // 执行权租约时长
-	TouchInterval     time.Duration                      // 续租间隔
-	HistoryRounds     int                                // 注入的历史问答轮数
-	Owner             string                             // 执行权持有者标识
-	Now               func() time.Time                   // 时钟注入
-	NewId             func() string                      // ID 生成器注入
-}
-
 // assistantLogic AssistantLogic 的默认实现
 type assistantLogic struct {
-	*LogicDeps
-	terminal *RunTerminalWriter
+	conversationsRepo adapter.ConversationRepository     // 会话仓储
+	turnsRepo         adapter.ConversationTurnRepository // 对话轮次仓储
+	runsRepo          adapter.AgentRunRepository         // 轮次运行态仓储
+	registry          *RunRegistry                       // 本进程运行登记表
+	runner            adapter.AgentRunner                // 单轮生成端口
+	memory            memory.PreferenceReader            // 长期记忆读取端口，nil 表示记忆关闭
+	preferences       adapter.UserPreferenceRepository   // 偏好查询仓储，管理接口不依赖记忆开关
+	leaseTTL          time.Duration                      // 执行权租约时长
+	touchInterval     time.Duration                      // 续租间隔
+	historyRounds     int                                // 注入的历史问答轮数
+	owner             string                             // 执行权持有者标识
+	now               func() time.Time                   // 时钟注入
+	newId             func() string                      // ID 生成器注入
+	terminal          *RunTerminalWriter
 }
 
 var _ AssistantLogic = (*assistantLogic)(nil)
 
-// NewAssistantLogic 构造领域逻辑入口
-func NewAssistantLogic(deps *LogicDeps) AssistantLogic {
+// NewAssistantLogic 构造领域逻辑入口；关键依赖缺失属于装配期错误
+func NewAssistantLogic(conversationsRepo adapter.ConversationRepository, turnsRepo adapter.ConversationTurnRepository,
+	runsRepo adapter.AgentRunRepository, registry *RunRegistry, runner adapter.AgentRunner,
+	memory memory.PreferenceReader, preferences adapter.UserPreferenceRepository,
+	leaseTTL time.Duration, touchInterval time.Duration, historyRounds int, owner string,
+	now func() time.Time, newId func() string) AssistantLogic {
 	return &assistantLogic{
-		LogicDeps: deps,
-		terminal:  NewRunTerminalWriter(deps.RunsRepo, deps.Now),
+		conversationsRepo: conversationsRepo,
+		turnsRepo:         turnsRepo,
+		runsRepo:          runsRepo,
+		registry:          registry,
+		runner:            runner,
+		memory:            memory,
+		preferences:       preferences,
+		leaseTTL:          leaseTTL,
+		touchInterval:     touchInterval,
+		historyRounds:     historyRounds,
+		owner:             owner,
+		now:               now,
+		newId:             newId,
+		terminal:          NewRunTerminalWriter(runsRepo, now),
 	}
 }
 
 // Run 执行一轮对话：抢占执行权、建轮次、推首帧、生成并在收口时落库与发终态帧
-func (l *assistantLogic) Run(ctx context.Context, emit adapter.Emitter, userId, conversationId, message string) error {
+func (l *assistantLogic) Run(ctx context.Context, emit adapter.Emitter, userId int64, conversationId, message string) error {
 	conv, err := l.resolveConversation(ctx, userId, conversationId)
 	if err != nil {
 		return err
 	}
 	conversationId = conv.ConversationId
 
-	now := l.Now()
-	if err = conv.Acquire(l.Owner, now, l.LeaseTTL); err != nil {
+	now := l.now()
+	if err = conv.Acquire(l.owner, now, l.leaseTTL); err != nil {
 		return err
 	}
-	rows, err := l.ConversationsRepo.UpdateConversationClaim(ctx, conv)
+	rows, err := l.conversationsRepo.UpdateConversationClaim(ctx, conv)
 	if err != nil {
 		return fmt.Errorf("抢占会话 %s 执行权: %w", conversationId, err)
 	}
@@ -76,8 +90,8 @@ func (l *assistantLogic) Run(ctx context.Context, emit adapter.Emitter, userId, 
 	}
 	defer l.releaseClaim(ctx, conversationId)
 
-	run := entity.NewAgentRun(l.NewId(), conversationId, userId)
-	if err = l.RunsRepo.UpsertAgentRun(ctx, run); err != nil {
+	run := entity.NewAgentRun(l.newId(), conversationId, userId)
+	if err = l.runsRepo.UpsertAgentRun(ctx, run); err != nil {
 		return fmt.Errorf("创建轮次: %w", err)
 	}
 
@@ -91,9 +105,9 @@ func (l *assistantLogic) Run(ctx context.Context, emit adapter.Emitter, userId, 
 		UserId:         userId,
 	})
 
-	sink := NewEventSink(emit, run, l.readStatus(userId, run.RunId), cancel, l.Now)
-	l.Registry.Register(run.RunId, cancel)
-	defer l.Registry.Unregister(run.RunId)
+	sink := NewEventSink(emit, run, l.readStatus(userId, run.RunId), cancel, l.now)
+	l.registry.Register(run.RunId, cancel)
+	defer l.registry.Unregister(run.RunId)
 
 	collector := &textCollector{sink: sink}
 	lost := &atomic.Bool{}
@@ -107,12 +121,13 @@ func (l *assistantLogic) Run(ctx context.Context, emit adapter.Emitter, userId, 
 	history, err := l.loadHistory(genCtx, userId, conversationId)
 	if err != nil {
 		genErr = err
-	} else if turn, genErr = l.insertTurn(genCtx, conversationId, message); genErr == nil {
+	} else if turn, genErr = l.insertTurn(genCtx, userId, conversationId, message); genErr == nil {
 		input := &vo.RunInput{
-			History: history,
-			Message: message,
+			History:     history,
+			MemoryBlock: l.recallMemory(genCtx, userId),
+			Message:     message,
 		}
-		result, genErr = l.Runner.AgentRun(genCtx, input, collector)
+		result, genErr = l.runner.AgentRun(genCtx, input, collector)
 	}
 
 	l.finalize(ctx, sink, run, turn, lost.Load(), genErr, collector.Text(), result)
@@ -120,13 +135,13 @@ func (l *assistantLogic) Run(ctx context.Context, emit adapter.Emitter, userId, 
 }
 
 // GetRun 按身份查询轮次，未命中由仓储返回 7003
-func (l *assistantLogic) GetRun(ctx context.Context, userId, runId string) (*entity.AgentRun, error) {
-	return l.RunsRepo.SelectAgentRunById(ctx, userId, runId)
+func (l *assistantLogic) GetRun(ctx context.Context, userId int64, runId string) (*entity.AgentRun, error) {
+	return l.runsRepo.SelectAgentRunById(ctx, userId, runId)
 }
 
 // CancelRun 条件取消轮次：胜出时触发中止，未命中运行中状态则幂等返回读回终态
-func (l *assistantLogic) CancelRun(ctx context.Context, userId, runId string) (*entity.AgentRun, error) {
-	run, err := l.RunsRepo.SelectAgentRunById(ctx, userId, runId)
+func (l *assistantLogic) CancelRun(ctx context.Context, userId int64, runId string) (*entity.AgentRun, error) {
+	run, err := l.runsRepo.SelectAgentRunById(ctx, userId, runId)
 	if err != nil {
 		return nil, err
 	}
@@ -135,15 +150,15 @@ func (l *assistantLogic) CancelRun(ctx context.Context, userId, runId string) (*
 		return nil, fmt.Errorf("取消轮次 %s: %w", runId, err)
 	}
 	if won {
-		l.Registry.Abort(ctx, runId)
+		l.registry.Abort(ctx, runId)
 		return run, nil
 	}
-	return l.RunsRepo.SelectAgentRunById(ctx, userId, runId)
+	return l.runsRepo.SelectAgentRunById(ctx, userId, runId)
 }
 
 // ListMessages 取最近 limit 轮问答对后反转为升序，空结果返回空切片
-func (l *assistantLogic) ListMessages(ctx context.Context, userId, conversationId string, limit int) ([]*entity.ConversationTurn, error) {
-	list, err := l.TurnsRepo.ListTurnByConversation(ctx, userId, conversationId, limit)
+func (l *assistantLogic) ListMessages(ctx context.Context, userId int64, conversationId string, limit int) ([]*entity.ConversationTurn, error) {
+	list, err := l.turnsRepo.ListTurnByConversation(ctx, userId, conversationId, limit)
 	if err != nil {
 		return nil, fmt.Errorf("查询会话 %s 轮次: %w", conversationId, err)
 	}
@@ -154,16 +169,43 @@ func (l *assistantLogic) ListMessages(ctx context.Context, userId, conversationI
 	return ascending, nil
 }
 
+// ListPreferences 按更新时间倒序读取用户偏好；偏好仓储未装配时返回空切片
+func (l *assistantLogic) ListPreferences(ctx context.Context, userId int64, limit int) ([]*entity.UserPreference, error) {
+	if l.preferences == nil {
+		return []*entity.UserPreference{}, nil
+	}
+	list, err := l.preferences.ListUserPreferenceByUser(ctx, userId, limit)
+	if err != nil {
+		return nil, fmt.Errorf("查询用户 %d 偏好: %w", userId, err)
+	}
+	if list == nil {
+		return []*entity.UserPreference{}, nil
+	}
+	return list, nil
+}
+
+// DeleteUserPreferenceById 按偏好 ID 与用户归属物理删除单条；偏好仓储未装配时按 0 行幂等成功处理
+func (l *assistantLogic) DeleteUserPreferenceById(ctx context.Context, userId int64, preferenceId string) (int64, error) {
+	if l.preferences == nil {
+		return 0, nil
+	}
+	deleted, err := l.preferences.DeleteUserPreferenceById(ctx, userId, preferenceId)
+	if err != nil {
+		return 0, fmt.Errorf("删除用户 %d 偏好 %s: %w", userId, preferenceId, err)
+	}
+	return deleted, nil
+}
+
 // resolveConversation 解析或创建会话，非本人会话一律视为不存在
-func (l *assistantLogic) resolveConversation(ctx context.Context, userId, conversationId string) (*entity.Conversation, error) {
+func (l *assistantLogic) resolveConversation(ctx context.Context, userId int64, conversationId string) (*entity.Conversation, error) {
 	if conversationId == "" {
-		conv := &entity.Conversation{ConversationId: l.NewId(), UserId: userId}
-		if err := l.ConversationsRepo.UpsertConversation(ctx, conv); err != nil {
+		conv := &entity.Conversation{ConversationId: l.newId(), UserId: userId}
+		if err := l.conversationsRepo.UpsertConversation(ctx, conv); err != nil {
 			return nil, fmt.Errorf("创建会话: %w", err)
 		}
 		return conv, nil
 	}
-	conv, err := l.ConversationsRepo.SelectConversationById(ctx, conversationId, userId)
+	conv, err := l.conversationsRepo.SelectConversationById(ctx, conversationId, userId)
 	if err != nil {
 		return nil, err
 	}
@@ -172,15 +214,15 @@ func (l *assistantLogic) resolveConversation(ctx context.Context, userId, conver
 
 // releaseClaim 释放执行权，失败只记日志，避免影响本次响应
 func (l *assistantLogic) releaseClaim(ctx context.Context, conversationId string) {
-	if _, err := l.ConversationsRepo.DeleteConversationClaim(context.WithoutCancel(ctx), conversationId, l.Owner); err != nil {
+	if _, err := l.conversationsRepo.DeleteConversationClaim(context.WithoutCancel(ctx), conversationId, l.owner); err != nil {
 		logx.Errorf("释放会话 %s 执行权失败: %v", conversationId, err)
 	}
 }
 
 // readStatus 构造事件观测层所需的轮次状态读回闭包
-func (l *assistantLogic) readStatus(userId, runId string) func(context.Context) (enum.RunStatus, error) {
+func (l *assistantLogic) readStatus(userId int64, runId string) func(context.Context) (enum.RunStatus, error) {
 	return func(ctx context.Context) (enum.RunStatus, error) {
-		run, err := l.RunsRepo.SelectAgentRunById(ctx, userId, runId)
+		run, err := l.runsRepo.SelectAgentRunById(ctx, userId, runId)
 		if err != nil {
 			return "", err
 		}
@@ -192,14 +234,14 @@ func (l *assistantLogic) readStatus(userId, runId string) func(context.Context) 
 func (l *assistantLogic) startLeaseTicker(ctx context.Context, conversationId string, cancel context.CancelFunc, lost *atomic.Bool) func() {
 	touchCtx, stop := context.WithCancel(context.WithoutCancel(ctx))
 	go func() {
-		ticker := time.NewTicker(l.TouchInterval)
+		ticker := time.NewTicker(l.touchInterval)
 		defer ticker.Stop()
 		for {
 			select {
 			case <-touchCtx.Done():
 				return
 			case <-ticker.C:
-				rows, err := l.ConversationsRepo.UpdateConversationLease(touchCtx, conversationId, l.Owner, l.Now().Add(l.LeaseTTL))
+				rows, err := l.conversationsRepo.UpdateConversationLease(touchCtx, conversationId, l.owner, l.now().Add(l.leaseTTL))
 				if err != nil {
 					logx.Errorf("续租会话 %s 执行权失败: %v", conversationId, err)
 					continue
@@ -216,8 +258,8 @@ func (l *assistantLogic) startLeaseTicker(ctx context.Context, conversationId st
 }
 
 // loadHistory 取最近若干轮问答对并还原为时间升序，未补写回答的轮次丢弃
-func (l *assistantLogic) loadHistory(ctx context.Context, userId, conversationId string) ([]*vo.MessagePair, error) {
-	list, err := l.TurnsRepo.ListTurnByConversation(ctx, userId, conversationId, l.HistoryRounds)
+func (l *assistantLogic) loadHistory(ctx context.Context, userId int64, conversationId string) ([]*vo.MessagePair, error) {
+	list, err := l.turnsRepo.ListTurnByConversation(ctx, userId, conversationId, l.historyRounds)
 	if err != nil {
 		return nil, fmt.Errorf("查询会话 %s 历史: %w", conversationId, err)
 	}
@@ -233,13 +275,14 @@ func (l *assistantLogic) loadHistory(ctx context.Context, userId, conversationId
 }
 
 // insertTurn 落本轮提问，回答留待成功收口补写
-func (l *assistantLogic) insertTurn(ctx context.Context, conversationId, question string) (*entity.ConversationTurn, error) {
+func (l *assistantLogic) insertTurn(ctx context.Context, userId int64, conversationId, question string) (*entity.ConversationTurn, error) {
 	turn := &entity.ConversationTurn{
-		TurnId:         l.NewId(),
+		TurnId:         l.newId(),
 		ConversationId: conversationId,
+		UserId:         userId,
 		Question:       question,
 	}
-	if err := l.TurnsRepo.InsertTurn(ctx, turn); err != nil {
+	if err := l.turnsRepo.InsertTurn(ctx, turn); err != nil {
 		return nil, fmt.Errorf("写入用户发言: %w", err)
 	}
 	return turn, nil
@@ -247,7 +290,7 @@ func (l *assistantLogic) insertTurn(ctx context.Context, conversationId, questio
 
 // updateTurnAnswer 成功收口补写助手回答，失败只记日志且不回改终态
 func (l *assistantLogic) updateTurnAnswer(ctx context.Context, turn *entity.ConversationTurn, answer string) {
-	if err := l.TurnsRepo.UpdateTurnAnswer(ctx, turn.ConversationId, turn.TurnId, answer); err != nil {
+	if err := l.turnsRepo.UpdateTurnAnswer(ctx, turn.ConversationId, turn.TurnId, answer); err != nil {
 		logx.Errorf("补写会话 %s 轮次 %s 助手回答失败: %v", turn.ConversationId, turn.TurnId, err)
 	}
 }
@@ -320,6 +363,14 @@ func (l *assistantLogic) finalizeFinished(ctx context.Context, sink *EventSink, 
 		l.updateTurnAnswer(writeCtx, turn, finalText)
 	}
 	emitTerminalFrame(writeCtx, sink, &vo.RunFinished{RunId: run.RunId, ConversationId: run.ConversationId, Status: status})
+}
+
+// recallMemory 读取本轮记忆注入块；记忆关闭或读取失败时为空块
+func (l *assistantLogic) recallMemory(ctx context.Context, userId int64) string {
+	if l.memory == nil {
+		return ""
+	}
+	return l.memory.Recall(ctx, userId)
 }
 
 // emitFrame 写非终态帧，失败只记日志，客户端断连不改变本轮终态

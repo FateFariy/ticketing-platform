@@ -70,16 +70,18 @@ func (s *EventSink) Emit(ctx context.Context, e vo.Event) error {
 		return err
 	}
 
-	if ev, ok := e.(*vo.ToolResult); ok && ev.Value != nil {
-		s.cards = ev.Value.ProgramCards
-		s.dropped = ev.Value.DroppedConstraints
-		snapshot := &vo.StateSnapshot{
-			Status:             s.run.Status,
-			ProgramCards:       s.cards,
-			DroppedConstraints: s.dropped,
-		}
-		if err := s.next.Emit(ctx, snapshot); err != nil {
-			return err
+	if ev, ok := e.(*vo.ToolResult); ok {
+		if searched, ok := ev.Value.(*vo.SearchProgramsResult); ok && searched != nil {
+			s.cards = searched.ProgramCards
+			s.dropped = searched.DroppedConstraints
+			snapshot := &vo.StateSnapshot{
+				Status:             s.run.Status,
+				ProgramCards:       s.cards,
+				DroppedConstraints: s.dropped,
+			}
+			if err := s.next.Emit(ctx, snapshot); err != nil {
+				return err
+			}
 		}
 	}
 
@@ -117,7 +119,7 @@ func (s *EventSink) readBack(ctx context.Context) {
 		logx.Errorf("读回轮次 %s 状态失败: %v", s.run.RunId, err)
 		return
 	}
-	if status == enum.RunStatusCancelled && s.cancel != nil {
+	if status == enum.RunStatusCancelled {
 		s.cancel()
 	}
 }

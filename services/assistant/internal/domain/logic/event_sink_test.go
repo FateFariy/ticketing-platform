@@ -33,7 +33,7 @@ func (c *sinkClock) now() time.Time { return c.t }
 func (c *sinkClock) advance(d time.Duration) { c.t = c.t.Add(d) }
 
 func newSinkRun() *entity.AgentRun {
-	return entity.NewAgentRun("run-1", "conv-1", "user-1")
+	return entity.NewAgentRun("run-1", "conv-1", 1001)
 }
 
 func newSinkClock() *sinkClock {
@@ -60,7 +60,7 @@ func TestEventSinkToolResultSnapshot(t *testing.T) {
 	dropped := []enum.Slot{enum.SlotTimePref}
 	sinkEmitOK(t, sink, &vo.ToolResult{
 		EventName: "tool.result",
-		Value:     &vo.ToolResultMessage{Tool: "search_program", ProgramCards: cards, DroppedConstraints: dropped},
+		Value:     &vo.SearchProgramsResult{ToolPayload: vo.ToolPayload{Tool: "search_program"}, ProgramCards: cards, DroppedConstraints: dropped},
 	})
 
 	if len(rec.frames) != 2 {
@@ -87,6 +87,69 @@ func TestEventSinkToolResultSnapshot(t *testing.T) {
 	}
 	if reads != 1 {
 		t.Fatalf("期望读回 1 次，实际 %d 次", reads)
+	}
+}
+
+// TestEventSinkNonSearchResultKeepsCards 验证同轮检索后的记忆写入不补发快照且节目卡保留
+func TestEventSinkNonSearchResultKeepsCards(t *testing.T) {
+	rec := &sinkRecorder{}
+	clock := newSinkClock()
+	sink := NewEventSink(rec, newSinkRun(), func(context.Context) (enum.RunStatus, error) {
+		return enum.RunStatusRunning, nil
+	}, func() {}, clock.now)
+
+	cards := []*vo.ProgramCard{{ProgramId: 21, Title: "检索命中"}}
+	sinkEmitOK(t, sink, &vo.ToolResult{
+		EventName: "tool.result",
+		Value:     &vo.SearchProgramsResult{ToolPayload: vo.ToolPayload{Tool: "search_programs"}, ProgramCards: cards},
+	})
+	sinkEmitOK(t, sink, &vo.ToolResult{
+		EventName: "tool.result",
+		Value:     &vo.RememberPreferenceResult{ToolPayload: vo.ToolPayload{Tool: "remember_preference"}, Items: []*vo.RememberPreferenceItemResult{{Slot: "genre_prefer", Value: "话剧", Written: true}}},
+	})
+
+	if len(rec.frames) != 3 {
+		t.Fatalf("记忆写入不应补发快照，期望 3 帧，实际 %d 帧", len(rec.frames))
+	}
+	if rec.frames[0].Name() != "CUSTOM" || rec.frames[1].Name() != "STATE_SNAPSHOT" || rec.frames[2].Name() != "CUSTOM" {
+		t.Fatalf("帧序不符: %s, %s, %s", rec.frames[0].Name(), rec.frames[1].Name(), rec.frames[2].Name())
+	}
+
+	sinkEmitOK(t, sink, &vo.RunFinished{RunId: "run-1", ConversationId: "conv-1", Status: enum.RunStatusFinished})
+	if len(rec.frames) != 5 {
+		t.Fatalf("终态应补发快照与收口帧，期望 5 帧，实际 %d 帧", len(rec.frames))
+	}
+	snapshot, ok := rec.frames[3].(*vo.StateSnapshot)
+	if !ok {
+		t.Fatalf("终态快照类型错误: %T", rec.frames[3])
+	}
+	if !reflect.DeepEqual(snapshot.ProgramCards, cards) {
+		t.Fatalf("记忆写入后节目卡应保留: %+v", snapshot.ProgramCards)
+	}
+}
+
+// TestEventSinkEmptySearchResultRefreshesCards 验证检索空结果补发空节目卡快照
+func TestEventSinkEmptySearchResultRefreshesCards(t *testing.T) {
+	rec := &sinkRecorder{}
+	clock := newSinkClock()
+	sink := NewEventSink(rec, newSinkRun(), func(context.Context) (enum.RunStatus, error) {
+		return enum.RunStatusRunning, nil
+	}, func() {}, clock.now)
+
+	sinkEmitOK(t, sink, &vo.ToolResult{
+		EventName: "tool.result",
+		Value:     &vo.SearchProgramsResult{ToolPayload: vo.ToolPayload{Tool: "search_programs"}, ProgramCards: []*vo.ProgramCard{}},
+	})
+
+	if len(rec.frames) != 2 {
+		t.Fatalf("检索结果必须补发快照，期望 2 帧，实际 %d 帧", len(rec.frames))
+	}
+	snapshot, ok := rec.frames[1].(*vo.StateSnapshot)
+	if !ok {
+		t.Fatalf("状态快照类型错误: %T", rec.frames[1])
+	}
+	if len(snapshot.ProgramCards) != 0 {
+		t.Fatalf("空检索结果应刷新为空节目卡列表: %+v", snapshot.ProgramCards)
 	}
 }
 

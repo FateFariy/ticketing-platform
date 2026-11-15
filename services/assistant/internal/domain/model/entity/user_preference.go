@@ -5,7 +5,7 @@ import "github.com/swiftbit/ticketing-platform/services/assistant/internal/domai
 // UserPreference 用户偏好，唯一键为用户 + 槽位 + 取值
 type UserPreference struct {
 	PreferenceId string                  `gorm:"column:preference_id"` // 偏好 ID
-	UserId       string                  `gorm:"column:user_id"`       // 所属用户 ID
+	UserId       int64                   `gorm:"column:user_id"`       // 所属用户 ID
 	Schema       string                  `gorm:"column:schema"`        // 记忆槽位族：genre / venue / artist
 	Slot         enum.Slot               `gorm:"column:slot"`          // 槽位
 	Value        string                  `gorm:"column:value"`         // 归一化后的取值

@@ -22,8 +22,8 @@ func newWriterFixture() (*RunTerminalWriter, *fakeRunRepo) {
 
 func TestRunTerminalWriterFinishSuccess(t *testing.T) {
 	w, repo := newWriterFixture()
-	repo.put(entity.NewAgentRun("run-1", "conv-1", "user-1"))
-	run := entity.NewAgentRun("run-1", "conv-1", "user-1")
+	repo.put(entity.NewAgentRun("run-1", "conv-1", 1001))
+	run := entity.NewAgentRun("run-1", "conv-1", 1001)
 
 	status, err := w.Finish(context.Background(), run, "答案", 3)
 	if err != nil {
@@ -46,11 +46,11 @@ func TestRunTerminalWriterFinishSuccess(t *testing.T) {
 
 func TestRunTerminalWriterFinishRaceCancelled(t *testing.T) {
 	w, repo := newWriterFixture()
-	repo.put(entity.NewAgentRun("run-1", "conv-1", "user-1"))
+	repo.put(entity.NewAgentRun("run-1", "conv-1", 1001))
 	repo.terminalRowsSet = true
 	repo.terminalRows = 0
 	repo.terminalStoreState = enum.RunStatusCancelled
-	run := entity.NewAgentRun("run-1", "conv-1", "user-1")
+	run := entity.NewAgentRun("run-1", "conv-1", 1001)
 
 	status, err := w.Finish(context.Background(), run, "半截", 2)
 	if err != nil {
@@ -66,9 +66,9 @@ func TestRunTerminalWriterFinishRaceCancelled(t *testing.T) {
 
 func TestRunTerminalWriterFinishWriteErr(t *testing.T) {
 	w, repo := newWriterFixture()
-	repo.put(entity.NewAgentRun("run-1", "conv-1", "user-1"))
+	repo.put(entity.NewAgentRun("run-1", "conv-1", 1001))
 	repo.terminalErr = errors.New("db down")
-	run := entity.NewAgentRun("run-1", "conv-1", "user-1")
+	run := entity.NewAgentRun("run-1", "conv-1", 1001)
 
 	status, err := w.Finish(context.Background(), run, "答案", 1)
 	if err == nil {
@@ -81,8 +81,8 @@ func TestRunTerminalWriterFinishWriteErr(t *testing.T) {
 
 func TestRunTerminalWriterFailSuccess(t *testing.T) {
 	w, repo := newWriterFixture()
-	repo.put(entity.NewAgentRun("run-1", "conv-1", "user-1"))
-	run := entity.NewAgentRun("run-1", "conv-1", "user-1")
+	repo.put(entity.NewAgentRun("run-1", "conv-1", 1001))
+	run := entity.NewAgentRun("run-1", "conv-1", 1001)
 
 	status, err := w.Fail(context.Background(), run, "", 0, errors.New("模型错误"))
 	if err != nil {
@@ -100,11 +100,11 @@ func TestRunTerminalWriterFailSuccess(t *testing.T) {
 // 不再对外发 RUN_ERROR，而是补写半截文本并返回 cancelled
 func TestRunTerminalWriterFailRaceCancelled(t *testing.T) {
 	w, repo := newWriterFixture()
-	repo.put(entity.NewAgentRun("run-1", "conv-1", "user-1"))
+	repo.put(entity.NewAgentRun("run-1", "conv-1", 1001))
 	repo.terminalRowsSet = true
 	repo.terminalRows = 0
 	repo.terminalStoreState = enum.RunStatusCancelled
-	run := entity.NewAgentRun("run-1", "conv-1", "user-1")
+	run := entity.NewAgentRun("run-1", "conv-1", 1001)
 
 	status, err := w.Fail(context.Background(), run, "半截", 1, errors.New("模型错误"))
 	if err != nil {
@@ -120,9 +120,9 @@ func TestRunTerminalWriterFailRaceCancelled(t *testing.T) {
 
 func TestRunTerminalWriterFailWriteErr(t *testing.T) {
 	w, repo := newWriterFixture()
-	repo.put(entity.NewAgentRun("run-1", "conv-1", "user-1"))
+	repo.put(entity.NewAgentRun("run-1", "conv-1", 1001))
 	repo.terminalErr = errors.New("db down")
-	run := entity.NewAgentRun("run-1", "conv-1", "user-1")
+	run := entity.NewAgentRun("run-1", "conv-1", 1001)
 
 	status, err := w.Fail(context.Background(), run, "", 0, errors.New("模型错误"))
 	if err == nil {
@@ -135,8 +135,8 @@ func TestRunTerminalWriterFailWriteErr(t *testing.T) {
 
 func TestRunTerminalWriterCancelWin(t *testing.T) {
 	w, repo := newWriterFixture()
-	repo.put(entity.NewAgentRun("run-1", "conv-1", "user-1"))
-	run := entity.NewAgentRun("run-1", "conv-1", "user-1")
+	repo.put(entity.NewAgentRun("run-1", "conv-1", 1001))
+	run := entity.NewAgentRun("run-1", "conv-1", 1001)
 
 	status, won, err := w.Cancel(context.Background(), run)
 	if err != nil {
@@ -161,12 +161,12 @@ func TestRunTerminalWriterCancelWin(t *testing.T) {
 
 func TestRunTerminalWriterCancelZeroRow(t *testing.T) {
 	w, repo := newWriterFixture()
-	existing := entity.NewAgentRun("run-1", "conv-1", "user-1")
+	existing := entity.NewAgentRun("run-1", "conv-1", 1001)
 	existing.Status = enum.RunStatusCancelled
 	repo.put(existing)
 	repo.terminalRowsSet = true
 	repo.terminalRows = 0
-	run := entity.NewAgentRun("run-1", "conv-1", "user-1")
+	run := entity.NewAgentRun("run-1", "conv-1", 1001)
 
 	status, won, err := w.Cancel(context.Background(), run)
 	if err != nil {
@@ -185,10 +185,10 @@ func TestRunTerminalWriterCancelZeroRow(t *testing.T) {
 
 func TestRunTerminalWriterPatchCancelled(t *testing.T) {
 	w, repo := newWriterFixture()
-	existing := entity.NewAgentRun("run-1", "conv-1", "user-1")
+	existing := entity.NewAgentRun("run-1", "conv-1", 1001)
 	existing.Status = enum.RunStatusCancelled
 	repo.put(existing)
-	run := entity.NewAgentRun("run-1", "conv-1", "user-1")
+	run := entity.NewAgentRun("run-1", "conv-1", 1001)
 
 	if err := w.PatchCancelled(context.Background(), run, "半截", 4); err != nil {
 		t.Fatalf("PatchCancelled 返回错误: %v", err)
@@ -200,7 +200,7 @@ func TestRunTerminalWriterPatchCancelled(t *testing.T) {
 
 func TestRunTerminalWriterReadStatus(t *testing.T) {
 	w, repo := newWriterFixture()
-	run := entity.NewAgentRun("run-1", "conv-1", "user-1")
+	run := entity.NewAgentRun("run-1", "conv-1", 1001)
 	repo.put(run)
 
 	status, err := w.ReadStatus(context.Background(), run)

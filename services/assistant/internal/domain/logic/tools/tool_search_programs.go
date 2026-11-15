@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 
+	"github.com/swiftbit/ticketing-platform/pkg/utils"
 	"github.com/swiftbit/ticketing-platform/services/assistant/internal/domain/adapter"
 	"github.com/swiftbit/ticketing-platform/services/assistant/internal/domain/logic/tools/search"
 	"github.com/swiftbit/ticketing-platform/services/assistant/internal/domain/model/enum"
@@ -23,32 +24,24 @@ type SearchProgramsInput struct {
 	ExcludeProgramIds []int64       `json:"excludeProgramIds,omitempty" jsonschema_description:"相似推荐时排除当前节目"`
 }
 
-// SearchProgramsOutput 模型可见视图：只保留回答用户所需事实，不含生效规格、排序理由与归一标记
+// SearchProgramsOutput 模型可见视图：节目卡、推荐理由标签、放宽事实与终答转述依据
 type SearchProgramsOutput struct {
-	ProgramCards       []*vo.ProgramCard     `json:"programCards,omitempty"`
-	FilteredOut        []*vo.FilteredOutCard `json:"filteredOut,omitempty"` // 仅用于解释原因，最多保留模型侧上限条
-	Relaxed            []string              `json:"relaxed,omitempty"`
-	DroppedConstraints []enum.Slot           `json:"droppedConstraints,omitempty"` // 终答据此确定性转述被丢弃的约束
-}
-
-// SearchProgramsToolDeps 检索工具依赖
-type SearchProgramsToolDeps struct {
-	Search search.ProgramSearcher // search 子包声明的领域能力契约
+	ProgramCards       []*vo.ProgramCard         `json:"programCards,omitempty"`
+	RecommendReasons   []*search.RecommendReason `json:"recommendReasons,omitempty"`   // 与节目卡同序的推荐理由标签
+	Relaxation         *vo.Relaxation            `json:"relaxation"`                   // 本轮供给调节结果，未放宽时 steps 为空数组
+	DroppedConstraints []enum.Slot               `json:"droppedConstraints,omitempty"` // 终答据此确定性转述被丢弃的约束
 }
 
 // SearchProgramsTool 自然语言演出检索：模型入参映射为领域端口入参，结果组装双视图
 type SearchProgramsTool struct {
-	*SearchProgramsToolDeps
+	searcher search.ProgramSearcher
 }
 
 var _ Tool[SearchProgramsInput, SearchProgramsOutput] = (*SearchProgramsTool)(nil)
 
 // NewSearchProgramsTool 构造检索工具；检索端口缺失属于装配期错误
-func NewSearchProgramsTool(deps *SearchProgramsToolDeps) *SearchProgramsTool {
-	if deps == nil || deps.Search == nil {
-		panic("assistant: search_programs 工具依赖不完整")
-	}
-	return &SearchProgramsTool{deps}
+func NewSearchProgramsTool(searcher search.ProgramSearcher) *SearchProgramsTool {
+	return &SearchProgramsTool{searcher: searcher}
 }
 
 // Name 返回工具名
@@ -65,7 +58,7 @@ func (t *SearchProgramsTool) Invoke(ctx context.Context, in *SearchProgramsInput
 		in = &SearchProgramsInput{}
 	}
 	conversationId, userId := conversationIdentity(ctx)
-	out, err := t.Search.Search(ctx, &vo.SearchInput{
+	out, err := t.searcher.Search(ctx, &search.SearchInput{
 		ConversationId:    conversationId,
 		UserId:            userId,
 		Query:             in.Query,
@@ -82,32 +75,30 @@ func (t *SearchProgramsTool) Invoke(ctx context.Context, in *SearchProgramsInput
 	return buildOutput(out)
 }
 
-// buildOutput 构造双视图：事件侧保留全量，模型侧截断过滤明细且不含排序理由与生效规格
-func buildOutput(out *vo.SearchOutput) (*ToolOutput, error) {
-	result := &vo.ToolResultMessage{
-		Tool:               searchProgramsToolName,
-		ProgramCards:       out.ProgramCards,
-		FilteredOut:        out.FilteredOut,
+// buildOutput 构造双视图：事件侧携带生效条件与排序解释，模型侧只投影节目卡、推荐理由标签与放宽事实
+func buildOutput(out *search.SearchOutput) (*ToolOutput, error) {
+	result := &vo.SearchProgramsResult{
+		ToolPayload:        vo.ToolPayload{Tool: searchProgramsToolName},
+		ProgramCards:       utils.NonNil(out.ProgramCards),
 		AppliedSpec:        out.AppliedSpec,
 		RankReasons:        out.RankReasons,
-		Relaxed:            out.Relaxed,
-		DroppedConstraints: out.DroppedConstraints,
-		Normalized:         out.Normalized,
+		Relaxation:         out.Relaxation,
+		DroppedConstraints: utils.NonNil(out.DroppedConstraints),
 	}
 	view := &SearchProgramsOutput{
 		ProgramCards:       out.ProgramCards,
-		FilteredOut:        out.ModelFilteredOut,
-		Relaxed:            out.Relaxed,
+		RecommendReasons:   utils.Map(out.RankReasons, search.ToRecommendation),
+		Relaxation:         out.Relaxation,
 		DroppedConstraints: out.DroppedConstraints,
 	}
 	return NewToolOutputWithModel(result, view)
 }
 
-// conversationIdentity 从上下文取会话与用户标识，未注入时返回空串（仍可检索）
-func conversationIdentity(ctx context.Context) (conversationId, userId string) {
+// conversationIdentity 从上下文取会话与用户标识，未注入时返回零值（仍可检索）
+func conversationIdentity(ctx context.Context) (conversationId string, userId int64) {
 	sc, ok := adapter.ConversationContextFrom(ctx)
 	if !ok || sc == nil {
-		return "", ""
+		return "", 0
 	}
 	return sc.ConversationId, sc.UserId
 }

@@ -84,10 +84,10 @@ func (*ToolCallEnd) Name() string { return "TOOL_CALL_END" }
 
 // ToolResult 工具结果事件，固定以 CUSTOM 帧下发；
 // EventName 取值固定 "tool.result"（因与 Event.Name 方法同名而改字段名，JSON key 仍为 name），
-// 具体工具名在 Value.Tool
+// 具体工具名在 Value 载荷的 tool 字段
 type ToolResult struct {
-	EventName string             `json:"name"`
-	Value     *ToolResultMessage `json:"value"`
+	EventName string            `json:"name"`
+	Value     ToolResultPayload `json:"value"`
 }
 
 // Name 返回事件名 CUSTOM

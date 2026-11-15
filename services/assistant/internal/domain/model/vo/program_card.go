@@ -11,6 +11,7 @@ type ProgramCard struct {
 	Venue      string          `json:"venue"`
 	ShowTime   string          `json:"showTime"` // 演出时间，格式 YYYY-MM-DD HH:mm:ss，UTC+8
 	MinPrice   *common.Decimal `json:"minPrice"` // 最低票价，单位为元
+	MaxPrice   *common.Decimal `json:"maxPrice"` // 可见票档最高价，单位为元
 	HasRemain  bool            `json:"hasRemain"`
 	DeepLink   string          `json:"deepLink"`
 }
