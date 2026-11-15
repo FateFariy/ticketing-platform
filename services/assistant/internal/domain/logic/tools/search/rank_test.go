@@ -104,16 +104,16 @@ func TestRankRelevance(t *testing.T) {
 	hit := rankTestHit(9, rankTestNow().Add(72*time.Hour))
 	tests := []struct {
 		name string
-		spec *vo.SearchSpec
+		spec *SearchSpec
 		want string
 	}{
 		{"规格为空记 0", nil, "0"},
-		{"查询为空记 0", &vo.SearchSpec{Query: "  "}, "0"},
-		{"艺人精确命中记 1.0", &vo.SearchSpec{Query: "某剧团"}, "1"},
-		{"节目名精确命中忽略大小写与空白记 1.0", &vo.SearchSpec{Query: " 节目9 "}, "1"},
-		{"节目名包含记 0.8", &vo.SearchSpec{Query: "节目"}, "0.8"},
-		{"类型精确命中记 0.6", &vo.SearchSpec{Query: "悬疑"}, "0.6"},
-		{"未命中记 0", &vo.SearchSpec{Query: "音乐剧"}, "0"},
+		{"查询为空记 0", &SearchSpec{Query: "  "}, "0"},
+		{"艺人精确命中记 1.0", &SearchSpec{Query: "某剧团"}, "1"},
+		{"节目名精确命中忽略大小写与空白记 1.0", &SearchSpec{Query: " 节目9 "}, "1"},
+		{"节目名包含记 0.8", &SearchSpec{Query: "节目"}, "0.8"},
+		{"类型精确命中记 0.6", &SearchSpec{Query: "悬疑"}, "0.6"},
+		{"未命中记 0", &SearchSpec{Query: "音乐剧"}, "0"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -174,28 +174,28 @@ func TestRankPreference(t *testing.T) {
 	hit := rankTestHit(9, rankTestNow().Add(72*time.Hour))
 	tests := []struct {
 		name string
-		spec *vo.SearchSpec
+		spec *SearchSpec
 		want common.Decimal
 	}{
 		{"规格为空记 0", nil, rankTestDecimal("0")},
-		{"无记忆来源包含型标签记 0", &vo.SearchSpec{Tags: []vo.TagCondition{
+		{"无记忆来源包含型标签记 0", &SearchSpec{Tags: []vo.TagCondition{
 			rankTestIncludeTag(enum.TagKindArtist, "某剧团", enum.TagSourceConversation),
 		}}, rankTestDecimal("0")},
-		{"部分命中记命中比例", &vo.SearchSpec{Tags: []vo.TagCondition{
+		{"部分命中记命中比例", &SearchSpec{Tags: []vo.TagCondition{
 			rankTestIncludeTag(enum.TagKindArtist, "某剧团", enum.TagSourceMemory),
 			rankTestIncludeTag(enum.TagKindGenre, "喜剧", enum.TagSourceMemory),
 		}}, rankTestDecimal("0.5")},
-		{"全部命中记 1.0", &vo.SearchSpec{Tags: []vo.TagCondition{
+		{"全部命中记 1.0", &SearchSpec{Tags: []vo.TagCondition{
 			rankTestIncludeTag(enum.TagKindArtist, "某剧团", enum.TagSourceMemory),
 			rankTestIncludeTag(enum.TagKindVenue, "上海大剧院", enum.TagSourceMemory),
 		}}, rankTestDecimal("1")},
-		{"排除型记忆标签不计入", &vo.SearchSpec{Tags: []vo.TagCondition{
+		{"排除型记忆标签不计入", &SearchSpec{Tags: []vo.TagCondition{
 			{
 				TagInput: vo.TagInput{Kind: enum.TagKindArtist, Value: "某剧团", Polarity: enum.TagPolarityExclude},
 				Source:   enum.TagSourceMemory,
 			},
 		}}, rankTestDecimal("0")},
-		{"三命中二记三分之二", &vo.SearchSpec{Tags: []vo.TagCondition{
+		{"三命中二记三分之二", &SearchSpec{Tags: []vo.TagCondition{
 			rankTestIncludeTag(enum.TagKindArtist, "某剧团", enum.TagSourceMemory),
 			rankTestIncludeTag(enum.TagKindGenre, "喜剧", enum.TagSourceMemory),
 			rankTestIncludeTag(enum.TagKindVenue, "上海大剧院", enum.TagSourceMemory),
@@ -239,7 +239,7 @@ func TestRankAvailability(t *testing.T) {
 			}
 			_, reasons := ranker.Rank(&RankInput{
 				Hits: []*vo.ProgramHit{hit},
-				Spec: &vo.SearchSpec{},
+				Spec: &SearchSpec{},
 			})
 			if len(reasons) != 1 {
 				t.Fatalf("排序解释条数不符: %d", len(reasons))
@@ -361,7 +361,7 @@ func TestRankDeterministic(t *testing.T) {
 			rankTestHit(2, now.Add(96*time.Hour)),
 			rankTestHit(3, now.Add(24*time.Hour)),
 		},
-		Spec: &vo.SearchSpec{Query: "悬疑", Tags: []vo.TagCondition{
+		Spec: &SearchSpec{Query: "悬疑", Tags: []vo.TagCondition{
 			rankTestIncludeTag(enum.TagKindArtist, "某剧团", enum.TagSourceMemory),
 		}},
 		Favorite: &vo.FavoriteSignals{Artists: []string{"某剧团"}},
@@ -496,5 +496,38 @@ func TestRankWatchedProgramKept(t *testing.T) {
 	}
 	if reason := rankTestReasonOf(t, reasons, 1); !reason.History.Equal(rankTestDecimal("1")) {
 		t.Fatalf("未看过的同类型节目历史分量应为 1: %s", reason.History)
+	}
+}
+
+// TestGroupMainCityFirstAndTruncate 断言本城节目前置、同城保持原序并按条数上界截断
+func TestGroupMainCityFirstAndTruncate(t *testing.T) {
+	// 交错排列：邻城、本城、邻城、本城、邻城、本城、邻城、邻城
+	cities := []string{"苏州", "上海", "嘉兴", "上海", "南通", "上海", "杭州", "宁波"}
+	hits := make([]*vo.ProgramHit, 0, len(cities))
+	reasons := make([]*vo.RankReason, 0, len(cities))
+	for i, city := range cities {
+		programId := int64(i + 1)
+		hits = append(hits, &vo.ProgramHit{ProgramId: programId, City: city})
+		reasons = append(reasons, &vo.RankReason{ProgramId: programId})
+	}
+
+	grouped, groupedReasons := groupMainCityFirstAndTruncate(hits, reasons, "上海", 6)
+
+	wantCities := []string{"上海", "上海", "上海", "苏州", "嘉兴", "南通"}
+	if len(grouped) != len(wantCities) {
+		t.Fatalf("应按上界截断为 %d 条，实际 %d 条", len(wantCities), len(grouped))
+	}
+	for i, city := range wantCities {
+		if grouped[i].City != city || groupedReasons[i].ProgramId != grouped[i].ProgramId {
+			t.Fatalf("第 %d 条分组或理由错位: city=%s reason=%d", i, grouped[i].City, groupedReasons[i].ProgramId)
+		}
+	}
+	// 未截断时本城 3 条邻城 5 条，顺序为全部本城在前、其余保持排序相对顺序
+	all, _ := groupMainCityFirstAndTruncate(hits, reasons, "上海", 20)
+	wantOrder := []string{"上海", "上海", "上海", "苏州", "嘉兴", "南通", "杭州", "宁波"}
+	for i, city := range wantOrder {
+		if all[i].City != city {
+			t.Fatalf("未截断时的城市顺序不符: 第 %d 条为 %s，期望 %s", i, all[i].City, city)
+		}
 	}
 }

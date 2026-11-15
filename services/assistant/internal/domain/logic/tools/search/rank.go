@@ -19,9 +19,9 @@ const rankRecentWindow = 7 * 24 * time.Hour
 var (
 	rankSignalZero  = common.NewFromInt(0)
 	rankSignalOne   = common.NewFromInt(1)
-	rankSignalHalf  = common.RequireFromString("0.5")
-	rankSignalSix   = common.RequireFromString("0.6")
-	rankSignalEight = common.RequireFromString("0.8")
+	rankSignalHalf  = common.NewFromFloat(0.5)
+	rankSignalSix   = common.NewFromFloat(0.6)
+	rankSignalEight = common.NewFromFloat(0.8)
 )
 
 // RankWeights 七项权重
@@ -38,7 +38,7 @@ type RankWeights struct {
 // RankInput 排序入参；Favorite/Watch 为 nil 表示该路来源不可用
 type RankInput struct {
 	Hits     []*vo.ProgramHit    // 过滤后的候选节目
-	Spec     *vo.SearchSpec      // 本轮检索规格
+	Spec     *SearchSpec         // 本轮检索规格
 	Favorite *vo.FavoriteSignals // 收藏信号，nil 表示不可用
 	Watch    *vo.WatchSignals    // 观看历史信号，nil 表示不可用
 }
@@ -51,12 +51,6 @@ type Ranker struct {
 
 // NewRanker 构造排序器；权重与时间函数为必需依赖，缺失视为装配期错误
 func NewRanker(weights *RankWeights, now func() time.Time) *Ranker {
-	if weights == nil {
-		panic("assistant: 排序权重不能为空")
-	}
-	if now == nil {
-		panic("assistant: 排序时间函数不能为空")
-	}
 	return &Ranker{weights: *weights, now: now}
 }
 
@@ -75,28 +69,24 @@ type rankEntry struct {
 func (r *Ranker) Rank(in *RankInput) ([]*vo.ProgramHit, []*vo.RankReason) {
 	hits := make([]*vo.ProgramHit, 0)
 	reasons := make([]*vo.RankReason, 0)
-	if in == nil || len(in.Hits) == 0 {
+	if len(in.Hits) == 0 {
 		return hits, reasons
 	}
 
 	weights := r.weightSet(in)
-	now := r.now()
 	entries := make([]*rankEntry, 0, len(in.Hits))
 	for _, hit := range in.Hits {
-		if hit == nil {
-			continue
-		}
-		showTime, hasTime := rankEarliestShowTime(hit)
+		showTime, hasTime := hit.EarliestShowTime()
 		reason := &vo.RankReason{
 			ProgramId:    hit.ProgramId,
-			Relevance:    rankRelevance(hit, in.Spec),
-			Favorite:     rankFavorite(hit, in.Favorite),
-			History:      rankHistory(hit, in.Watch),
-			Preference:   rankPreference(hit, in.Spec),
-			Availability: rankAvailability(hit, in.Spec),
-			OnSale:       rankOnSale(hit, showTime, hasTime, now),
+			Relevance:    r.relevance(hit, in.Spec),
+			Favorite:     r.favorite(hit, in.Favorite),
+			History:      r.history(hit, in.Watch),
+			Preference:   r.preference(hit, in.Spec),
+			Availability: r.availability(hit, in.Spec),
+			OnSale:       r.onSale(hit, showTime, hasTime),
 		}
-		baseScore := rankBaseScore(reason, weights)
+		baseScore := r.baseScore(reason, weights)
 		entries = append(entries, &rankEntry{
 			hit:       hit,
 			reason:    reason,
@@ -128,7 +118,7 @@ func (r *Ranker) weightSet(in *RankInput) RankWeights {
 	if in.Watch == nil {
 		weights.History = rankSignalZero
 	}
-	if !rankNeedNormalize(in) {
+	if !in.needNormalize() {
 		return weights
 	}
 
@@ -146,33 +136,22 @@ func (r *Ranker) weightSet(in *RankInput) RankWeights {
 	return weights
 }
 
-// rankNeedNormalize 判定本轮是否触发归一化：
-// 两路都可用时不归一化；任一路可用但清单为空（非 nil 空结构）时不归一化
-func rankNeedNormalize(in *RankInput) bool {
+// needNormalize 判定本轮是否触发归一化：两路都可用时不归一化；任一路可用但清单为空（非 nil 空结构）时不归一化
+func (in *RankInput) needNormalize() bool {
 	if in.Favorite != nil && in.Watch != nil {
 		return false
 	}
-	if in.Favorite != nil && rankFavoriteEmpty(in.Favorite) {
+	if in.Favorite != nil && in.Favorite.Empty() {
 		return false
 	}
-	if in.Watch != nil && rankWatchEmpty(in.Watch) {
+	if in.Watch != nil && in.Watch.Empty() {
 		return false
 	}
 	return true
 }
 
-// rankFavoriteEmpty 判断收藏信号清单是否为空
-func rankFavoriteEmpty(signals *vo.FavoriteSignals) bool {
-	return len(signals.ProgramIds) == 0 && len(signals.Artists) == 0 && len(signals.Genres) == 0
-}
-
-// rankWatchEmpty 判断观看历史信号清单是否为空
-func rankWatchEmpty(signals *vo.WatchSignals) bool {
-	return len(signals.ProgramIds) == 0 && len(signals.Artists) == 0 && len(signals.Genres) == 0
-}
-
-// rankRelevance 相关性：艺人或节目名精确命中 1.0，节目名包含 0.8，类型精确命中 0.6，其余 0
-func rankRelevance(hit *vo.ProgramHit, spec *vo.SearchSpec) common.Decimal {
+// relevance 相关性：艺人或节目名精确命中 1.0，节目名包含 0.8，类型精确命中 0.6，其余 0
+func (r *Ranker) relevance(hit *vo.ProgramHit, spec *SearchSpec) common.Decimal {
 	if spec == nil {
 		return rankSignalZero
 	}
@@ -180,7 +159,7 @@ func rankRelevance(hit *vo.ProgramHit, spec *vo.SearchSpec) common.Decimal {
 	if query == "" {
 		return rankSignalZero
 	}
-	if rankMatchFold(hit.Artists, query) {
+	if utils.ContainsEqualFold(hit.Artists, query) {
 		return rankSignalOne
 	}
 	if strings.EqualFold(strings.TrimSpace(hit.Name), query) {
@@ -189,14 +168,14 @@ func rankRelevance(hit *vo.ProgramHit, spec *vo.SearchSpec) common.Decimal {
 	if utils.ContainsFold(hit.Name, query) {
 		return rankSignalEight
 	}
-	if rankMatchFold(hit.Genres, query) {
+	if utils.ContainsEqualFold(hit.Genres, query) {
 		return rankSignalSix
 	}
 	return rankSignalZero
 }
 
-// rankFavorite 收藏命中：任一艺人或类型命中收藏清单记 1.0，信号不可用或未命中记 0
-func rankFavorite(hit *vo.ProgramHit, signals *vo.FavoriteSignals) common.Decimal {
+// favorite 收藏命中：任一艺人或类型命中收藏清单记 1.0，信号不可用或未命中记 0
+func (r *Ranker) favorite(hit *vo.ProgramHit, signals *vo.FavoriteSignals) common.Decimal {
 	if signals == nil {
 		return rankSignalZero
 	}
@@ -206,8 +185,8 @@ func rankFavorite(hit *vo.ProgramHit, signals *vo.FavoriteSignals) common.Decima
 	return rankSignalZero
 }
 
-// rankHistory 历史偏好：同一节目已看过只降权记 0，否则艺人或类型命中记 1.0
-func rankHistory(hit *vo.ProgramHit, signals *vo.WatchSignals) common.Decimal {
+// history 历史偏好：同一节目已看过只降权记 0，否则艺人或类型命中记 1.0
+func (r *Ranker) history(hit *vo.ProgramHit, signals *vo.WatchSignals) common.Decimal {
 	if signals == nil {
 		return rankSignalZero
 	}
@@ -220,8 +199,8 @@ func rankHistory(hit *vo.ProgramHit, signals *vo.WatchSignals) common.Decimal {
 	return rankSignalZero
 }
 
-// rankPreference 抽取偏好：本轮记忆来源的包含型标签命中比例，无此类标签记 0
-func rankPreference(hit *vo.ProgramHit, spec *vo.SearchSpec) common.Decimal {
+// preference 抽取偏好：本轮记忆来源的包含型标签命中比例，无此类标签记 0
+func (r *Ranker) preference(hit *vo.ProgramHit, spec *SearchSpec) common.Decimal {
 	if spec == nil {
 		return rankSignalZero
 	}
@@ -231,31 +210,31 @@ func rankPreference(hit *vo.ProgramHit, spec *vo.SearchSpec) common.Decimal {
 			continue
 		}
 		total++
-		if rankTagMatched(hit, tag) {
+		if r.tagMatched(hit, tag) {
 			matched++
 		}
 	}
 	if total == 0 {
 		return rankSignalZero
 	}
-	return common.NewFromInt(int64(matched)).Div(common.NewFromInt(int64(total)))
+	return common.NewFromInt(matched).Div(common.NewFromInt(total))
 }
 
-// rankTagMatched 按标签维度判定节目是否命中该标签取值
-func rankTagMatched(hit *vo.ProgramHit, tag vo.TagCondition) bool {
+// tagMatched 按标签维度判定节目是否命中该标签取值
+func (r *Ranker) tagMatched(hit *vo.ProgramHit, tag vo.TagCondition) bool {
 	switch tag.Kind {
 	case enum.TagKindArtist:
-		return matchTagArtist(hit, tag.Value)
+		return hit.MatchesArtist(tag.Value)
 	case enum.TagKindGenre:
-		return matchTagGenre(hit, tag.Value)
+		return hit.MatchesGenre(tag.Value)
 	case enum.TagKindVenue:
-		return matchTagVenue(hit, tag.Value)
+		return hit.MatchesVenue(tag.Value)
 	}
 	return false
 }
 
-// rankAvailability 可售性：任一可见票档余量大于 0 记 1.0；搜索推荐不涉及下单张数
-func rankAvailability(hit *vo.ProgramHit, spec *vo.SearchSpec) common.Decimal {
+// availability 可售性：任一可见票档余量大于 0 记 1.0
+func (r *Ranker) availability(hit *vo.ProgramHit, _ *SearchSpec) common.Decimal {
 	for _, category := range hit.Categories {
 		if category != nil && category.Remain > 0 {
 			return rankSignalOne
@@ -264,29 +243,10 @@ func rankAvailability(hit *vo.ProgramHit, spec *vo.SearchSpec) common.Decimal {
 	return rankSignalZero
 }
 
-// rankEarliestShowTime 取可见票档中最早的场次时间；找不到场次的票档忽略
-func rankEarliestShowTime(hit *vo.ProgramHit) (time.Time, bool) {
-	var earliest time.Time
-	found := false
-	for _, category := range hit.Categories {
-		if category == nil {
-			continue
-		}
-		showTime, ok := lookupShowTime(hit.ShowTimes, category.ShowTimeId)
-		if !ok || showTime.IsZero() {
-			continue
-		}
-		if !found || showTime.Before(earliest) {
-			earliest = showTime
-			found = true
-		}
-	}
-	return earliest, found
-}
-
-// rankOnSale 开售时效：开售时间落在 [Now-7天, Now] 记 1.0；
+// onSale 开售时效：开售时间落在 [Now-7天, Now] 记 1.0；
 // 否则最早场次距 Now 不超过 7 天记 0.8；无场次或在售但场次较远记 0.5
-func rankOnSale(hit *vo.ProgramHit, showTime time.Time, hasTime bool, now time.Time) common.Decimal {
+func (r *Ranker) onSale(hit *vo.ProgramHit, showTime time.Time, hasTime bool) common.Decimal {
+	now := r.now()
 	if !hit.SaleStartTime.Before(now.Add(-rankRecentWindow)) && !hit.SaleStartTime.After(now) {
 		return rankSignalOne
 	}
@@ -296,38 +256,14 @@ func rankOnSale(hit *vo.ProgramHit, showTime time.Time, hasTime bool, now time.T
 	return rankSignalHalf
 }
 
-// rankBaseScore 计算六项信号的加权基础分
-func rankBaseScore(reason *vo.RankReason, weights RankWeights) common.Decimal {
+// baseScore 计算六项信号的加权基础分
+func (r *Ranker) baseScore(reason *vo.RankReason, weights RankWeights) common.Decimal {
 	score := weights.Relevance.Mul(reason.Relevance)
 	score = score.Add(weights.Favorite.Mul(reason.Favorite))
 	score = score.Add(weights.History.Mul(reason.History))
 	score = score.Add(weights.Preference.Mul(reason.Preference))
 	score = score.Add(weights.Availability.Mul(reason.Availability))
 	return score.Add(weights.Timing.Mul(reason.OnSale))
-}
-
-// compareRankEntry 全序：得分降序 → 最早场次时间升序（无场次最后）→ programId 升序
-func compareRankEntry(left, right *rankEntry) int {
-	if order := right.score.Cmp(left.score); order != 0 {
-		return order
-	}
-	if order := compareRankShowTime(left, right); order != 0 {
-		return order
-	}
-	return cmp.Compare(left.hit.ProgramId, right.hit.ProgramId)
-}
-
-// compareRankShowTime 演出时间升序，无场次排最后
-func compareRankShowTime(left, right *rankEntry) int {
-	switch {
-	case !left.hasTime && !right.hasTime:
-		return 0
-	case !left.hasTime:
-		return 1
-	case !right.hasTime:
-		return -1
-	}
-	return left.showTime.Compare(right.showTime)
 }
 
 // applyRepeatPenalty 按基础分顺序统计同艺人/同场馆自第 3 条起的超出条数，
@@ -357,22 +293,41 @@ func (r *Ranker) applyRepeatPenalty(entries []*rankEntry, weights RankWeights) {
 		}
 
 		entry.reason.Repeat = int32(excess)
-		entry.reason.Score = entry.baseScore.Sub(weights.Repeat.Mul(common.NewFromInt(int64(excess))))
+		entry.reason.Score = entry.baseScore.Sub(weights.Repeat.Mul(common.NewFromInt(excess)))
 		entry.score = entry.reason.Score
 	}
 }
 
+// compareRankEntry 全序：得分降序 → 最早场次时间升序（无场次最后）→ programId 升序
+func compareRankEntry(left, right *rankEntry) int {
+	if order := right.score.Cmp(left.score); order != 0 {
+		return order
+	}
+	if order := compareRankShowTime(left, right); order != 0 {
+		return order
+	}
+	return cmp.Compare(left.hit.ProgramId, right.hit.ProgramId)
+}
+
+// compareRankShowTime 演出时间升序，无场次排最后
+func compareRankShowTime(left, right *rankEntry) int {
+	switch {
+	case !left.hasTime && !right.hasTime:
+		return 0
+	case !left.hasTime:
+		return 1
+	case !right.hasTime:
+		return -1
+	}
+	return left.showTime.Compare(right.showTime)
+}
+
 // rankArtistKeys 提取艺人的归一键，同一节目内去重，空值不参与统计
 func rankArtistKeys(names []string) []string {
-	keys := make([]string, 0, len(names))
-	for _, name := range names {
+	return utils.FilterUniqueLimit(names, -1, func(name string) (string, bool) {
 		key := rankKey(name)
-		if key == "" || slices.Contains(keys, key) {
-			continue
-		}
-		keys = append(keys, key)
-	}
-	return keys
+		return key, key != ""
+	})
 }
 
 // rankKey 归一键：去首尾空白并转小写
@@ -380,20 +335,53 @@ func rankKey(value string) string {
 	return strings.ToLower(strings.TrimSpace(value))
 }
 
-// rankMatchFold 判断候选切片是否有任一值忽略大小写、去空白后与目标相等
-func rankMatchFold(candidates []string, target string) bool {
-	target = strings.TrimSpace(target)
-	if target == "" {
-		return false
-	}
-	return slices.ContainsFunc(candidates, func(candidate string) bool {
-		return strings.EqualFold(strings.TrimSpace(candidate), target)
-	})
-}
-
 // rankIntersectFold 判断两个切片是否有忽略大小写、去空白后相等的取值
 func rankIntersectFold(left, right []string) bool {
 	return slices.ContainsFunc(left, func(candidate string) bool {
-		return rankMatchFold(right, candidate)
+		return utils.ContainsEqualFold(right, candidate)
 	})
+}
+
+// groupMainCityFirstAndTruncate 稳定地把主城节目前置到邻城之前，再截断到条数上界；
+// mainCity 为空时不做分组，仅按上界截断
+func groupMainCityFirstAndTruncate(hits []*vo.ProgramHit, reasons []*vo.RankReason,
+	mainCity string, limit int32) ([]*vo.ProgramHit, []*vo.RankReason) {
+	if mainCity != "" {
+		hits, reasons = groupMainCityFirst(hits, reasons, mainCity)
+	}
+	if limit <= 0 || len(hits) <= int(limit) {
+		return hits, reasons
+	}
+	hits = hits[:limit]
+	if len(reasons) > int(limit) {
+		reasons = reasons[:limit]
+	}
+	return hits, reasons
+}
+
+// groupMainCityFirst 保持入参相对顺序，把城市等于主城的节目前置；理由与节目同序重排
+func groupMainCityFirst(hits []*vo.ProgramHit, reasons []*vo.RankReason,
+	mainCity string) ([]*vo.ProgramHit, []*vo.RankReason) {
+	mainKey := normalizeCity(mainCity)
+	mainHits := make([]*vo.ProgramHit, 0, len(hits))
+	otherHits := make([]*vo.ProgramHit, 0, len(hits))
+	mainReasons := make([]*vo.RankReason, 0, len(reasons))
+	otherReasons := make([]*vo.RankReason, 0, len(reasons))
+	for i, hit := range hits {
+		matched := hit != nil && normalizeCity(hit.City) == mainKey
+		if matched {
+			mainHits = append(mainHits, hit)
+		} else {
+			otherHits = append(otherHits, hit)
+		}
+		if i >= len(reasons) {
+			continue
+		}
+		if matched {
+			mainReasons = append(mainReasons, reasons[i])
+		} else {
+			otherReasons = append(otherReasons, reasons[i])
+		}
+	}
+	return append(mainHits, otherHits...), append(mainReasons, otherReasons...)
 }

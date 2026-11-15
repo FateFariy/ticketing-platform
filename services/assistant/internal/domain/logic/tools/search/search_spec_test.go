@@ -82,7 +82,7 @@ func specTestAssertTags(t *testing.T, got, want []vo.TagCondition) {
 func TestBuildSpec_BaselineMerge(t *testing.T) {
 	from, to := specTestTime(3, 0, 0, 0), specTestTime(5, 23, 59, 59)
 	baselinePrice := common.RequireFromString("500")
-	baseline := &vo.SearchSpec{
+	baseline := &SearchSpec{
 		Query:    "话剧",
 		City:     "上海",
 		Tags:     []vo.TagCondition{specTestInclude(enum.TagKindGenre, "悬疑", enum.TagSourceConversation)},
@@ -94,7 +94,7 @@ func TestBuildSpec_BaselineMerge(t *testing.T) {
 	originalTags := append([]vo.TagCondition(nil), baseline.Tags...)
 
 	t.Run("收窄保留基线的城市与时间窗", func(t *testing.T) {
-		in := &vo.SearchInput{PriceMax: "300"}
+		in := &SearchInput{PriceMax: "300"}
 		spec, _, err := BuildSpec(in, baseline, nil, specTestNow())
 		if err != nil {
 			t.Fatalf("合成规格失败: %v", err)
@@ -123,7 +123,7 @@ func TestBuildSpec_BaselineMerge(t *testing.T) {
 	})
 
 	t.Run("本轮显式覆盖城市检索词", func(t *testing.T) {
-		in := &vo.SearchInput{Query: " 演唱会 ", City: "北京"}
+		in := &SearchInput{Query: " 演唱会 ", City: "北京"}
 		spec, _, err := BuildSpec(in, baseline, nil, specTestNow())
 		if err != nil {
 			t.Fatalf("合成规格失败: %v", err)
@@ -164,7 +164,7 @@ func TestBuildSpec_BaselineMerge(t *testing.T) {
 	})
 
 	t.Run("基线为 nil 时只用本轮", func(t *testing.T) {
-		spec, _, err := BuildSpec(&vo.SearchInput{City: "广州"}, nil, nil, specTestNow())
+		spec, _, err := BuildSpec(&SearchInput{City: "广州"}, nil, nil, specTestNow())
 		if err != nil {
 			t.Fatalf("合成规格失败: %v", err)
 		}
@@ -176,7 +176,7 @@ func TestBuildSpec_BaselineMerge(t *testing.T) {
 
 // TestBuildSpec_Exclude 覆盖排除条件不延续：基线 exclude 标签与 excludeProgramIds 一律丢弃
 func TestBuildSpec_Exclude(t *testing.T) {
-	baseline := &vo.SearchSpec{
+	baseline := &SearchSpec{
 		City: "上海",
 		Tags: []vo.TagCondition{
 			specTestInclude(enum.TagKindGenre, "悬疑", enum.TagSourceConversation),
@@ -195,7 +195,7 @@ func TestBuildSpec_Exclude(t *testing.T) {
 		t.Fatalf("基线排除节目不应延续: %v", spec.ExcludeProgramIds)
 	}
 
-	spec, _, err = BuildSpec(&vo.SearchInput{
+	spec, _, err = BuildSpec(&SearchInput{
 		Tags:              []vo.TagInput{{Kind: enum.TagKindVenue, Value: "上海大剧院", Polarity: enum.TagPolarityExclude}},
 		ExcludeProgramIds: []int64{1, 2},
 	}, baseline, nil, specTestNow())
@@ -213,13 +213,13 @@ func TestBuildSpec_Exclude(t *testing.T) {
 
 // TestBuildSpec_Tags 覆盖同 (kind,value) 覆盖极性与来源、conversation 优先与同轮后者胜出
 func TestBuildSpec_Tags(t *testing.T) {
-	baseline := &vo.SearchSpec{Tags: []vo.TagCondition{
+	baseline := &SearchSpec{Tags: []vo.TagCondition{
 		specTestInclude(enum.TagKindGenre, "悬疑", enum.TagSourceConversation),
 		specTestInclude(enum.TagKindVenue, "上海大剧院", enum.TagSourceMemory),
 	}}
 
 	t.Run("同键覆盖极性与来源", func(t *testing.T) {
-		spec, _, err := BuildSpec(&vo.SearchInput{Tags: []vo.TagInput{
+		spec, _, err := BuildSpec(&SearchInput{Tags: []vo.TagInput{
 			{Kind: enum.TagKindVenue, Value: " 上海大剧院 ", Polarity: enum.TagPolarityExclude},
 		}}, baseline, nil, specTestNow())
 		if err != nil {
@@ -232,7 +232,7 @@ func TestBuildSpec_Tags(t *testing.T) {
 	})
 
 	t.Run("值忽略大小写与空白比较", func(t *testing.T) {
-		spec, _, err := BuildSpec(&vo.SearchInput{Tags: []vo.TagInput{
+		spec, _, err := BuildSpec(&SearchInput{Tags: []vo.TagInput{
 			{Kind: enum.TagKindGenre, Value: " 悬疑 ", Polarity: enum.TagPolarityInclude},
 		}}, baseline, nil, specTestNow())
 		if err != nil {
@@ -245,7 +245,7 @@ func TestBuildSpec_Tags(t *testing.T) {
 	})
 
 	t.Run("同轮同键以最后一次表述为准", func(t *testing.T) {
-		spec, _, err := BuildSpec(&vo.SearchInput{Tags: []vo.TagInput{
+		spec, _, err := BuildSpec(&SearchInput{Tags: []vo.TagInput{
 			{Kind: enum.TagKindArtist, Value: "A", Polarity: enum.TagPolarityInclude},
 			{Kind: enum.TagKindArtist, Value: "a", Polarity: enum.TagPolarityExclude},
 		}}, nil, nil, specTestNow())
@@ -258,7 +258,7 @@ func TestBuildSpec_Tags(t *testing.T) {
 	})
 
 	t.Run("基线 exclude 一律丢弃", func(t *testing.T) {
-		spec, _, err := BuildSpec(nil, &vo.SearchSpec{Tags: []vo.TagCondition{
+		spec, _, err := BuildSpec(nil, &SearchSpec{Tags: []vo.TagCondition{
 			specTestExclude(enum.TagKindGenre, "恐怖", enum.TagSourceConversation),
 		}}, nil, specTestNow())
 		if err != nil {
@@ -281,7 +281,7 @@ func TestBuildSpec_Memory(t *testing.T) {
 	original := append([]vo.TagCondition(nil), memory...)
 
 	t.Run("本轮与基线均无类型时补入记忆", func(t *testing.T) {
-		spec, _, err := BuildSpec(&vo.SearchInput{City: "上海"}, &vo.SearchSpec{City: "上海"}, memory, specTestNow())
+		spec, _, err := BuildSpec(&SearchInput{City: "上海"}, &SearchSpec{City: "上海"}, memory, specTestNow())
 		if err != nil {
 			t.Fatalf("合成规格失败: %v", err)
 		}
@@ -297,7 +297,7 @@ func TestBuildSpec_Memory(t *testing.T) {
 	})
 
 	t.Run("已有同维度 include 标签时不补", func(t *testing.T) {
-		baseline := &vo.SearchSpec{Tags: []vo.TagCondition{
+		baseline := &SearchSpec{Tags: []vo.TagCondition{
 			specTestInclude(enum.TagKindGenre, "话剧", enum.TagSourceConversation),
 			specTestInclude(enum.TagKindVenue, "上海大剧院", enum.TagSourceConversation),
 		}}
@@ -314,7 +314,7 @@ func TestBuildSpec_Memory(t *testing.T) {
 	})
 
 	t.Run("本轮 exclude 不阻止同维度记忆补空", func(t *testing.T) {
-		spec, _, err := BuildSpec(&vo.SearchInput{Tags: []vo.TagInput{
+		spec, _, err := BuildSpec(&SearchInput{Tags: []vo.TagInput{
 			{Kind: enum.TagKindGenre, Value: "恐怖", Polarity: enum.TagPolarityExclude},
 		}}, nil, memory, specTestNow())
 		if err != nil {
@@ -332,7 +332,7 @@ func TestBuildSpec_Memory(t *testing.T) {
 // TestBuildSpec_Invalid 覆盖非法时间降级为丢弃约束、非法金额仍返回错误
 func TestBuildSpec_Invalid(t *testing.T) {
 	t.Run("非法时间表述丢弃时间窗", func(t *testing.T) {
-		spec, dropped, err := BuildSpec(&vo.SearchInput{DateFrom: "下个月"}, nil, nil, specTestNow())
+		spec, dropped, err := BuildSpec(&SearchInput{DateFrom: "下个月"}, nil, nil, specTestNow())
 		if err != nil {
 			t.Fatalf("时间无法解析不应返回错误: %v", err)
 		}
@@ -346,8 +346,8 @@ func TestBuildSpec_Invalid(t *testing.T) {
 
 	t.Run("非法日期同样丢弃时间窗", func(t *testing.T) {
 		baselineFrom := specTestTime(3, 0, 0, 0)
-		baseline := &vo.SearchSpec{DateFrom: &baselineFrom}
-		spec, dropped, err := BuildSpec(&vo.SearchInput{DateTo: "2026-13-01"}, baseline, nil, specTestNow())
+		baseline := &SearchSpec{DateFrom: &baselineFrom}
+		spec, dropped, err := BuildSpec(&SearchInput{DateTo: "2026-13-01"}, baseline, nil, specTestNow())
 		if err != nil {
 			t.Fatalf("时间无法解析不应返回错误: %v", err)
 		}
@@ -359,7 +359,7 @@ func TestBuildSpec_Invalid(t *testing.T) {
 		}
 	})
 
-	for _, in := range []*vo.SearchInput{{PriceMax: "三百"}, {PriceMax: "-1"}} {
+	for _, in := range []*SearchInput{{PriceMax: "三百"}, {PriceMax: "-1"}} {
 		if _, _, err := BuildSpec(in, nil, nil, specTestNow()); !errors.Is(err, common.ErrInvalidParam) {
 			t.Fatalf("非法金额应返回 ErrInvalidParam: got %v", err)
 		}
@@ -368,7 +368,7 @@ func TestBuildSpec_Invalid(t *testing.T) {
 
 // TestBuildSpec_RelativeTime 覆盖相对表述经 BuildSpec 转为绝对时间窗
 func TestBuildSpec_RelativeTime(t *testing.T) {
-	spec, _, err := BuildSpec(&vo.SearchInput{DateFrom: "本周末"}, nil, nil, specTestNow())
+	spec, _, err := BuildSpec(&SearchInput{DateFrom: "本周末"}, nil, nil, specTestNow())
 	if err != nil {
 		t.Fatalf("合成规格失败: %v", err)
 	}
@@ -379,7 +379,7 @@ func TestBuildSpec_RelativeTime(t *testing.T) {
 		t.Fatalf("本周末上界不符: %q", got)
 	}
 
-	spec, _, err = BuildSpec(&vo.SearchInput{DateFrom: "明天", DateTo: "下周六下午6点以后"}, nil, nil, specTestNow())
+	spec, _, err = BuildSpec(&SearchInput{DateFrom: "明天", DateTo: "下周六下午6点以后"}, nil, nil, specTestNow())
 	if err != nil {
 		t.Fatalf("合成规格失败: %v", err)
 	}

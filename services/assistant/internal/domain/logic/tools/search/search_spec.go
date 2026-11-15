@@ -2,7 +2,7 @@ package search
 
 import (
 	"fmt"
-	"strings"
+	"slices"
 	"time"
 
 	"github.com/swiftbit/ticketing-platform/pkg/common"
@@ -11,11 +11,96 @@ import (
 	"github.com/swiftbit/ticketing-platform/services/assistant/internal/domain/model/vo"
 )
 
+// SearchSpec 检索规格：工具内部使用的强类型条件，时间与金额为领域类型
+type SearchSpec struct {
+	Query             string            `json:"query,omitempty"`             // 自由文本检索词
+	City              string            `json:"city,omitempty"`              // 城市
+	Tags              []vo.TagCondition `json:"tags"`                        // nil 未指定，[] 明确不限
+	DateFrom          *time.Time        `json:"dateFrom,omitempty"`          // nil 表示未指定
+	DateTo            *time.Time        `json:"dateTo,omitempty"`            // nil 表示未指定
+	PriceMax          *common.Decimal   `json:"priceMax,omitempty"`          // 元；nil 表示不限
+	ExcludeProgramIds []int64           `json:"excludeProgramIds,omitempty"` // 相似推荐时排除的节目
+}
+
+// ToApplied 把领域规格转为边界表示；时间按 UTC+8 的 YYYY-MM-DD HH:mm:ss 输出，金额按十进制字符串输出
+func (s *SearchSpec) ToApplied() *vo.AppliedSpec {
+	if s == nil {
+		return nil
+	}
+	applied := &vo.AppliedSearchSpec{
+		Query: s.Query,
+		City:  s.City,
+		Tags:  s.Tags,
+	}
+	if s.DateFrom != nil {
+		applied.DateFrom = utils.FormatDateTime(*s.DateFrom)
+	}
+	if s.DateTo != nil {
+		applied.DateTo = utils.FormatDateTime(*s.DateTo)
+	}
+	if s.PriceMax != nil {
+		applied.PriceMax = s.PriceMax.String()
+	}
+	return &vo.AppliedSpec{Spec: *applied, UpdatedAt: utils.FormatDateTime(time.Now())}
+}
+
+// ToBaseline 返回写入会话基线的规格：剔除来源为记忆的标签，避免记忆补空固化成本轮条件
+func (s *SearchSpec) ToBaseline() *vo.AppliedSpec {
+	applied := s.ToApplied()
+	tags := make([]vo.TagCondition, 0, len(applied.Spec.Tags))
+	for _, tag := range applied.Spec.Tags {
+		if tag.Source == enum.TagSourceMemory {
+			continue
+		}
+		tags = append(tags, tag)
+	}
+	applied.Spec.Tags = tags
+	return applied
+}
+
+// Clone 复制规格，避免放宽与排除改写调用方数据
+func (s *SearchSpec) Clone() *SearchSpec {
+	if s == nil {
+		return nil
+	}
+	clone := *s
+	clone.Tags = slices.Clone(s.Tags)
+	clone.ExcludeProgramIds = slices.Clone(s.ExcludeProgramIds)
+	clone.DateFrom = utils.ClonePointer(s.DateFrom)
+	clone.DateTo = utils.ClonePointer(s.DateTo)
+	clone.PriceMax = utils.ClonePointer(s.PriceMax)
+	return &clone
+}
+
+// FromApplied 把边界表示还原为领域规格；接收者为 nil 或时间、金额解析失败时对应字段留空
+func FromApplied(a *vo.AppliedSpec) *SearchSpec {
+	if a == nil {
+		return nil
+	}
+	spec := &SearchSpec{
+		Query: a.Spec.Query,
+		City:  a.Spec.City,
+		Tags:  a.Spec.Tags,
+	}
+	if from, err := utils.ParseDateTime(a.Spec.DateFrom); err == nil {
+		spec.DateFrom = &from
+	}
+	if to, err := utils.ParseDateTime(a.Spec.DateTo); err == nil {
+		spec.DateTo = &to
+	}
+	if a.Spec.PriceMax != "" {
+		if price, err := common.NewFromString(a.Spec.PriceMax); err == nil {
+			spec.PriceMax = &price
+		}
+	}
+	return spec
+}
+
 // BuildSpec 按「本轮显式 > baseline > memoryTags 补空」合成检索规格。
 // 不修改入参 baseline 与 memoryTags；时间无法解析时丢弃该窗口并记入 dropped，金额非法返回 common.ErrInvalidParam
-func BuildSpec(in *vo.SearchInput, baseline *vo.SearchSpec, memoryTags []vo.TagCondition, now time.Time) (*vo.SearchSpec, []enum.Slot, error) {
+func BuildSpec(in *SearchInput, baseline *SearchSpec, memoryTags []vo.TagCondition, now time.Time) (*SearchSpec, []enum.Slot, error) {
 	var dropped []enum.Slot
-	spec := &vo.SearchSpec{}
+	spec := &SearchSpec{}
 	if baseline != nil {
 		spec.Query = baseline.Query
 		spec.City = baseline.City
@@ -57,7 +142,7 @@ func BuildSpec(in *vo.SearchInput, baseline *vo.SearchSpec, memoryTags []vo.TagC
 }
 
 // mergeSpecTags 合并标签：基线只保留 include，本轮覆盖同 (kind,value) 项，记忆补空 genre/venue 正向槽位
-func mergeSpecTags(baseline *vo.SearchSpec, inTags []vo.TagInput, memoryTags []vo.TagCondition) []vo.TagCondition {
+func mergeSpecTags(baseline *SearchSpec, inTags []vo.TagInput, memoryTags []vo.TagCondition) []vo.TagCondition {
 	var merged []vo.TagCondition
 	positions := make(map[string]int)
 	if baseline != nil {
@@ -65,7 +150,7 @@ func mergeSpecTags(baseline *vo.SearchSpec, inTags []vo.TagInput, memoryTags []v
 			if tag.Polarity != enum.TagPolarityInclude {
 				continue
 			}
-			positions[specTagKey(tag.Kind, tag.Value)] = len(merged)
+			positions[tag.Key()] = len(merged)
 			merged = append(merged, tag)
 		}
 	}
@@ -74,7 +159,7 @@ func mergeSpecTags(baseline *vo.SearchSpec, inTags []vo.TagInput, memoryTags []v
 			TagInput: vo.TagInput{Kind: tag.Kind, Value: utils.Trim(tag.Value), Polarity: tag.Polarity},
 			Source:   enum.TagSourceConversation,
 		}
-		key := specTagKey(condition.Kind, condition.Value)
+		key := condition.Key()
 		if at, ok := positions[key]; ok {
 			merged[at] = condition
 			continue
@@ -108,7 +193,7 @@ func mergeSpecTags(baseline *vo.SearchSpec, inTags []vo.TagInput, memoryTags []v
 		if value == "" {
 			continue
 		}
-		key := specTagKey(tag.Kind, value)
+		key := tag.Key()
 		if _, ok := positions[key]; ok {
 			continue
 		}
@@ -127,7 +212,7 @@ func mergeSpecTags(baseline *vo.SearchSpec, inTags []vo.TagInput, memoryTags []v
 		if value == "" {
 			continue
 		}
-		key := specTagKey(tag.Kind, value)
+		key := tag.Key()
 		if _, ok := positions[key]; ok {
 			continue
 		}
@@ -148,9 +233,4 @@ func specHasIncludeKind(tags []vo.TagCondition, kind enum.TagKind) bool {
 		}
 	}
 	return false
-}
-
-// specTagKey 生成标签去重键：维度 + 忽略大小写并去空白的取值
-func specTagKey(kind enum.TagKind, value string) string {
-	return string(kind) + "\x00" + strings.ToLower(utils.Trim(value))
 }
