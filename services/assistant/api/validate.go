@@ -7,8 +7,10 @@ import (
 )
 
 const (
-	defaultTurnLimit int32 = 20
-	maxTurnLimit     int32 = 50
+	defaultTurnLimit       int32 = 20
+	maxTurnLimit           int32 = 50
+	defaultPreferenceLimit int32 = 10
+	maxPreferenceLimit     int32 = 50
 )
 
 // Validate 校验发起对话参数：消息去空白后不能为空
@@ -42,6 +44,17 @@ func (r *MessagesReq) Validate() error {
 	}
 	if r.Limit > maxTurnLimit {
 		r.Limit = maxTurnLimit
+	}
+	return nil
+}
+
+// Validate 校验偏好列表参数并归一 limit：默认 10，超过 50 按 50 截断
+func (r *PreferencesReq) Validate() error {
+	if r.Limit <= 0 {
+		r.Limit = defaultPreferenceLimit
+	}
+	if r.Limit > maxPreferenceLimit {
+		r.Limit = maxPreferenceLimit
 	}
 	return nil
 }

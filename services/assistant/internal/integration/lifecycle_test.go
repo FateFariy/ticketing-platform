@@ -72,7 +72,7 @@ func newLifecycleConversationRepo() *lifecycleConversationRepo {
 	return &lifecycleConversationRepo{data: make(map[string]*entity.Conversation)}
 }
 
-func (r *lifecycleConversationRepo) SelectConversationById(_ context.Context, conversationId, userId string) (*entity.Conversation, error) {
+func (r *lifecycleConversationRepo) SelectConversationById(_ context.Context, conversationId string, userId int64) (*entity.Conversation, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	conv, ok := r.data[conversationId]
@@ -136,7 +136,7 @@ func (r *lifecycleTurnRepo) UpdateTurnAnswer(_ context.Context, conversationId, 
 	return nil
 }
 
-func (r *lifecycleTurnRepo) ListTurnByConversation(_ context.Context, _ string, conversationId string, limit int) ([]*entity.ConversationTurn, error) {
+func (r *lifecycleTurnRepo) ListTurnByConversation(_ context.Context, _ int64, conversationId string, limit int) ([]*entity.ConversationTurn, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	all := r.data[conversationId]
@@ -175,7 +175,7 @@ func (r *lifecycleRunRepo) UpsertAgentRun(_ context.Context, run *entity.AgentRu
 	return nil
 }
 
-func (r *lifecycleRunRepo) SelectAgentRunById(_ context.Context, userId string, runId string) (*entity.AgentRun, error) {
+func (r *lifecycleRunRepo) SelectAgentRunById(_ context.Context, userId int64, runId string) (*entity.AgentRun, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	run, ok := r.data[runId]
@@ -249,8 +249,8 @@ func (t *lifecycleStubTool) Description() string { return "回显入参" }
 
 func (t *lifecycleStubTool) Invoke(_ context.Context, in *lifecycleToolIn) (*tools.ToolOutput, error) {
 	atomic.AddInt32(&t.calls, 1)
-	return tools.NewToolOutput(&vo.ToolResultMessage{
-		Tool:         t.Name(),
+	return tools.NewToolOutput(&vo.SearchProgramsResult{
+		ToolPayload:  vo.ToolPayload{Tool: t.Name()},
 		ProgramCards: []*vo.ProgramCard{{ProgramId: 1, Title: in.Q}},
 	})
 }
@@ -325,20 +325,21 @@ func newLifecycleFixture(t *testing.T) *lifecycleFixture {
 	}
 
 	var counter int64
-	logic := assistantlogic.NewAssistantLogic(&assistantlogic.LogicDeps{
-		ConversationsRepo: newLifecycleConversationRepo(),
-		TurnsRepo:         turns,
-		RunsRepo:          runs,
-		Registry:          assistantlogic.NewRunRegistry(lifecycleAbortSignal{}),
-		Runner:            runner,
-		Owner:             "owner-1",
-		LeaseTTL:          time.Minute,
-		TouchInterval:     time.Second,
-		Now:               time.Now,
-		NewId: func() string {
-			return fmt.Sprintf("id-%d", atomic.AddInt64(&counter, 1))
-		},
-	})
+	logic := assistantlogic.NewAssistantLogic(
+		newLifecycleConversationRepo(),
+		turns,
+		runs,
+		assistantlogic.NewRunRegistry(lifecycleAbortSignal{}),
+		runner,
+		nil,
+		nil,
+		time.Minute,
+		time.Second,
+		0,
+		"owner-1",
+		time.Now,
+		func() string { return fmt.Sprintf("id-%d", atomic.AddInt64(&counter, 1)) },
+	)
 	return &lifecycleFixture{
 		logic:  logic,
 		frames: &lifecycleEmitter{},
@@ -351,7 +352,7 @@ func newLifecycleFixture(t *testing.T) *lifecycleFixture {
 func TestLifecycleFrameOrder(t *testing.T) {
 	fixture := newLifecycleFixture(t)
 
-	if err := fixture.logic.Run(context.Background(), fixture.frames, "u-1", "", "帮我找演出"); err != nil {
+	if err := fixture.logic.Run(context.Background(), fixture.frames, 1001, "", "帮我找演出"); err != nil {
 		t.Fatalf("单轮执行失败: %v", err)
 	}
 

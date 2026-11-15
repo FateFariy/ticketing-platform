@@ -4,6 +4,7 @@ package config
 import (
 	"time"
 
+	"github.com/swiftbit/ticketing-platform/pkg/common"
 	pkgconfig "github.com/swiftbit/ticketing-platform/pkg/config"
 )
 
@@ -42,8 +43,7 @@ type AgentConf struct {
 
 // MemoryConf 长期记忆配置
 type MemoryConf struct {
-	Enabled        bool          `json:",default=true"` // 是否启用长期记忆
-	ExtractTimeout time.Duration `json:",default=5s"`   // 偏好抽取超时
+	Enabled bool `json:",default=true"` // 是否启用长期记忆
 }
 
 // ConversationConf 会话租约配置
@@ -64,25 +64,27 @@ type BehaviorConf struct {
 	MaxLimit int           `json:",default=50"` // 请求超限时的截断上限
 }
 
-// SearchConf 检索条数：初始 limit 与翻倍重查上限
+// SearchConf 检索条数：初始 limit、翻倍重查上限与供给阈值，以及检索入口解析开关
 type SearchConf struct {
-	Limit    int32 `json:",default=20"` // 初始检索条数
-	MaxLimit int32 `json:",default=40"` // 翻倍重查上限
+	Limit            int32 `json:",default=20"`   // 初始检索条数
+	MaxLimit         int32 `json:",default=50"`   // 翻倍重查上限
+	MinResults       int32 `json:",default=3"`    // 过滤后可见节目数的供给阈值，低于该值进入翻倍与放宽
+	NormalizeEnabled bool  `json:",default=true"` // 是否在检索入口把标签与城市归一为目录规范值
 }
 
-// RankConf 权重以十进制字符串声明，Build 内解析为 common.Decimal，避免 float64 进入计算
+// RankConf 权重直接以 common.Decimal 声明，go-zero 经 TextUnmarshaler 解析 default 十进制串，避免 float64 进入计算
 type RankConf struct {
-	Relevance    string `json:",default=0.35"` // 语义相关度权重
-	Wishlist     string `json:",default=0.15"` // 收藏信号权重
-	History      string `json:",default=0.12"` // 观看历史权重
-	Preference   string `json:",default=0.08"` // 偏好权重
-	Availability string `json:",default=0.20"` // 余票可用性权重
-	Timing       string `json:",default=0.10"` // 时间匹配权重
-	Repeat       string `json:",default=0.10"` // 重复推荐惩罚权重
+	Relevance    common.Decimal `json:",default=0.35"` // 语义相关度权重
+	Wishlist     common.Decimal `json:",default=0.15"` // 收藏信号权重
+	History      common.Decimal `json:",default=0.12"` // 观看历史权重
+	Preference   common.Decimal `json:",default=0.08"` // 偏好权重
+	Availability common.Decimal `json:",default=0.20"` // 余票可用性权重
+	Timing       common.Decimal `json:",default=0.10"` // 时间匹配权重
+	Repeat       common.Decimal `json:",default=0.10"` // 重复推荐惩罚权重
 }
 
 // RelaxConf 条件放宽配置
 type RelaxConf struct {
-	DateWidenDays int      `json:",default=3"` // 日期窗口放宽天数
-	MetroCities   []string `json:",optional"`  // 可放宽的周边城市
+	DateWidenDays int                 `json:",default=3"` // 日期窗口放宽天数
+	MetroCities   map[string][]string `json:",optional"`  // 主城 → 邻城列表，主城未配置时不放宽城市圈
 }

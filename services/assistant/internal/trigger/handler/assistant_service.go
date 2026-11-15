@@ -34,7 +34,7 @@ func NewAssistantService(l logic.AssistantLogic) *AssistantService {
 // GetRun 查询单轮快照
 func (s *AssistantService) GetRun(ctx context.Context, req *api.GetRunReq) (*api.RunResp, error) {
 	userId, _ := IdentityFrom(ctx)
-	if userId == "" {
+	if userId == 0 {
 		return nil, errorx.ErrIdentityRequired
 	}
 	run, err := s.logic.GetRun(ctx, userId, req.RunId)
@@ -47,7 +47,7 @@ func (s *AssistantService) GetRun(ctx context.Context, req *api.GetRunReq) (*api
 // CancelRun 取消运行中的单轮
 func (s *AssistantService) CancelRun(ctx context.Context, req *api.CancelRunReq) (*api.RunResp, error) {
 	userId, _ := IdentityFrom(ctx)
-	if userId == "" {
+	if userId == 0 {
 		return nil, errorx.ErrIdentityRequired
 	}
 	run, err := s.logic.CancelRun(ctx, userId, req.RunId)
@@ -60,7 +60,7 @@ func (s *AssistantService) CancelRun(ctx context.Context, req *api.CancelRunReq)
 // ListMessages 查询会话消息列表
 func (s *AssistantService) ListMessages(ctx context.Context, req *api.MessagesReq) (*api.MessagesResp, error) {
 	userId, _ := IdentityFrom(ctx)
-	if userId == "" {
+	if userId == 0 {
 		return nil, errorx.ErrIdentityRequired
 	}
 	list, err := s.logic.ListMessages(ctx, userId, req.ConversationId, int(req.Limit))
@@ -78,12 +78,46 @@ func (s *AssistantService) ListMessages(ctx context.Context, req *api.MessagesRe
 	return &api.MessagesResp{Messages: messages}, nil
 }
 
+// ListPreferences 查询当前用户偏好列表，身份只取上下文，返回空数组而非 null
+func (s *AssistantService) ListPreferences(ctx context.Context, req *api.PreferencesReq) (*api.PreferencesResp, error) {
+	userId, _ := IdentityFrom(ctx)
+	if userId == 0 {
+		return nil, errorx.ErrIdentityRequired
+	}
+	list, err := s.logic.ListPreferences(ctx, userId, int(req.Limit))
+	if err != nil {
+		return nil, err
+	}
+	items := utils.Map(list, func(preference *entity.UserPreference) *api.PreferenceItem {
+		return &api.PreferenceItem{
+			PreferenceId: preference.PreferenceId,
+			Slot:         string(preference.Slot),
+			Value:        preference.Value,
+			Polarity:     string(preference.Polarity),
+		}
+	})
+	return &api.PreferencesResp{Preferences: items}, nil
+}
+
+// DeletePreference 按偏好 ID 与当前用户归属物理删除单条，0 行视为幂等成功
+func (s *AssistantService) DeletePreference(ctx context.Context, req *api.DeletePreferenceReq) (*api.DeletePreferenceResp, error) {
+	userId, _ := IdentityFrom(ctx)
+	if userId == 0 {
+		return nil, errorx.ErrIdentityRequired
+	}
+	deleted, err := s.logic.DeleteUserPreferenceById(ctx, userId, req.PreferenceId)
+	if err != nil {
+		return nil, err
+	}
+	return &api.DeletePreferenceResp{Deleted: deleted}, nil
+}
+
 // toRunResp 把轮次实体转换为协议 DTO，未结束时 finishedAt 为空串
 func toRunResp(run *entity.AgentRun) *api.RunResp {
 	resp := &api.RunResp{
 		RunId:          run.RunId,
 		ConversationId: run.ConversationId,
-		Status:         run.Status,
+		Status:         string(run.Status),
 		FinalText:      utils.PointerOrDefault(run.FinalText, ""),
 	}
 	if run.FinishedAt != nil {
@@ -100,7 +134,7 @@ const (
 // RunStream POST /runs 的 SSE 裸流处理；参数已在 RunStreamHandler 解析，进入流前的错误仍走统一信封
 func (s *AssistantService) RunStream(w http.ResponseWriter, r *http.Request, req *api.RunReq) {
 	userId, _ := IdentityFrom(r.Context())
-	if userId == "" {
+	if userId == 0 {
 		common.Error(w, errorx.ErrIdentityRequired)
 		return
 	}

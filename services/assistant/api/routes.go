@@ -29,5 +29,15 @@ func RegisterHandlers(server *rest.Server, srv HTTPServer) {
 			Path:    "/conversations/:conversationId/messages",
 			Handler: ListMessagesHandler(srv),
 		},
+		{
+			Method:  http.MethodGet,
+			Path:    "/preferences",
+			Handler: ListPreferencesHandler(srv),
+		},
+		{
+			Method:  http.MethodDelete,
+			Path:    "/preferences/:preferenceId",
+			Handler: DeletePreferenceHandler(srv),
+		},
 	}, rest.WithPrefix("/api/v1"))
 }
