@@ -32,7 +32,7 @@ func TestSignalCacheRoundTrip(t *testing.T) {
 	}
 	watch := &vo.WatchSignals{ProgramIds: []int64{36}}
 
-	cache.Save(ctx, "12", favorite, watch)
+	cache.Save(ctx, 12, favorite, watch)
 
 	favoriteKey := "assistant:signal:favorite:12"
 	watchKey := "assistant:signal:watch:12"
@@ -45,7 +45,7 @@ func TestSignalCacheRoundTrip(t *testing.T) {
 		}
 	}
 
-	gotFavorite, gotWatch, ok := cache.Load(ctx, "12")
+	gotFavorite, gotWatch, ok := cache.Load(ctx, 12)
 	if !ok {
 		t.Fatal("两路均可用时应命中")
 	}
@@ -58,7 +58,7 @@ func TestSignalCacheRoundTrip(t *testing.T) {
 	}
 
 	mr.FastForward(6 * time.Minute)
-	if _, _, ok := cache.Load(ctx, "12"); ok {
+	if _, _, ok := cache.Load(ctx, 12); ok {
 		t.Error("TTL 过期后不应命中")
 	}
 }
@@ -73,12 +73,12 @@ func TestSignalCacheEmptyListAvailable(t *testing.T) {
 		t.Fatalf("预置陈旧观看历史失败: %v", err)
 	}
 
-	cache.Save(ctx, "13", &vo.FavoriteSignals{ProgramIds: []int64{}}, nil)
+	cache.Save(ctx, 13, &vo.FavoriteSignals{ProgramIds: []int64{}}, nil)
 
 	if mr.Exists(watchKey) {
 		t.Error("nil 一路应删除旧值，避免陈旧可用信号")
 	}
-	favorite, watch, ok := cache.Load(ctx, "13")
+	favorite, watch, ok := cache.Load(ctx, 13)
 	if !ok {
 		t.Fatal("空清单仍是可用信号")
 	}
@@ -96,12 +96,12 @@ func TestSignalCacheBothNil(t *testing.T) {
 	cache := NewSignalCache(rdb, 5*time.Minute)
 	ctx := context.Background()
 
-	cache.Save(ctx, "14", nil, nil)
+	cache.Save(ctx, 14, nil, nil)
 
 	if keys := mr.Keys(); len(keys) != 0 {
 		t.Errorf("两路 nil 不应写入，实际键 %v", keys)
 	}
-	if _, _, ok := cache.Load(ctx, "14"); ok {
+	if _, _, ok := cache.Load(ctx, 14); ok {
 		t.Error("无缓存时不应命中")
 	}
 }
@@ -118,7 +118,7 @@ func TestSignalCacheCorruptJSON(t *testing.T) {
 		t.Fatalf("预置观看历史失败: %v", err)
 	}
 
-	favorite, watch, ok := cache.Load(ctx, "15")
+	favorite, watch, ok := cache.Load(ctx, 15)
 	if !ok || favorite != nil {
 		t.Errorf("损坏的收藏信号应不可用，实际 ok=%v favorite=%+v", ok, favorite)
 	}
@@ -129,7 +129,7 @@ func TestSignalCacheCorruptJSON(t *testing.T) {
 	if err := rdb.Set(ctx, "assistant:signal:watch:15", []byte(`not-json`), 5*time.Minute).Err(); err != nil {
 		t.Fatalf("预置损坏观看历史失败: %v", err)
 	}
-	if _, _, ok := cache.Load(ctx, "15"); ok {
+	if _, _, ok := cache.Load(ctx, 15); ok {
 		t.Error("两路都损坏时不应命中")
 	}
 }

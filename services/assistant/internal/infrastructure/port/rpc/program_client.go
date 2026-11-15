@@ -20,13 +20,13 @@ type ProgramClientImpl struct {
 	client pb.ProgramClient
 }
 
-var _ adapter.ProgramQueryClient = (*ProgramClientImpl)(nil)
+var (
+	_ adapter.ProgramQueryClient = (*ProgramClientImpl)(nil)
+	_ adapter.TagNormalizer      = (*ProgramClientImpl)(nil)
+)
 
 // NewProgramClient 构造节目检索客户端
 func NewProgramClient(client pb.ProgramClient) *ProgramClientImpl {
-	if client == nil {
-		panic("program client: 依赖为 nil")
-	}
 	return &ProgramClientImpl{client: client}
 }
 
@@ -39,7 +39,7 @@ func NewProgramClientFromConn(conn *grpc.ClientConn) *ProgramClientImpl {
 func (c *ProgramClientImpl) SearchPrograms(ctx context.Context, q *vo.ProgramQuery) ([]*vo.ProgramHit, error) {
 	resp, err := c.client.SearchPrograms(ctx, buildSearchReq(q))
 	if err != nil {
-		return nil, common.WrapErr(common.ErrUnavailable.Code, common.ErrUnavailable.Msg, err)
+		return nil, common.ErrUnavailable.Wrap(err)
 	}
 	if resp.GetCode() != 0 {
 		return nil, common.NewBizError(int(resp.GetCode()), resp.GetMsg())
@@ -51,12 +51,52 @@ func (c *ProgramClientImpl) SearchPrograms(ctx context.Context, q *vo.ProgramQue
 func (c *ProgramClientImpl) ListPrograms(ctx context.Context, programIds []int64) ([]*vo.ProgramHit, error) {
 	resp, err := c.client.ListPrograms(ctx, &pb.ListProgramsReq{ProgramIds: programIds})
 	if err != nil {
-		return nil, common.WrapErr(common.ErrUnavailable.Code, common.ErrUnavailable.Msg, err)
+		return nil, common.ErrUnavailable.Wrap(err)
 	}
 	if resp.GetCode() != 0 {
 		return nil, common.NewBizError(int(resp.GetCode()), resp.GetMsg())
 	}
 	return toProgramHits(resp.GetPrograms())
+}
+
+// NormalizeTags 同维度批量归一取值，返回与入参等长的候选数组；单值无候选时为对应位置的空切片，入参为空时不发起请求
+func (c *ProgramClientImpl) NormalizeTags(ctx context.Context, kind enum.TagKind, values []string) ([][]string, error) {
+	if len(values) == 0 {
+		return nil, nil
+	}
+	dimension, ok := toPbTagDimension(kind)
+	if !ok {
+		return nil, common.ErrInvalidParam
+	}
+	resp, err := c.client.NormalizeTags(ctx, &pb.NormalizeTagsReq{Dimension: dimension, Values: values})
+	if err != nil {
+		return nil, common.ErrUnavailable.Wrap(err)
+	}
+	if resp.GetCode() != 0 {
+		return nil, common.NewBizError(int(resp.GetCode()), resp.GetMsg())
+	}
+	items := resp.GetItems()
+	if len(items) != len(values) {
+		return nil, fmt.Errorf("批量归一 %s 返回 %d 项，与入参 %d 项不符: %w",
+			kind, len(items), len(values), common.ErrUnavailable)
+	}
+	return utils.Map(items, func(item *pb.NormalizeTagCandidates) []string { return utils.CloneNonNil(item.GetCandidates()) }), nil
+}
+
+// toPbTagDimension 把标签维度翻译为 pb 枚举，非法维度返回 false
+func toPbTagDimension(kind enum.TagKind) (pb.TagDimension, bool) {
+	switch kind {
+	case enum.TagKindGenre:
+		return pb.TagDimension_TAG_DIMENSION_GENRE, true
+	case enum.TagKindVenue:
+		return pb.TagDimension_TAG_DIMENSION_VENUE, true
+	case enum.TagKindArtist:
+		return pb.TagDimension_TAG_DIMENSION_ARTIST, true
+	case enum.TagKindCity:
+		return pb.TagDimension_TAG_DIMENSION_CITY, true
+	default:
+		return pb.TagDimension_TAG_DIMENSION_UNSPECIFIED, false
+	}
 }
 
 // buildSearchReq 把领域检索规格翻译为 pb 请求，只下推正向标签
@@ -73,13 +113,14 @@ func buildSearchReq(q *vo.ProgramQuery) *pb.SearchProgramsReq {
 		if tag.Polarity != enum.TagPolarityInclude {
 			continue
 		}
+		value := tag.Match()
 		switch tag.Kind {
 		case enum.TagKindGenre:
-			req.Genres = append(req.Genres, tag.Value)
+			req.Genres = append(req.Genres, value)
 		case enum.TagKindVenue:
-			req.Venues = append(req.Venues, tag.Value)
+			req.Venues = append(req.Venues, value)
 		case enum.TagKindArtist:
-			req.Artists = append(req.Artists, tag.Value)
+			req.Artists = append(req.Artists, value)
 		}
 	}
 	if q.DateFrom != nil {
@@ -87,6 +128,9 @@ func buildSearchReq(q *vo.ProgramQuery) *pb.SearchProgramsReq {
 	}
 	if q.DateTo != nil {
 		req.DateTo = utils.FormatDateOnly(*q.DateTo)
+	}
+	if q.PriceMax != nil {
+		req.PriceMax = q.PriceMax.String()
 	}
 	return req
 }

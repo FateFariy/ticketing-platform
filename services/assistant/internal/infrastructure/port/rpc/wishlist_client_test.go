@@ -34,7 +34,7 @@ func (f *fakeUserClient) ListWishlist(_ context.Context, in *pb.ListWishlistReq,
 // TestWishlistClientMapping 断言用户 ID 转换、限量透传与节目 ID 映射
 func TestWishlistClientMapping(t *testing.T) {
 	fake := &fakeUserClient{resp: &pb.ListWishlistResp{ProgramIds: []int64{34, 35}}}
-	signals, err := NewWishlistClient(fake).ListWishlist(context.Background(), "12", 50)
+	signals, err := NewWishlistClient(fake).ListWishlist(context.Background(), 12, 50)
 	if err != nil {
 		t.Fatalf("读取收藏清单失败: %v", err)
 	}
@@ -46,33 +46,25 @@ func TestWishlistClientMapping(t *testing.T) {
 	}
 }
 
-// TestWishlistClientEmptyList 断言空清单返回非 nil 的可用信号
+// TestWishlistClientEmptyList 断言空清单返回可用信号且不含节目
 func TestWishlistClientEmptyList(t *testing.T) {
 	signals, err := NewWishlistClient(&fakeUserClient{resp: &pb.ListWishlistResp{}}).
-		ListWishlist(context.Background(), "12", 50)
+		ListWishlist(context.Background(), 12, 50)
 	if err != nil {
 		t.Fatalf("读取收藏清单失败: %v", err)
 	}
 	if signals == nil {
 		t.Fatal("空清单应返回非 nil 信号")
 	}
-	if signals.ProgramIds == nil || len(signals.ProgramIds) != 0 {
-		t.Errorf("空清单应为非 nil 空切片，实际 %+v", signals.ProgramIds)
-	}
-}
-
-// TestWishlistClientInvalidUserId 断言非法用户 ID 返回参数错误
-func TestWishlistClientInvalidUserId(t *testing.T) {
-	_, err := NewWishlistClient(&fakeUserClient{}).ListWishlist(context.Background(), "abc", 50)
-	if !errors.Is(err, common.ErrInvalidParam) {
-		t.Errorf("应返回参数错误，实际 %v", err)
+	if len(signals.ProgramIds) != 0 {
+		t.Errorf("空清单应无节目，实际 %+v", signals.ProgramIds)
 	}
 }
 
 // TestWishlistClientBizError 断言下游业务码原样透传
 func TestWishlistClientBizError(t *testing.T) {
 	_, err := NewWishlistClient(&fakeUserClient{resp: &pb.ListWishlistResp{Code: 4101, Msg: "用户不存在"}}).
-		ListWishlist(context.Background(), "12", 50)
+		ListWishlist(context.Background(), 12, 50)
 	var bizErr *common.BizError
 	if !errors.As(err, &bizErr) || bizErr.Code != 4101 {
 		t.Errorf("应透传业务码 4101，实际 %v", err)
@@ -82,7 +74,7 @@ func TestWishlistClientBizError(t *testing.T) {
 // TestWishlistClientUnimplemented 断言未实现时归为信号不可用
 func TestWishlistClientUnimplemented(t *testing.T) {
 	signals, err := NewWishlistClient(&fakeUserClient{err: status.Error(codes.Unimplemented, "未实现")}).
-		ListWishlist(context.Background(), "12", 50)
+		ListWishlist(context.Background(), 12, 50)
 	if err != nil || signals != nil {
 		t.Errorf("未实现应返回 (nil, nil)，实际 (%+v, %v)", signals, err)
 	}
@@ -91,7 +83,7 @@ func TestWishlistClientUnimplemented(t *testing.T) {
 // TestWishlistClientTransportError 断言其他传输错误映射为不可用
 func TestWishlistClientTransportError(t *testing.T) {
 	_, err := NewWishlistClient(&fakeUserClient{err: status.Error(codes.Internal, "连接中断")}).
-		ListWishlist(context.Background(), "12", 50)
+		ListWishlist(context.Background(), 12, 50)
 	var bizErr *common.BizError
 	if !errors.As(err, &bizErr) || bizErr.Code != common.ErrUnavailable.Code {
 		t.Errorf("应映射为 %d，实际 %v", common.ErrUnavailable.Code, err)

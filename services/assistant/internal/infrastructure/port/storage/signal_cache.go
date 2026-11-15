@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/redis/go-redis/v9"
@@ -29,16 +30,13 @@ var _ adapter.SignalCache = (*SignalCacheImpl)(nil)
 
 // NewSignalCache 构造行为信号缓存
 func NewSignalCache(client *redis.Client, ttl time.Duration) *SignalCacheImpl {
-	if client == nil {
-		panic("assistant: Redis 客户端不能为空")
-	}
 	return &SignalCacheImpl{client: client, ttl: ttl}
 }
 
 // Load 读取缓存；某一路键不存在或解析失败视为该路不可用，返回的第三值表示是否至少有一路可用
-func (c *SignalCacheImpl) Load(ctx context.Context, userId string) (*vo.FavoriteSignals, *vo.WatchSignals, bool) {
-	favorite := loadSignal[vo.FavoriteSignals](ctx, c.client, favoriteSignalKeyPrefix+userId)
-	watch := loadSignal[vo.WatchSignals](ctx, c.client, watchSignalKeyPrefix+userId)
+func (c *SignalCacheImpl) Load(ctx context.Context, userId int64) (*vo.FavoriteSignals, *vo.WatchSignals, bool) {
+	favorite := loadSignal[vo.FavoriteSignals](ctx, c.client, cacheKey(favoriteSignalKeyPrefix, userId))
+	watch := loadSignal[vo.WatchSignals](ctx, c.client, cacheKey(watchSignalKeyPrefix, userId))
 	if favorite == nil && watch == nil {
 		return nil, nil, false
 	}
@@ -46,12 +44,12 @@ func (c *SignalCacheImpl) Load(ctx context.Context, userId string) (*vo.Favorite
 }
 
 // Save 回写缓存；不可用的一路传 nil 时删除旧值，避免陈旧可用信号
-func (c *SignalCacheImpl) Save(ctx context.Context, userId string, favorite *vo.FavoriteSignals, watch *vo.WatchSignals) {
+func (c *SignalCacheImpl) Save(ctx context.Context, userId int64, favorite *vo.FavoriteSignals, watch *vo.WatchSignals) {
 	if favorite == nil && watch == nil {
 		return
 	}
-	saveSignal(ctx, c.client, favoriteSignalKeyPrefix+userId, favorite, c.ttl)
-	saveSignal(ctx, c.client, watchSignalKeyPrefix+userId, watch, c.ttl)
+	saveSignal(ctx, c.client, cacheKey(favoriteSignalKeyPrefix, userId), favorite, c.ttl)
+	saveSignal(ctx, c.client, cacheKey(watchSignalKeyPrefix, userId), watch, c.ttl)
 }
 
 // loadSignal 读取并反序列化单个信号，任何失败都返回 nil 表示该路不可用
@@ -87,4 +85,8 @@ func saveSignal[T any](ctx context.Context, client *redis.Client, key string, si
 	if err := client.Set(ctx, key, raw, ttl).Err(); err != nil {
 		logx.Errorf("assistant: 写入信号缓存 %s 失败: %v", key, err)
 	}
+}
+
+func cacheKey(prefix string, userId int64) string {
+	return fmt.Sprintf("%s%d", prefix, userId)
 }

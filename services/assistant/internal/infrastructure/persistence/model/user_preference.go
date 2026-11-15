@@ -11,5 +11,5 @@ type UserPreference struct {
 	Slot         string `gorm:"column:slot;type:varchar(32)"`                     // 槽位键
 	Value        string `gorm:"column:value;type:varchar(191)"`                   // 槽位取值
 	Polarity     string `gorm:"column:polarity;type:varchar(16)"`                 // 极性：正向 / 负向
-	Content      string `gorm:"column:content;type:text"`                         // 偏好原文内容
+	Content      string `gorm:"column:content;type:varchar(191)"`                 // 归一前的用户原话，空表示未记录
 }

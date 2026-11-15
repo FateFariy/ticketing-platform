@@ -94,8 +94,8 @@ func (t *runnerStubTool) Description() string { return "回显入参" }
 
 func (t *runnerStubTool) Invoke(_ context.Context, in *runnerStubIn) (*tools.ToolOutput, error) {
 	atomic.AddInt32(&t.calls, 1)
-	return tools.NewToolOutput(&vo.ToolResultMessage{
-		Tool:         t.Name(),
+	return tools.NewToolOutput(&vo.SearchProgramsResult{
+		ToolPayload:  vo.ToolPayload{Tool: t.Name()},
 		ProgramCards: []*vo.ProgramCard{{ProgramId: 1, Title: in.Q}},
 	})
 }

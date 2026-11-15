@@ -3,6 +3,7 @@ package rpc
 import (
 	"context"
 	"errors"
+	"reflect"
 	"testing"
 	"time"
 
@@ -14,14 +15,17 @@ import (
 	"github.com/swiftbit/ticketing-platform/services/assistant/internal/domain/model/vo"
 )
 
-// fakeProgramClient 手写的 program 客户端替身，只驱动被测的检索与批量取回方法
+// fakeProgramClient 手写的 program 客户端替身，只驱动被测的检索、批量取回与批量归一方法
 type fakeProgramClient struct {
-	searchReq  *pb.SearchProgramsReq
-	searchResp *pb.SearchProgramsResp
-	searchErr  error
-	listReq    *pb.ListProgramsReq
-	listResp   *pb.ListProgramsResp
-	listErr    error
+	searchReq        *pb.SearchProgramsReq
+	searchResp       *pb.SearchProgramsResp
+	searchErr        error
+	listReq          *pb.ListProgramsReq
+	listResp         *pb.ListProgramsResp
+	listErr          error
+	normalizeTagsReq *pb.NormalizeTagsReq
+	normalizeTagsRes *pb.NormalizeTagsResp
+	normalizeTagsErr error
 }
 
 var _ pb.ProgramClient = (*fakeProgramClient)(nil)
@@ -54,6 +58,22 @@ func (f *fakeProgramClient) ListPrograms(_ context.Context, in *pb.ListProgramsR
 
 func (f *fakeProgramClient) GetProgramDetail(context.Context, *pb.GetProgramDetailReq, ...grpc.CallOption) (*pb.GetProgramDetailResp, error) {
 	return nil, nil
+}
+
+// NormalizeTag 单值归一不在用例中驱动，返回空成功响应
+func (f *fakeProgramClient) NormalizeTag(context.Context, *pb.NormalizeTagReq,
+	...grpc.CallOption) (*pb.NormalizeTagResp, error) {
+	return &pb.NormalizeTagResp{Code: 0}, nil
+}
+
+// NormalizeTags 记录批量归一入参并返回预设响应
+func (f *fakeProgramClient) NormalizeTags(_ context.Context, in *pb.NormalizeTagsReq,
+	_ ...grpc.CallOption) (*pb.NormalizeTagsResp, error) {
+	f.normalizeTagsReq = in
+	if f.normalizeTagsRes == nil && f.normalizeTagsErr == nil {
+		return &pb.NormalizeTagsResp{Code: 0}, nil
+	}
+	return f.normalizeTagsRes, f.normalizeTagsErr
 }
 
 func (f *fakeProgramClient) Recover(context.Context, *pb.RecoverReq, ...grpc.CallOption) (*pb.RecoverResp, error) {
@@ -96,13 +116,16 @@ func TestProgramClientSearchProgramsRequest(t *testing.T) {
 	// UTC 04-30 17:00 对应 UTC+8 05-01 01:00，用于断言日期按 UTC+8 输出
 	from := time.Date(2026, 4, 30, 17, 0, 0, 0, time.UTC)
 	to := time.Date(2026, 6, 1, 16, 0, 0, 0, time.UTC)
+	priceMax := common.RequireFromString("500")
 	q := &vo.ProgramQuery{
 		Keyword:  "桃花源",
 		City:     "上海",
 		DateFrom: &from,
 		DateTo:   &to,
+		PriceMax: &priceMax,
 		IncludeTags: []vo.TagCondition{
-			{TagInput: vo.TagInput{Kind: enum.TagKindGenre, Value: "话剧", Polarity: enum.TagPolarityInclude}},
+			// 原话与内部匹配值不一致时按匹配值下推
+			{TagInput: vo.TagInput{Kind: enum.TagKindGenre, Value: "话剧剧", Polarity: enum.TagPolarityInclude}, MatchValue: "话剧"},
 			{TagInput: vo.TagInput{Kind: enum.TagKindVenue, Value: "上剧场", Polarity: enum.TagPolarityInclude}},
 			{TagInput: vo.TagInput{Kind: enum.TagKindArtist, Value: "赖声川", Polarity: enum.TagPolarityInclude}},
 			{TagInput: vo.TagInput{Kind: enum.TagKindGenre, Value: "喜剧", Polarity: enum.TagPolarityExclude}},
@@ -120,7 +143,7 @@ func TestProgramClientSearchProgramsRequest(t *testing.T) {
 		t.Errorf("检索基础字段映射错误: %+v", req)
 	}
 	if len(req.GetGenres()) != 1 || req.GetGenres()[0] != "话剧" {
-		t.Errorf("类型标签应只保留 include，实际 %v", req.GetGenres())
+		t.Errorf("类型标签应按内部匹配值下推且只保留 include，实际 %v", req.GetGenres())
 	}
 	if len(req.GetVenues()) != 1 || req.GetVenues()[0] != "上剧场" {
 		t.Errorf("场馆标签映射错误: %v", req.GetVenues())
@@ -130,6 +153,9 @@ func TestProgramClientSearchProgramsRequest(t *testing.T) {
 	}
 	if req.GetDateFrom() != "2026-05-01" || req.GetDateTo() != "2026-06-02" {
 		t.Errorf("日期应按 UTC+8 输出 YYYY-MM-DD，实际 from=%q to=%q", req.GetDateFrom(), req.GetDateTo())
+	}
+	if req.GetPriceMax() != "500" {
+		t.Errorf("预算上限应映射为十进制字符串，实际 %q", req.GetPriceMax())
 	}
 }
 
@@ -265,12 +291,122 @@ func TestProgramClientInvalidField(t *testing.T) {
 	}
 }
 
-// TestProgramClientNilDependency 断言装配期 nil 依赖直接 panic
-func TestProgramClientNilDependency(t *testing.T) {
-	defer func() {
-		if recover() == nil {
-			t.Error("nil 客户端应 panic")
+// newNormalizeTagsResp 按取值数量构造等长的批量归一成功响应，values[i] 的候选为 candidates[i]
+func newNormalizeTagsResp(candidates ...[]string) *pb.NormalizeTagsResp {
+	resp := &pb.NormalizeTagsResp{Code: 0}
+	for _, item := range candidates {
+		resp.Items = append(resp.Items, &pb.NormalizeTagCandidates{Candidates: item})
+	}
+	return resp
+}
+
+// TestProgramClientNormalizeTagsSingleValue 断言单值批量归一按维度翻译并取回候选
+func TestProgramClientNormalizeTagsSingleValue(t *testing.T) {
+	fake := &fakeProgramClient{normalizeTagsRes: newNormalizeTagsResp([]string{"恐怖", "恐怖片"})}
+	candidates, err := NewProgramClient(fake).NormalizeTags(context.Background(), enum.TagKindGenre, []string{"恐怖片"})
+	if err != nil {
+		t.Fatalf("单值归一失败: %v", err)
+	}
+	if len(candidates) != 1 || !reflect.DeepEqual(candidates[0], []string{"恐怖", "恐怖片"}) {
+		t.Fatalf("单值候选不符: %+v", candidates)
+	}
+	req := fake.normalizeTagsReq
+	if req.GetDimension() != pb.TagDimension_TAG_DIMENSION_GENRE {
+		t.Errorf("维度应翻译为 GENRE，实际 %v", req.GetDimension())
+	}
+	if len(req.GetValues()) != 1 || req.GetValues()[0] != "恐怖片" {
+		t.Errorf("批量入参不符: %v", req.GetValues())
+	}
+}
+
+// TestProgramClientNormalizeTagsBatchValues 断言批量多值一次请求并逐项返回，nil 项输出空切片
+func TestProgramClientNormalizeTagsBatchValues(t *testing.T) {
+	resp := &pb.NormalizeTagsResp{
+		Items: []*pb.NormalizeTagCandidates{
+			{Candidates: []string{"上海"}},
+			nil,
+			{Candidates: []string{}},
+		},
+	}
+	fake := &fakeProgramClient{normalizeTagsRes: resp}
+	candidates, err := NewProgramClient(fake).NormalizeTags(context.Background(), enum.TagKindCity, []string{"沪", "未知", ""})
+	if err != nil {
+		t.Fatalf("批量归一失败: %v", err)
+	}
+	if fake.normalizeTagsReq.GetDimension() != pb.TagDimension_TAG_DIMENSION_CITY {
+		t.Errorf("城市维度应翻译为 CITY，实际 %v", fake.normalizeTagsReq.GetDimension())
+	}
+	if len(fake.normalizeTagsReq.GetValues()) != 3 {
+		t.Errorf("批量入参应一次传递全部取值: %v", fake.normalizeTagsReq.GetValues())
+	}
+	want := [][]string{{"上海"}, {}, {}}
+	if len(candidates) != len(want) {
+		t.Fatalf("候选数组长度应与入参等长: %+v", candidates)
+	}
+	for i := range want {
+		if !reflect.DeepEqual(candidates[i], want[i]) {
+			t.Errorf("第 %d 项候选不符: got %+v, want %+v", i, candidates[i], want[i])
 		}
-	}()
-	NewProgramClient(nil)
+	}
+}
+
+// TestProgramClientNormalizeTagsEmptyValues 断言空入参不发起请求且不报错
+func TestProgramClientNormalizeTagsEmptyValues(t *testing.T) {
+	fake := &fakeProgramClient{}
+	candidates, err := NewProgramClient(fake).NormalizeTags(context.Background(), enum.TagKindGenre, nil)
+	if err != nil {
+		t.Fatalf("空入参不应报错: %v", err)
+	}
+	if len(candidates) != 0 {
+		t.Fatalf("空入参应返回空结果: %+v", candidates)
+	}
+	if fake.normalizeTagsReq != nil {
+		t.Fatalf("空入参不应发起请求: %+v", fake.normalizeTagsReq)
+	}
+}
+
+// TestProgramClientNormalizeTagsBizError 断言下游业务码与消息原样透传
+func TestProgramClientNormalizeTagsBizError(t *testing.T) {
+	fake := &fakeProgramClient{normalizeTagsRes: &pb.NormalizeTagsResp{Code: 3203, Msg: "维度不支持"}}
+	_, err := NewProgramClient(fake).NormalizeTags(context.Background(), enum.TagKindGenre, []string{"话剧"})
+	var bizErr *common.BizError
+	if !errors.As(err, &bizErr) {
+		t.Fatalf("应返回业务错误，实际 %v", err)
+	}
+	if bizErr.Code != 3203 || bizErr.Msg != "维度不支持" {
+		t.Fatalf("业务错误应原样透传: %+v", bizErr)
+	}
+}
+
+// TestProgramClientNormalizeTagsTransportError 断言传输错误映射为不可用
+func TestProgramClientNormalizeTagsTransportError(t *testing.T) {
+	fake := &fakeProgramClient{normalizeTagsErr: errors.New("连接被拒绝")}
+	_, err := NewProgramClient(fake).NormalizeTags(context.Background(), enum.TagKindGenre, []string{"话剧"})
+	if !errors.Is(err, common.ErrUnavailable) {
+		t.Fatalf("传输错误应映射为不可用，实际 %v", err)
+	}
+}
+
+// TestProgramClientNormalizeTagsItemsMismatch 断言返回项数与入参不符时按协议异常报错
+func TestProgramClientNormalizeTagsItemsMismatch(t *testing.T) {
+	fake := &fakeProgramClient{normalizeTagsRes: newNormalizeTagsResp([]string{"话剧"})}
+	_, err := NewProgramClient(fake).NormalizeTags(context.Background(), enum.TagKindGenre, []string{"话剧", "悬疑"})
+	if err == nil {
+		t.Fatal("返回项数与入参不符应报错")
+	}
+	if !errors.Is(err, common.ErrUnavailable) {
+		t.Fatalf("协议异常应映射为不可用，实际 %v", err)
+	}
+}
+
+// TestProgramClientNormalizeTagsInvalidKind 断言非法维度不发起请求并返回参数错误
+func TestProgramClientNormalizeTagsInvalidKind(t *testing.T) {
+	fake := &fakeProgramClient{}
+	_, err := NewProgramClient(fake).NormalizeTags(context.Background(), enum.TagKind("unknown"), []string{"话剧"})
+	if !errors.Is(err, common.ErrInvalidParam) {
+		t.Fatalf("非法维度应返回参数错误，实际 %v", err)
+	}
+	if fake.normalizeTagsReq != nil {
+		t.Fatalf("非法维度不应发起请求: %+v", fake.normalizeTagsReq)
+	}
 }

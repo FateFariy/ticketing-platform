@@ -21,7 +21,7 @@ func newUserPreference() *entity.UserPreference {
 		Slot:         enum.SlotGenrePrefer,
 		Value:        "话剧",
 		Polarity:     enum.PreferencePolarityPrefer,
-		Content:      "我平时更喜欢看话剧",
+		Content:      "话剧",
 	}
 }
 
@@ -121,6 +121,8 @@ func TestDeleteUserPreferenceById(t *testing.T) {
 func TestUpsertUserPreference_ConflictColumns(t *testing.T) {
 	db, mock, captured := newMockDB(t)
 	mock.ExpectExec(`INSERT INTO .*user_preference.* ON DUPLICATE KEY UPDATE .*`).
+		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(),
+			"f-1", int64(1001), "genre", "genre_prefer", "话剧", "prefer", "话剧").
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
 	if err := NewUserPreferenceRepository(infra.NewTxManager(db)).UpsertUserPreference(context.Background(), newUserPreference()); err != nil {
@@ -139,4 +141,33 @@ func TestUpsertUserPreference_ConflictColumns(t *testing.T) {
 	if strings.Contains(sql, "`polarity`=") {
 		t.Fatalf("槽位已体现极性，冲突更新不应包含 polarity，实际: %s", sql)
 	}
+}
+
+// TestListUserPreferenceByUser_ScansContent 断言列表查询把 content 扫进字段，空串表示未记录
+func TestListUserPreferenceByUser_ScansContent(t *testing.T) {
+	db, mock, captured := newMockDB(t)
+	mock.ExpectQuery(".*").WillReturnRows(sqlmock.NewRows([]string{
+		"preference_id", "user_id", "schema", "slot", "value", "polarity", "content",
+	}).
+		AddRow("f-1", 1001, "genre", "genre_prefer", "悬疑", "prefer", "悬疑剧").
+		AddRow("f-2", 1001, "genre", "genre_avoid", "恐怖", "avoid", ""))
+
+	facts, err := NewUserPreferenceRepository(infra.NewTxManager(db)).
+		ListUserPreferenceByUser(context.Background(), 1001, 10)
+	if err != nil {
+		t.Fatalf("查询用户偏好失败: %v", err)
+	}
+	if len(facts) != 2 {
+		t.Fatalf("期望 2 条偏好，实际 %d 条", len(facts))
+	}
+	if facts[0].Content != "悬疑剧" {
+		t.Fatalf("应扫出用户原话，实际: %+v", facts[0])
+	}
+	if facts[0].Value != "悬疑" {
+		t.Fatalf("规范值扫描不符: %+v", facts[0])
+	}
+	if facts[1].Content != "" {
+		t.Fatalf("空串应扫为空原话，实际: %+v", facts[1])
+	}
+	assertSQLContains(t, (*captured)[0], "SELECT", "`user_preference`", "user_id = ?", "ORDER BY updated_at DESC", "LIMIT ?")
 }

@@ -2,7 +2,7 @@ package rpc
 
 import (
 	"context"
-	"strconv"
+	"slices"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -32,22 +32,16 @@ func NewWishlistClientFromConn(conn *grpc.ClientConn) *WishlistClientImpl {
 }
 
 // ListWishlist 取用户收藏的节目 ID；未实现时返回 nil 信号表示该路不可用
-func (c *WishlistClientImpl) ListWishlist(ctx context.Context, userId string, limit int32) (*vo.FavoriteSignals, error) {
-	uid, err := strconv.ParseInt(userId, 10, 64)
-	if err != nil {
-		return nil, common.ErrInvalidParam
-	}
-	resp, err := c.client.ListWishlist(ctx, &pb.ListWishlistReq{UserId: uid, Limit: limit})
+func (c *WishlistClientImpl) ListWishlist(ctx context.Context, userId int64, limit int) (*vo.FavoriteSignals, error) {
+	resp, err := c.client.ListWishlist(ctx, &pb.ListWishlistReq{UserId: userId, Limit: int32(limit)})
 	if err != nil {
 		if status.Code(err) == codes.Unimplemented {
 			return nil, nil
 		}
-		return nil, common.WrapErr(common.ErrUnavailable.Code, common.ErrUnavailable.Msg, err)
+		return nil, common.ErrUnavailable.Wrap(err)
 	}
 	if resp.GetCode() != 0 {
 		return nil, common.NewBizError(int(resp.GetCode()), resp.GetMsg())
 	}
-	ids := make([]int64, 0, len(resp.GetProgramIds()))
-	ids = append(ids, resp.GetProgramIds()...)
-	return &vo.FavoriteSignals{ProgramIds: ids}, nil
+	return &vo.FavoriteSignals{ProgramIds: slices.Clone(resp.GetProgramIds())}, nil
 }

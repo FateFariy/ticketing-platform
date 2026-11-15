@@ -26,9 +26,6 @@ var _ adapter.AppliedSpecStore = (*AppliedSpecStoreImpl)(nil)
 
 // NewAppliedSpecStore 构造生效规格缓存
 func NewAppliedSpecStore(client *redis.Client, ttl time.Duration) *AppliedSpecStoreImpl {
-	if client == nil {
-		panic("assistant: Redis 客户端不能为空")
-	}
 	return &AppliedSpecStoreImpl{client: client, ttl: ttl}
 }
 

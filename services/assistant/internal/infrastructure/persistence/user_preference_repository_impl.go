@@ -42,16 +42,16 @@ func (r *UserPreferenceRepositoryImpl) ListUserPreferenceByUser(ctx context.Cont
 	return facts, nil
 }
 
-// UpsertUserPreference 写入偏好；唯一键 (user_id, slot, value) 冲突时刷新内容与更新时间（槽位已体现极性，不更新）
-func (r *UserPreferenceRepositoryImpl) UpsertUserPreference(ctx context.Context, fact *entity.UserPreference) error {
+// UpsertUserPreference 写入偏好；唯一键 (user_id, slot, value) 冲突时刷新用户原话与更新时间（槽位已体现极性，不更新）
+func (r *UserPreferenceRepositoryImpl) UpsertUserPreference(ctx context.Context, preference *entity.UserPreference) error {
 	row := model.UserPreference{
-		PreferenceId: fact.PreferenceId,
-		UserId:       fact.UserId,
-		Schema:       fact.Schema,
-		Slot:         string(fact.Slot),
-		Value:        fact.Value,
-		Polarity:     string(fact.Polarity),
-		Content:      fact.Content,
+		PreferenceId: preference.PreferenceId,
+		UserId:       preference.UserId,
+		Schema:       preference.Schema,
+		Slot:         string(preference.Slot),
+		Value:        preference.Value,
+		Polarity:     string(preference.Polarity),
+		Content:      preference.Content,
 	}
 	if err := r.DBWithContext(ctx).
 		Clauses(clause.OnConflict{
@@ -59,7 +59,7 @@ func (r *UserPreferenceRepositoryImpl) UpsertUserPreference(ctx context.Context,
 			DoUpdates: clause.AssignmentColumns([]string{"content", "updated_at"}),
 		}).
 		Create(&row).Error; err != nil {
-		return fmt.Errorf("写入用户 %d 偏好 %s=%s: %w", fact.UserId, fact.Slot, fact.Value, err)
+		return fmt.Errorf("写入用户 %d 偏好 %s=%s: %w", preference.UserId, preference.Slot, preference.Value, err)
 	}
 	return nil
 }

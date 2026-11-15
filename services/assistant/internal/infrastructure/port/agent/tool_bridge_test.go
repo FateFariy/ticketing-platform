@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
@@ -121,7 +122,7 @@ func TestBridgeToolInvoke(t *testing.T) {
 			name: "成功返回模型可见文本",
 			out: &tools.ToolOutput{
 				ModelView: `{"programCards":[]}`,
-				Result:    &vo.ToolResultMessage{Tool: "search_program"},
+				Result:    &vo.SearchProgramsResult{ToolPayload: vo.ToolPayload{Tool: "search_program"}, ProgramCards: []*vo.ProgramCard{}},
 			},
 			wantModelView: `{"programCards":[]}`,
 		},
@@ -163,7 +164,7 @@ func TestBridgeToolInvoke(t *testing.T) {
 			if result.EventName != toolResultEventName {
 				t.Fatalf("tool.result 事件名不符: got %q, want %q", result.EventName, toolResultEventName)
 			}
-			if result.Value == nil || result.Value.Tool != "search_program" {
+			if result.Value == nil || result.Value.ToolName() != "search_program" {
 				t.Fatalf("帧内工具名不符: %+v", result.Value)
 			}
 
@@ -171,10 +172,22 @@ func TestBridgeToolInvoke(t *testing.T) {
 				if !strings.HasPrefix(text, "[error] ") || !strings.Contains(text, c.wantErrorContain) {
 					t.Fatalf("错误降级文本不符: got %q", text)
 				}
-				if !strings.Contains(result.Value.Error, c.wantErrorContain) {
-					t.Fatalf("帧内错误信息不符: got %q", result.Value.Error)
+				failure, ok := result.Value.(*vo.ToolFailure)
+				if !ok {
+					t.Fatalf("失败帧载荷类型不符: %T", result.Value)
 				}
+				if !strings.Contains(failure.Error, c.wantErrorContain) {
+					t.Fatalf("帧内错误信息不符: got %q", failure.Error)
+				}
+				assertToolFailureShape(t, result.Value)
 				return
+			}
+			success, ok := result.Value.(*vo.SearchProgramsResult)
+			if !ok {
+				t.Fatalf("成功帧载荷类型不符: %T", result.Value)
+			}
+			if success.ProgramCards == nil {
+				t.Fatal("成功帧必须下发 programCards 而非 null")
 			}
 			if text != c.wantModelView {
 				t.Fatalf("模型可见文本不符: got %q, want %q", text, c.wantModelView)
@@ -189,7 +202,7 @@ func TestBridgeToolWithoutEmitter(t *testing.T) {
 		name: "search_program",
 		out: &tools.ToolOutput{
 			ModelView: `{"programCards":[]}`,
-			Result:    &vo.ToolResultMessage{Tool: "search_program"},
+			Result:    &vo.SearchProgramsResult{ToolPayload: vo.ToolPayload{Tool: "search_program"}},
 		},
 	}
 	bridged, err := NewBridgeTool[bridgeFakeInput, bridgeFakeOutput](fake)
@@ -216,7 +229,7 @@ func TestBridgeFrameGateOrder(t *testing.T) {
 		name: "search_program",
 		out: &tools.ToolOutput{
 			ModelView: `{"programCards":[]}`,
-			Result:    &vo.ToolResultMessage{Tool: "search_program"},
+			Result:    &vo.SearchProgramsResult{ToolPayload: vo.ToolPayload{Tool: "search_program"}},
 		},
 		onStart: func() { close(started) },
 	}
@@ -270,8 +283,30 @@ func TestBridgeFrameGateOrder(t *testing.T) {
 		t.Fatalf("帧顺序不符: got %v, want %v", got, want)
 	}
 	result, ok := recorder.snapshot()[2].(*vo.ToolResult)
-	if !ok || result.Value == nil || result.Value.Tool != "search_program" {
+	if !ok || result.Value == nil || result.Value.ToolName() != "search_program" {
 		t.Fatalf("工具结果帧内容不符: %+v", recorder.snapshot()[2])
+	}
+}
+
+// assertToolFailureShape 断言失败帧载荷只含 tool 与 error
+func assertToolFailureShape(t *testing.T, value vo.ToolResultPayload) {
+	t.Helper()
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		t.Fatalf("序列化失败载荷失败: %v", err)
+	}
+	fields := make(map[string]json.RawMessage, 2)
+	if err := json.Unmarshal(encoded, &fields); err != nil {
+		t.Fatalf("反序列化失败载荷失败: %v", err)
+	}
+	if len(fields) != 2 {
+		t.Fatalf("失败载荷只允许携带 tool 与 error: %s", encoded)
+	}
+	if _, ok := fields["tool"]; !ok {
+		t.Fatalf("失败载荷缺少 tool: %s", encoded)
+	}
+	if _, ok := fields["error"]; !ok {
+		t.Fatalf("失败载荷缺少 error: %s", encoded)
 	}
 }
 
@@ -288,7 +323,7 @@ func TestBridgeFrameGateCancel(t *testing.T) {
 
 	err := gate.Emit(ctx, &vo.ToolResult{
 		EventName: toolResultEventName,
-		Value:     &vo.ToolResultMessage{Tool: "search_program"},
+		Value:     &vo.SearchProgramsResult{ToolPayload: vo.ToolPayload{Tool: "search_program"}},
 	})
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("错误不符: got %v, want %v", err, context.Canceled)
@@ -349,7 +384,7 @@ func assertBridgeArgsRejected(t *testing.T, args string) {
 		name: "search_program",
 		out: &tools.ToolOutput{
 			ModelView: `{"programCards":[]}`,
-			Result:    &vo.ToolResultMessage{Tool: "search_program"},
+			Result:    &vo.SearchProgramsResult{ToolPayload: vo.ToolPayload{Tool: "search_program"}},
 		},
 		onStart: func() { invoked = true },
 	}

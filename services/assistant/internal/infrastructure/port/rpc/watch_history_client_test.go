@@ -69,7 +69,7 @@ func TestWatchHistoryClientMapping(t *testing.T) {
 		{ProgramId: 34, ProgramTitle: "订单侧快照标题", WatchedAt: "2026-05-01 10:00:00"},
 		{ProgramId: 35, ProgramTitle: "另一标题", WatchedAt: "2026-05-02 10:00:00"},
 	}}}
-	signals, err := NewWatchHistoryClient(fake).ListWatchedPrograms(context.Background(), "12", 50)
+	signals, err := NewWatchHistoryClient(fake).ListWatchedPrograms(context.Background(), 12, 50)
 	if err != nil {
 		t.Fatalf("读取观看历史失败: %v", err)
 	}
@@ -84,7 +84,7 @@ func TestWatchHistoryClientMapping(t *testing.T) {
 // TestWatchHistoryClientEmptyList 断言空清单返回非 nil 的可用信号
 func TestWatchHistoryClientEmptyList(t *testing.T) {
 	signals, err := NewWatchHistoryClient(&fakeOrderClient{resp: &pb.ListWatchedProgramsResp{}}).
-		ListWatchedPrograms(context.Background(), "12", 50)
+		ListWatchedPrograms(context.Background(), 12, 50)
 	if err != nil {
 		t.Fatalf("读取观看历史失败: %v", err)
 	}
@@ -93,18 +93,10 @@ func TestWatchHistoryClientEmptyList(t *testing.T) {
 	}
 }
 
-// TestWatchHistoryClientInvalidUserId 断言非法用户 ID 返回参数错误
-func TestWatchHistoryClientInvalidUserId(t *testing.T) {
-	_, err := NewWatchHistoryClient(&fakeOrderClient{}).ListWatchedPrograms(context.Background(), "", 50)
-	if !errors.Is(err, common.ErrInvalidParam) {
-		t.Errorf("应返回参数错误，实际 %v", err)
-	}
-}
-
 // TestWatchHistoryClientBizError 断言下游业务码原样透传
 func TestWatchHistoryClientBizError(t *testing.T) {
 	_, err := NewWatchHistoryClient(&fakeOrderClient{resp: &pb.ListWatchedProgramsResp{Code: 4201, Msg: "查询失败"}}).
-		ListWatchedPrograms(context.Background(), "12", 50)
+		ListWatchedPrograms(context.Background(), 12, 50)
 	var bizErr *common.BizError
 	if !errors.As(err, &bizErr) || bizErr.Code != 4201 {
 		t.Errorf("应透传业务码 4201，实际 %v", err)
@@ -114,7 +106,7 @@ func TestWatchHistoryClientBizError(t *testing.T) {
 // TestWatchHistoryClientUnimplemented 断言未实现时归为信号不可用
 func TestWatchHistoryClientUnimplemented(t *testing.T) {
 	signals, err := NewWatchHistoryClient(&fakeOrderClient{err: status.Error(codes.Unimplemented, "未实现")}).
-		ListWatchedPrograms(context.Background(), "12", 50)
+		ListWatchedPrograms(context.Background(), 12, 50)
 	if err != nil || signals != nil {
 		t.Errorf("未实现应返回 (nil, nil)，实际 (%+v, %v)", signals, err)
 	}
@@ -123,7 +115,7 @@ func TestWatchHistoryClientUnimplemented(t *testing.T) {
 // TestWatchHistoryClientTransportError 断言其他传输错误映射为不可用
 func TestWatchHistoryClientTransportError(t *testing.T) {
 	_, err := NewWatchHistoryClient(&fakeOrderClient{err: status.Error(codes.Unavailable, "连接中断")}).
-		ListWatchedPrograms(context.Background(), "12", 50)
+		ListWatchedPrograms(context.Background(), 12, 50)
 	var bizErr *common.BizError
 	if !errors.As(err, &bizErr) || bizErr.Code != common.ErrUnavailable.Code {
 		t.Errorf("应映射为 %d，实际 %v", common.ErrUnavailable.Code, err)
