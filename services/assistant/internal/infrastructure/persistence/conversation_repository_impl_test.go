@@ -58,7 +58,7 @@ func newClaimedConversation(claimedAt time.Time) *entity.Conversation {
 	expireAt := claimedAt.Add(90 * time.Second)
 	return &entity.Conversation{
 		ConversationId: "s-1",
-		UserId:         "u-1",
+		UserId:         1001,
 		ClaimedBy:      &owner,
 		ClaimedAt:      &claimedAt,
 		ClaimExpireAt:  &expireAt,
@@ -119,7 +119,7 @@ func TestUpdateConversationClaim_AffectsZeroRow(t *testing.T) {
 
 func TestUpdateConversationClaim_NilClaimFields(t *testing.T) {
 	db, mock, _ := newMockDB(t)
-	conversation := &entity.Conversation{ConversationId: "s-1", UserId: "u-1"}
+	conversation := &entity.Conversation{ConversationId: "s-1", UserId: 1001}
 
 	if _, err := NewConversationRepository(infra.NewTxManager(db)).UpdateConversationClaim(context.Background(), conversation); err == nil {
 		t.Fatal("执行权字段为空时期望返回错误")

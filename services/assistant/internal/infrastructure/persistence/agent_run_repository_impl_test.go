@@ -29,7 +29,7 @@ func newCancelTerminalRun() *entity.AgentRun {
 	finishedAt := time.Date(2026, 3, 1, 10, 0, 0, 0, time.Local)
 	return &entity.AgentRun{
 		RunId:      "r-1",
-		UserId:     "u-1",
+		UserId:     1001,
 		Status:     enum.RunStatusCancelled,
 		FinishedAt: &finishedAt,
 	}
@@ -41,7 +41,7 @@ func newFinishedTerminalRun() *entity.AgentRun {
 	finishedAt := time.Date(2026, 3, 1, 10, 0, 0, 0, time.Local)
 	return &entity.AgentRun{
 		RunId:      "r-1",
-		UserId:     "u-1",
+		UserId:     1001,
 		Status:     enum.RunStatusFinished,
 		FinalText:  &text,
 		Steps:      5,
@@ -53,7 +53,7 @@ func TestUpdateAgentRunTerminalCancel_AffectsOneRow(t *testing.T) {
 	db, mock, captured := newMockDB(t)
 	run := newCancelTerminalRun()
 	mock.ExpectExec(`UPDATE .*agent_run.* SET .* WHERE .*user_id = \? AND run_id = \? AND status = \?.*`).
-		WithArgs(sqlmock.AnyArg(), "cancelled", sqlmock.AnyArg(), "u-1", "r-1", "running", sqlmock.AnyArg()).
+		WithArgs(sqlmock.AnyArg(), "cancelled", sqlmock.AnyArg(), 1001, "r-1", "running", sqlmock.AnyArg()).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
 	rows, err := NewAgentRunRepository(infra.NewTxManager(db)).UpdateAgentRunTerminal(context.Background(), run)
@@ -84,7 +84,7 @@ func TestUpdateAgentRunTerminalCancel_AffectsZeroRow(t *testing.T) {
 	db, mock, captured := newMockDB(t)
 	run := newCancelTerminalRun()
 	mock.ExpectExec(`UPDATE .*agent_run.* SET .* WHERE .*user_id = \? AND run_id = \? AND status = \?.*`).
-		WithArgs(sqlmock.AnyArg(), "cancelled", sqlmock.AnyArg(), "u-1", "r-1", "running", sqlmock.AnyArg()).
+		WithArgs(sqlmock.AnyArg(), "cancelled", sqlmock.AnyArg(), 1001, "r-1", "running", sqlmock.AnyArg()).
 		WillReturnResult(sqlmock.NewResult(0, 0))
 
 	rows, err := NewAgentRunRepository(infra.NewTxManager(db)).UpdateAgentRunTerminal(context.Background(), run)
@@ -107,7 +107,7 @@ func TestUpdateAgentRunTerminalFinish_WritesAllColumns(t *testing.T) {
 	mock.ExpectExec(`UPDATE .*agent_run.* SET .* WHERE .*user_id = \? AND run_id = \? AND status = \?.*`).
 		WithArgs(
 			sqlmock.AnyArg(), "finished", "最终回答", 5, sqlmock.AnyArg(),
-			"u-1", "r-1", "running", sqlmock.AnyArg(),
+			1001, "r-1", "running", sqlmock.AnyArg(),
 		).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
@@ -127,13 +127,13 @@ func TestUpdateAgentRunPartial_AffectsZeroRow(t *testing.T) {
 	text := "半截回答"
 	run := &entity.AgentRun{
 		RunId:     "r-1",
-		UserId:    "u-1",
+		UserId:    1001,
 		Status:    enum.RunStatusCancelled,
 		FinalText: &text,
 		Steps:     3,
 	}
 	mock.ExpectExec(`UPDATE .*agent_run.* SET .* WHERE .*user_id = \? AND run_id = \? AND status = \? AND final_text IS NULL.*`).
-		WithArgs(sqlmock.AnyArg(), "半截回答", 3, "u-1", "r-1", "cancelled", sqlmock.AnyArg()).
+		WithArgs(sqlmock.AnyArg(), "半截回答", 3, 1001, "r-1", "cancelled", sqlmock.AnyArg()).
 		WillReturnResult(sqlmock.NewResult(0, 0))
 
 	rows, err := NewAgentRunRepository(infra.NewTxManager(db)).UpdateAgentRunPartial(context.Background(), run)

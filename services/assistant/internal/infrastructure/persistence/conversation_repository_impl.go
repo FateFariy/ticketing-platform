@@ -31,7 +31,7 @@ func NewConversationRepository(tx *infra.TxManager) *ConversationRepositoryImpl 
 }
 
 // SelectConversationById 按会话 ID 与用户 ID 查询会话；归属不符或不存在直接返回 ErrRunNotFound
-func (r *ConversationRepositoryImpl) SelectConversationById(ctx context.Context, conversationId, userId string) (*entity.Conversation, error) {
+func (r *ConversationRepositoryImpl) SelectConversationById(ctx context.Context, conversationId string, userId int64) (*entity.Conversation, error) {
 	var conversation entity.Conversation
 	err := r.DBWithContext(ctx).Model(&model.Conversation{}).
 		Where("conversation_id = ? AND user_id = ?", conversationId, userId).
@@ -47,7 +47,10 @@ func (r *ConversationRepositoryImpl) SelectConversationById(ctx context.Context,
 
 // UpsertConversation 插入会话；唯一键冲突时不做任何改动，避免覆盖既有执行权
 func (r *ConversationRepositoryImpl) UpsertConversation(ctx context.Context, s *entity.Conversation) error {
-	row := model.Conversation{ConversationId: s.ConversationId, UserId: s.UserId}
+	row := model.Conversation{
+		ConversationId: s.ConversationId,
+		UserId:         s.UserId,
+	}
 	if err := r.DBWithContext(ctx).
 		Clauses(clause.OnConflict{DoNothing: true}).
 		Create(&row).Error; err != nil {
@@ -63,8 +66,11 @@ func (r *ConversationRepositoryImpl) UpdateConversationClaim(ctx context.Context
 	}
 	result := r.DBWithContext(ctx).
 		Where("conversation_id = ? AND (claimed_by IS NULL OR claim_expire_at < ?)", s.ConversationId, *s.ClaimedAt).
-		Select("claimed_by", "claimed_at", "claim_expire_at").
-		Updates(&model.Conversation{ClaimedBy: s.ClaimedBy, ClaimedAt: s.ClaimedAt, ClaimExpireAt: s.ClaimExpireAt})
+		Updates(&model.Conversation{
+			ClaimedBy:     s.ClaimedBy,
+			ClaimedAt:     s.ClaimedAt,
+			ClaimExpireAt: s.ClaimExpireAt,
+		})
 	if result.Error != nil {
 		return 0, fmt.Errorf("抢占会话 %s: %w", s.ConversationId, result.Error)
 	}

@@ -52,7 +52,7 @@ func (r *AgentRunRepositoryImpl) UpsertAgentRun(ctx context.Context, run *entity
 }
 
 // SelectAgentRunById 按用户与运行 ID 查询运行记录，未命中返回 7003
-func (r *AgentRunRepositoryImpl) SelectAgentRunById(ctx context.Context, userId, runId string) (*entity.AgentRun, error) {
+func (r *AgentRunRepositoryImpl) SelectAgentRunById(ctx context.Context, userId int64, runId string) (*entity.AgentRun, error) {
 	var run entity.AgentRun
 	err := r.DBWithContext(ctx).Model(&model.AgentRun{}).
 		Where("user_id = ? AND run_id = ?", userId, runId).

@@ -16,7 +16,7 @@ import (
 func newUserPreference() *entity.UserPreference {
 	return &entity.UserPreference{
 		PreferenceId: "f-1",
-		UserId:       "u-1",
+		UserId:       1001,
 		Schema:       "genre",
 		Slot:         enum.SlotGenrePrefer,
 		Value:        "话剧",
@@ -28,11 +28,11 @@ func newUserPreference() *entity.UserPreference {
 func TestDeleteUserPreference_WithValue(t *testing.T) {
 	db, mock, captured := newMockDB(t)
 	mock.ExpectExec(`DELETE FROM .*user_preference.* WHERE \(user_id = \? AND slot = \?\) AND value = \?.*`).
-		WithArgs("u-1", "genre_prefer", "话剧").
+		WithArgs(1001, "genre_prefer", "话剧").
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
 	rows, err := NewUserPreferenceRepository(infra.NewTxManager(db)).
-		DeleteUserPreference(context.Background(), "u-1", enum.SlotGenrePrefer, "话剧")
+		DeleteUserPreference(context.Background(), 1001, enum.SlotGenrePrefer, "话剧")
 	if err != nil {
 		t.Fatalf("删除偏好失败: %v", err)
 	}
@@ -49,11 +49,11 @@ func TestDeleteUserPreference_WithValue(t *testing.T) {
 func TestDeleteUserPreference_WithoutValue(t *testing.T) {
 	db, mock, captured := newMockDB(t)
 	mock.ExpectExec(`DELETE FROM .*user_preference.* WHERE user_id = \? AND slot = \?.*`).
-		WithArgs("u-1", "genre_prefer").
+		WithArgs(1001, "genre_prefer").
 		WillReturnResult(sqlmock.NewResult(0, 3))
 
 	rows, err := NewUserPreferenceRepository(infra.NewTxManager(db)).
-		DeleteUserPreference(context.Background(), "u-1", enum.SlotGenrePrefer, "")
+		DeleteUserPreference(context.Background(), 1001, enum.SlotGenrePrefer, "")
 	if err != nil {
 		t.Fatalf("清空槽位失败: %v", err)
 	}
@@ -70,11 +70,11 @@ func TestDeleteUserPreference_WithoutValue(t *testing.T) {
 func TestDeleteUserPreference_ZeroRowIsSuccess(t *testing.T) {
 	db, mock, _ := newMockDB(t)
 	mock.ExpectExec(`DELETE FROM .*user_preference.* WHERE \(user_id = \? AND slot = \?\) AND value = \?.*`).
-		WithArgs("u-1", "artist_avoid", "某艺人").
+		WithArgs(1001, "artist_avoid", "某艺人").
 		WillReturnResult(sqlmock.NewResult(0, 0))
 
 	rows, err := NewUserPreferenceRepository(infra.NewTxManager(db)).
-		DeleteUserPreference(context.Background(), "u-1", enum.SlotArtistAvoid, "某艺人")
+		DeleteUserPreference(context.Background(), 1001, enum.SlotArtistAvoid, "某艺人")
 	if err != nil {
 		t.Fatalf("0 行删除应视为成功，实际错误: %v", err)
 	}
@@ -86,13 +86,13 @@ func TestDeleteUserPreference_ZeroRowIsSuccess(t *testing.T) {
 func TestDeleteUserPreferenceById(t *testing.T) {
 	tests := []struct {
 		name         string
-		userId       string
+		userId       int64
 		preferenceId string
 		rows         int64
 	}{
-		{name: "本人单条删除命中", userId: "u-1", preferenceId: "f-1", rows: 1},
-		{name: "他人偏好不影响", userId: "u-2", preferenceId: "f-1", rows: 0},
-		{name: "不存在的偏好幂等成功", userId: "u-1", preferenceId: "f-missing", rows: 0},
+		{name: "本人单条删除命中", userId: 1001, preferenceId: "f-1", rows: 1},
+		{name: "他人偏好不影响", userId: 1002, preferenceId: "f-1", rows: 0},
+		{name: "不存在的偏好幂等成功", userId: 1001, preferenceId: "f-missing", rows: 0},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -131,9 +131,12 @@ func TestUpsertUserPreference_ConflictColumns(t *testing.T) {
 	}
 	sql := (*captured)[0]
 	assertSQLContains(t, sql, "INSERT INTO", "`user_preference`", "ON DUPLICATE KEY UPDATE")
-	for _, column := range []string{"`polarity`", "`content`", "`updated_at`"} {
+	for _, column := range []string{"`content`", "`updated_at`"} {
 		if !strings.Contains(sql, column+"=") {
 			t.Fatalf("冲突更新缺少列 %s，实际: %s", column, sql)
 		}
+	}
+	if strings.Contains(sql, "`polarity`=") {
+		t.Fatalf("槽位已体现极性，冲突更新不应包含 polarity，实际: %s", sql)
 	}
 }

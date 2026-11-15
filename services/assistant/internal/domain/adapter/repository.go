@@ -12,7 +12,7 @@ import (
 // ConversationRepository 会话仓储：持有会话执行权与租约的读写
 type ConversationRepository interface {
 	// SelectConversationById 按会话 ID 与用户 ID 查询会话；归属不符或不存在时直接返回 ErrRunNotFound
-	SelectConversationById(ctx context.Context, conversationId, userId string) (*entity.Conversation, error)
+	SelectConversationById(ctx context.Context, conversationId string, userId int64) (*entity.Conversation, error)
 
 	// UpsertConversation 插入会话，已存在时不覆盖执行权字段
 	UpsertConversation(ctx context.Context, s *entity.Conversation) error
@@ -36,7 +36,7 @@ type ConversationTurnRepository interface {
 	UpdateTurnAnswer(ctx context.Context, conversationId, turnId, answer string) error
 
 	// ListTurnByConversation 按会话归属列出最近轮次，按 created_at 倒序返回；limit <= 0 时返回空切片
-	ListTurnByConversation(ctx context.Context, userId, conversationId string, limit int) ([]*entity.ConversationTurn, error)
+	ListTurnByConversation(ctx context.Context, userId int64, conversationId string, limit int) ([]*entity.ConversationTurn, error)
 }
 
 // AgentRunRepository 轮次运行态仓储
@@ -45,7 +45,7 @@ type AgentRunRepository interface {
 	UpsertAgentRun(ctx context.Context, run *entity.AgentRun) error
 
 	// SelectAgentRunById 按用户与运行 ID 查询运行记录，未命中返回 7003
-	SelectAgentRunById(ctx context.Context, userId, runId string) (*entity.AgentRun, error)
+	SelectAgentRunById(ctx context.Context, userId int64, runId string) (*entity.AgentRun, error)
 
 	// UpdateAgentRunTerminal 以运行实体更新终态：仅当该轮仍为 running 时按实体状态、最终文本、步数与结束时间条件更新，返回受影响行数
 	UpdateAgentRunTerminal(ctx context.Context, run *entity.AgentRun) (int64, error)
@@ -57,14 +57,14 @@ type AgentRunRepository interface {
 // UserPreferenceRepository 长期记忆偏好仓储
 type UserPreferenceRepository interface {
 	// ListUserPreferenceByUser 按更新时间倒序列出用户偏好；limit <= 0 时返回空切片
-	ListUserPreferenceByUser(ctx context.Context, userId string, limit int) ([]*entity.UserPreference, error)
+	ListUserPreferenceByUser(ctx context.Context, userId int64, limit int) ([]*entity.UserPreference, error)
 
 	// UpsertUserPreference 写入偏好，唯一键冲突时刷新极性、内容与更新时间
 	UpsertUserPreference(ctx context.Context, fact *entity.UserPreference) error
 
 	// DeleteUserPreference 物理删除偏好；value 为空表示清空整个槽位，返回受影响行数
-	DeleteUserPreference(ctx context.Context, userId string, slot enum.Slot, value string) (int64, error)
+	DeleteUserPreference(ctx context.Context, userId int64, slot enum.Slot, value string) (int64, error)
 
 	// DeleteUserPreferenceById 按偏好 ID 与用户归属物理删除单条，供偏好管理通道使用；0 行视为成功
-	DeleteUserPreferenceById(ctx context.Context, userId, preferenceId string) (int64, error)
+	DeleteUserPreferenceById(ctx context.Context, userId int64, preferenceId string) (int64, error)
 }

@@ -19,6 +19,7 @@ func TestInsertTurn_WritesQuestionAndAnswer(t *testing.T) {
 	err := repo.InsertTurn(context.Background(), &entity.ConversationTurn{
 		TurnId:         "t-1",
 		ConversationId: "c-1",
+		UserId:         1001,
 		Question:       "问题",
 	})
 	if err != nil {
@@ -26,7 +27,7 @@ func TestInsertTurn_WritesQuestionAndAnswer(t *testing.T) {
 	}
 
 	sql := (*captured)[0]
-	assertSQLContains(t, sql, "INSERT INTO", "`conversation_turn`", "`turn_id`", "`question`", "`answer`", "`created_at`")
+	assertSQLContains(t, sql, "INSERT INTO", "`conversation_turn`", "`turn_id`", "`user_id`", "`question`", "`answer`", "`created_at`")
 	if strings.Contains(sql, "`seq`") {
 		t.Fatalf("轮次写入不应再包含 seq 列，实际: %s", sql)
 	}
@@ -57,11 +58,11 @@ func TestUpdateTurnAnswer_ConditionsOnTurnAndConversation(t *testing.T) {
 func TestListTurnByConversation_OrdersByCreatedAtDesc(t *testing.T) {
 	db, mock, captured := newMockDB(t)
 	mock.ExpectQuery(".*").WillReturnRows(sqlmock.NewRows([]string{
-		"turn_id", "conversation_id", "question", "answer", "created_at",
+		"turn_id", "conversation_id", "user_id", "question", "answer", "created_at",
 	}))
 
 	repo := NewConversationTurnRepository(infra.NewTxManager(db))
-	list, err := repo.ListTurnByConversation(context.Background(), "u-1", "c-1", 20)
+	list, err := repo.ListTurnByConversation(context.Background(), 1001, "c-1", 20)
 	if err != nil {
 		t.Fatalf("查询轮次失败: %v", err)
 	}
@@ -70,9 +71,12 @@ func TestListTurnByConversation_OrdersByCreatedAtDesc(t *testing.T) {
 	}
 
 	sql := (*captured)[0]
-	assertSQLContains(t, sql, "SELECT", "`conversation_turn`", "ORDER BY created_at DESC", "LIMIT ?", "EXISTS")
+	assertSQLContains(t, sql, "SELECT", "`conversation_turn`", "ORDER BY created_at DESC", "LIMIT ?", "user_id = ?")
 	if strings.Contains(sql, "`seq`") {
 		t.Fatalf("轮次列表不应再按 seq 排序，实际: %s", sql)
+	}
+	if strings.Contains(sql, "EXISTS") {
+		t.Fatalf("轮次列表不应再用 EXISTS 子查询，实际: %s", sql)
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatalf("SQL 期望未满足: %v", err)

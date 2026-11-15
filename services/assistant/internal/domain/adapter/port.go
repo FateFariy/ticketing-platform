@@ -3,6 +3,7 @@ package adapter
 import (
 	"context"
 
+	"github.com/swiftbit/ticketing-platform/services/assistant/internal/domain/model/enum"
 	"github.com/swiftbit/ticketing-platform/services/assistant/internal/domain/model/vo"
 )
 
@@ -31,25 +32,31 @@ type ProgramQueryClient interface {
 	ListPrograms(ctx context.Context, programIds []int64) ([]*vo.ProgramHit, error)
 }
 
+// TagNormalizer 标签归一端口：把记忆取值归一为目录规范值
+type TagNormalizer interface {
+	// NormalizeTag 按维度返回规范候选，按相似度从高到低；无候选返回空切片
+	NormalizeTag(ctx context.Context, kind enum.TagKind, value string) ([]string, error)
+}
+
 // WishlistClient 收藏清单只读端口，只消费节目 ID
 type WishlistClient interface {
 	// ListWishlist 取用户收藏的节目 ID
-	ListWishlist(ctx context.Context, userId string, limit int32) (*vo.FavoriteSignals, error)
+	ListWishlist(ctx context.Context, userId int64, limit int) (*vo.FavoriteSignals, error)
 }
 
 // WatchHistoryClient 观看历史只读端口，只消费节目 ID
 type WatchHistoryClient interface {
 	// ListWatchedPrograms 取用户看过的节目 ID
-	ListWatchedPrograms(ctx context.Context, userId string, limit int32) (*vo.WatchSignals, error)
+	ListWatchedPrograms(ctx context.Context, userId int64, limit int) (*vo.WatchSignals, error)
 }
 
 // SignalCache 行为信号的会话外缓存：nil 信号表示该路不可用
 type SignalCache interface {
 	// Load 读取缓存，第三个返回值表示是否命中
-	Load(ctx context.Context, userId string) (*vo.FavoriteSignals, *vo.WatchSignals, bool)
+	Load(ctx context.Context, userId int64) (*vo.FavoriteSignals, *vo.WatchSignals, bool)
 
 	// Save 回写缓存，不可用的一路传 nil
-	Save(ctx context.Context, userId string, favorite *vo.FavoriteSignals, watch *vo.WatchSignals)
+	Save(ctx context.Context, userId int64, favorite *vo.FavoriteSignals, watch *vo.WatchSignals)
 }
 
 // AppliedSpecStore 生效规格的会话级缓存，读写失败只记日志不阻断检索

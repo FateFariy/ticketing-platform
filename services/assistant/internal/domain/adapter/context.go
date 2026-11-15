@@ -5,7 +5,7 @@ import "context"
 // ConversationContext 会话上下文；身份只从上下文取，不信任客户端入参
 type ConversationContext struct {
 	ConversationId string `json:"conversationId"`
-	UserId         string `json:"userId"`
+	UserId         int64  `json:"userId"`
 }
 
 type conversationContextKey struct{}

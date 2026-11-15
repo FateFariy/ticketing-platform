@@ -28,6 +28,7 @@ func (r *ConversationTurnRepositoryImpl) InsertTurn(ctx context.Context, turn *e
 	row := model.ConversationTurn{
 		TurnId:         turn.TurnId,
 		ConversationId: turn.ConversationId,
+		UserId:         turn.UserId,
 		Question:       turn.Question,
 		Answer:         turn.Answer,
 	}
@@ -49,12 +50,10 @@ func (r *ConversationTurnRepositoryImpl) UpdateTurnAnswer(ctx context.Context, c
 }
 
 // ListTurnByConversation 按会话归属列出最近轮次，按 created_at 倒序返回；limit 原样透传
-// 归属校验经 conversation 表的 EXISTS 子查询完成，会话不存在或不属于该用户时结果为空
-func (r *ConversationTurnRepositoryImpl) ListTurnByConversation(ctx context.Context, userId, conversationId string, limit int) ([]*entity.ConversationTurn, error) {
+func (r *ConversationTurnRepositoryImpl) ListTurnByConversation(ctx context.Context, userId int64, conversationId string, limit int) ([]*entity.ConversationTurn, error) {
 	turns := make([]*entity.ConversationTurn, 0)
 	err := r.DBWithContext(ctx).Model(&model.ConversationTurn{}).
-		Where("conversation_id = ?", conversationId).
-		Where("EXISTS (SELECT 1 FROM conversation WHERE conversation.conversation_id = conversation_turn.conversation_id AND conversation.user_id = ? AND conversation.deleted = 0)", userId).
+		Where("conversation_id = ? AND user_id = ?", conversationId, userId).
 		Order("created_at DESC").
 		Limit(limit).
 		Find(&turns).Error
