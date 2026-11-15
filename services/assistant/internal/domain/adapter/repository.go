@@ -60,7 +60,7 @@ type UserPreferenceRepository interface {
 	ListUserPreferenceByUser(ctx context.Context, userId int64, limit int) ([]*entity.UserPreference, error)
 
 	// UpsertUserPreference 写入偏好，唯一键冲突时刷新极性、内容与更新时间
-	UpsertUserPreference(ctx context.Context, fact *entity.UserPreference) error
+	UpsertUserPreference(ctx context.Context, preference *entity.UserPreference) error
 
 	// DeleteUserPreference 物理删除偏好；value 为空表示清空整个槽位，返回受影响行数
 	DeleteUserPreference(ctx context.Context, userId int64, slot enum.Slot, value string) (int64, error)

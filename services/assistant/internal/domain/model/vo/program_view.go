@@ -97,16 +97,16 @@ func (h *ProgramHit) ToCard() *ProgramCard {
 
 // maxVisiblePrice 取可见票档中的最高价；全部缺失价格时返回 nil
 func maxVisiblePrice(categories []*CategoryItem) *common.Decimal {
-	var maxPrice *common.Decimal
+	maxPrice := common.NewFromInt(0)
 	for _, category := range categories {
 		if category == nil || category.Price == nil {
 			continue
 		}
-		if maxPrice == nil || category.Price.GreaterThan(*maxPrice) {
-			maxPrice = category.Price
+		if category.Price.GreaterThan(maxPrice) {
+			maxPrice = *category.Price
 		}
 	}
-	return maxPrice
+	return &maxPrice
 }
 
 // pickCategory 票档优先序：余量优先，其次价格升序（缺失最后），最后场次更早

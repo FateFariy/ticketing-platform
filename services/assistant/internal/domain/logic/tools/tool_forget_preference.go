@@ -53,7 +53,7 @@ slot 只接受 genre_prefer、genre_avoid、artist_prefer、artist_avoid、venue
 
 // Invoke 执行批量遗忘：items 为空返回 7007，单项槽位非法只标记该项失败，逐项返回删除条数
 func (t *ForgetPreferenceTool) Invoke(ctx context.Context, in *ForgetPreferenceInput) (*ToolOutput, error) {
-	if in == nil || len(in.Items) == 0 {
+	if len(in.Items) == 0 {
 		return nil, errorx.ErrSlotRequired
 	}
 	truncated := len(in.Items) > maxPreferenceItems

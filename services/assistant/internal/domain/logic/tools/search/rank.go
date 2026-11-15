@@ -74,8 +74,7 @@ func (r *Ranker) Rank(in *RankInput) ([]*vo.ProgramHit, []*vo.RankReason) {
 	}
 
 	weights := r.weightSet(in)
-	entries := make([]*rankEntry, 0, len(in.Hits))
-	for _, hit := range in.Hits {
+	entries := utils.Map(in.Hits, func(hit *vo.ProgramHit) *rankEntry {
 		showTime, hasTime := hit.EarliestShowTime()
 		reason := &vo.RankReason{
 			ProgramId:    hit.ProgramId,
@@ -87,15 +86,15 @@ func (r *Ranker) Rank(in *RankInput) ([]*vo.ProgramHit, []*vo.RankReason) {
 			OnSale:       r.onSale(hit, showTime, hasTime),
 		}
 		baseScore := r.baseScore(reason, weights)
-		entries = append(entries, &rankEntry{
+		return &rankEntry{
 			hit:       hit,
 			reason:    reason,
 			baseScore: baseScore,
 			score:     baseScore,
 			showTime:  showTime,
 			hasTime:   hasTime,
-		})
-	}
+		}
+	})
 
 	slices.SortStableFunc(entries, compareRankEntry)
 	r.applyRepeatPenalty(entries, weights)
@@ -343,44 +342,18 @@ func rankIntersectFold(left, right []string) bool {
 	})
 }
 
-// groupMainCityFirstAndTruncate 稳定地把主城节目前置到邻城之前，再截断到条数上界；
-// mainCity 为空时不做分组，仅按上界截断
-func groupMainCityFirstAndTruncate(hits []*vo.ProgramHit, reasons []*vo.RankReason,
-	mainCity string, limit int32) ([]*vo.ProgramHit, []*vo.RankReason) {
-	if mainCity != "" {
-		hits, reasons = groupMainCityFirst(hits, reasons, mainCity)
-	}
-	if limit <= 0 || len(hits) <= int(limit) {
-		return hits, reasons
-	}
-	hits = hits[:limit]
-	if len(reasons) > int(limit) {
-		reasons = reasons[:limit]
-	}
-	return hits, reasons
-}
-
 // groupMainCityFirst 保持入参相对顺序，把城市等于主城的节目前置；理由与节目同序重排
-func groupMainCityFirst(hits []*vo.ProgramHit, reasons []*vo.RankReason,
-	mainCity string) ([]*vo.ProgramHit, []*vo.RankReason) {
-	mainKey := normalizeCity(mainCity)
+func groupMainCityFirst(hits []*vo.ProgramHit, reasons []*vo.RankReason, mainCity string) ([]*vo.ProgramHit, []*vo.RankReason) {
 	mainHits := make([]*vo.ProgramHit, 0, len(hits))
 	otherHits := make([]*vo.ProgramHit, 0, len(hits))
 	mainReasons := make([]*vo.RankReason, 0, len(reasons))
 	otherReasons := make([]*vo.RankReason, 0, len(reasons))
 	for i, hit := range hits {
-		matched := hit != nil && normalizeCity(hit.City) == mainKey
-		if matched {
+		if normalizeCity(hit.City) == mainCity {
 			mainHits = append(mainHits, hit)
-		} else {
-			otherHits = append(otherHits, hit)
-		}
-		if i >= len(reasons) {
-			continue
-		}
-		if matched {
 			mainReasons = append(mainReasons, reasons[i])
 		} else {
+			otherHits = append(otherHits, hit)
 			otherReasons = append(otherReasons, reasons[i])
 		}
 	}

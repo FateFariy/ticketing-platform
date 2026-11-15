@@ -34,8 +34,8 @@ type ProgramQueryClient interface {
 
 // TagNormalizer 标签归一端口：把记忆取值归一为目录规范值
 type TagNormalizer interface {
-	// NormalizeTag 按维度返回规范候选，按相似度从高到低；无候选返回空切片
-	NormalizeTag(ctx context.Context, kind enum.TagKind, value string) ([]string, error)
+	// NormalizeTags 同维度批量解析取值，返回与入参等长的候选数组；单值无候选返回空切片
+	NormalizeTags(ctx context.Context, kind enum.TagKind, values []string) ([][]string, error)
 }
 
 // WishlistClient 收藏清单只读端口，只消费节目 ID

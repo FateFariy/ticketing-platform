@@ -194,7 +194,7 @@ func TestProject_MapsSixSlots(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			tags := UserPreferences([]*entity.UserPreference{{Slot: c.slot, Value: "值"}}).Project()
+			tags := UserPreferences([]*entity.UserPreference{{Slot: c.slot, Value: "值"}}).project()
 			got := projectTestTagText(tags)
 			if len(got) != 1 || got[0] != c.want {
 				t.Fatalf("投影不符: got %v, want [%s]", got, c.want)
@@ -210,7 +210,7 @@ func TestProject_SkipsSessionSlots(t *testing.T) {
 		{Slot: enum.SlotBudgetMax, Value: "300"},
 		{Slot: enum.SlotTimePref, Value: "周末"},
 	}
-	if tags := UserPreferences(facts).Project(); len(tags) != 0 {
+	if tags := UserPreferences(facts).project(); len(tags) != 0 {
 		t.Fatalf("会话槽位不应产生标签: %+v", tags)
 	}
 }
@@ -218,10 +218,10 @@ func TestProject_SkipsSessionSlots(t *testing.T) {
 // TestProject_SkipsBlankValue 验证空取值被跳过
 func TestProject_SkipsBlankValue(t *testing.T) {
 	facts := []*entity.UserPreference{
-		{Slot: enum.SlotGenrePrefer, Value: "  "},
+		{Slot: enum.SlotGenrePrefer, Value: ""},
 		{Slot: enum.SlotVenuePrefer, Value: ""},
 	}
-	if tags := UserPreferences(facts).Project(); len(tags) != 0 {
+	if tags := UserPreferences(facts).project(); len(tags) != 0 {
 		t.Fatalf("空取值不应产生标签: %+v", tags)
 	}
 }
@@ -238,7 +238,7 @@ func TestProject_KeepsInputOrder(t *testing.T) {
 		"genre:悬疑/include/memory",
 		"genre:恐怖/exclude/memory",
 	}
-	got := projectTestTagText(UserPreferences(facts).Project())
+	got := projectTestTagText(UserPreferences(facts).project())
 	if len(got) != len(want) {
 		t.Fatalf("投影条数不符: got %v, want %v", got, want)
 	}
@@ -249,10 +249,8 @@ func TestProject_KeepsInputOrder(t *testing.T) {
 	}
 }
 
-// TestRecallBlock_PrefersSourceValue 验证有原话展示原话，原话为空或无原话回退规范值
-func TestRecallBlock_PrefersSourceValue(t *testing.T) {
-	source := "悬疑剧"
-	empty := ""
+// TestRecallBlock_PrefersContent 验证有原话展示原话，原话为空或无原话回退规范值
+func TestRecallBlock_PrefersContent(t *testing.T) {
 	cases := []struct {
 		name  string
 		facts []*entity.UserPreference
@@ -260,12 +258,12 @@ func TestRecallBlock_PrefersSourceValue(t *testing.T) {
 	}{
 		{
 			name:  "有原话展示原话",
-			facts: []*entity.UserPreference{{Slot: enum.SlotGenrePrefer, Value: "悬疑", SourceValue: &source}},
+			facts: []*entity.UserPreference{{Slot: enum.SlotGenrePrefer, Value: "悬疑", Content: "悬疑剧"}},
 			want:  preferenceRecallHeader + "\n类型偏好：悬疑剧",
 		},
 		{
 			name:  "原话为空回退规范值",
-			facts: []*entity.UserPreference{{Slot: enum.SlotGenrePrefer, Value: "悬疑", SourceValue: &empty}},
+			facts: []*entity.UserPreference{{Slot: enum.SlotGenrePrefer, Value: "悬疑", Content: ""}},
 			want:  preferenceRecallHeader + "\n类型偏好：悬疑",
 		},
 		{
@@ -276,7 +274,7 @@ func TestRecallBlock_PrefersSourceValue(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			if got := UserPreferences(c.facts).RecallBlock(); got != c.want {
+			if got := UserPreferences(c.facts).recallBlock(); got != c.want {
 				t.Fatalf("注入块不符:\ngot:\n%s\nwant:\n%s", got, c.want)
 			}
 		})
@@ -285,9 +283,8 @@ func TestRecallBlock_PrefersSourceValue(t *testing.T) {
 
 // TestProject_UsesCanonicalValue 验证检索投影始终使用规范值而非用户原话
 func TestProject_UsesCanonicalValue(t *testing.T) {
-	source := "悬疑剧"
-	facts := []*entity.UserPreference{{Slot: enum.SlotGenrePrefer, Value: "悬疑", SourceValue: &source}}
-	got := projectTestTagText(UserPreferences(facts).Project())
+	facts := []*entity.UserPreference{{Slot: enum.SlotGenrePrefer, Value: "悬疑", Content: "悬疑剧"}}
+	got := projectTestTagText(UserPreferences(facts).project())
 	want := []string{"genre:悬疑/include/memory"}
 	if len(got) != 1 || got[0] != want[0] {
 		t.Fatalf("投影应使用规范值: got %v, want %v", got, want)

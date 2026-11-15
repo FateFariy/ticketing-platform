@@ -506,8 +506,8 @@ func TestRankWatchedProgramKept(t *testing.T) {
 	}
 }
 
-// TestGroupMainCityFirstAndTruncate 断言本城节目前置、同城保持原序并按条数上界截断
-func TestGroupMainCityFirstAndTruncate(t *testing.T) {
+// TestFinalizeRankingMainCityFirstAndTruncate 断言城市圈放宽时本城节目前置、同城保持原序并按条数上界截断
+func TestFinalizeRankingMainCityFirstAndTruncate(t *testing.T) {
 	// 交错排列：邻城、本城、邻城、本城、邻城、本城、邻城、邻城
 	cities := []string{"苏州", "上海", "嘉兴", "上海", "南通", "上海", "杭州", "宁波"}
 	hits := make([]*vo.ProgramHit, 0, len(cities))
@@ -517,8 +517,11 @@ func TestGroupMainCityFirstAndTruncate(t *testing.T) {
 		hits = append(hits, &vo.ProgramHit{ProgramId: programId, City: city})
 		reasons = append(reasons, &vo.RankReason{ProgramId: programId})
 	}
+	spec := &SearchSpec{City: "上海"}
+	relaxation := &vo.Relaxation{Steps: []*vo.RelaxStep{{Dim: relaxCityRing}}}
 
-	grouped, groupedReasons := groupMainCityFirstAndTruncate(hits, reasons, "上海", 6)
+	m := &Orchestrator{searchLimit: 6}
+	grouped, groupedReasons := m.finalizeRanking(hits, reasons, spec, relaxation)
 
 	wantCities := []string{"上海", "上海", "上海", "苏州", "嘉兴", "南通"}
 	if len(grouped) != len(wantCities) {
@@ -530,7 +533,8 @@ func TestGroupMainCityFirstAndTruncate(t *testing.T) {
 		}
 	}
 	// 未截断时本城 3 条邻城 5 条，顺序为全部本城在前、其余保持排序相对顺序
-	all, _ := groupMainCityFirstAndTruncate(hits, reasons, "上海", 20)
+	m.searchLimit = 20
+	all, _ := m.finalizeRanking(hits, reasons, spec, relaxation)
 	wantOrder := []string{"上海", "上海", "上海", "苏州", "嘉兴", "南通", "杭州", "宁波"}
 	for i, city := range wantOrder {
 		if all[i].City != city {

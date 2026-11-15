@@ -85,12 +85,12 @@ func TestOrchestrator_RunSearchThreshold(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			query := &relaxFakeQuery{respond: testCase.respond}
 			orchestrator := &Orchestrator{
-				Query:          query,
+				query:          query,
 				filter:         NewConstraintFilter(),
 				relaxer:        NewRelaxer(3, testCase.metro),
-				SearchLimit:    20,
-				SearchMaxLimit: 50,
-				MinResults:     3,
+				searchLimit:    20,
+				searchMaxLimit: 50,
+				minResults:     3,
 			}
 
 			passed, relaxation, err := orchestrator.runSearch(context.Background(), runSearchTestSpec(), relaxTestNow, 3)
@@ -119,12 +119,12 @@ func TestOrchestrator_CityMatchPushdown(t *testing.T) {
 		return relaxHits(1, 2, 3), nil
 	}}
 	orchestrator := &Orchestrator{
-		Query:          query,
+		query:          query,
 		filter:         NewConstraintFilter(),
 		relaxer:        NewRelaxer(0, nil),
-		SearchLimit:    20,
-		SearchMaxLimit: 50,
-		MinResults:     3,
+		searchLimit:    20,
+		searchMaxLimit: 50,
+		minResults:     3,
 	}
 	spec := &SearchSpec{City: "上海市", CityMatch: "上海"}
 

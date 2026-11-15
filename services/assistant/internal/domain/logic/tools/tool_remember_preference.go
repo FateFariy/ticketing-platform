@@ -59,41 +59,38 @@ items 一次可传多条，每条含 slot 与 value，slot 只能是 genre_prefe
 
 // Invoke 执行批量写入：槽位越界只标记该项失败，逐项返回写入结果，工具整体不报错
 func (t *RememberPreferenceTool) Invoke(ctx context.Context, in *RememberPreferenceInput) (*ToolOutput, error) {
-	if in == nil || len(in.Items) == 0 {
+	if len(in.Items) == 0 {
 		return nil, common.ErrInvalidParam
 	}
-	items := in.Items
-	truncated := len(items) > maxPreferenceItems
-	if truncated {
-		items = items[:maxPreferenceItems]
-	}
-	drafts := make([]*memory.PreferenceDraft, 0, len(items))
-	for _, item := range items {
-		draft := &memory.PreferenceDraft{}
-		if item != nil {
-			slot := enum.Slot(utils.Trim(item.Slot))
-			polarity, _ := slot.Polarity()
-			draft.Slot = slot
-			draft.Value = item.Value
-			draft.Polarity = polarity
+	truncated := len(in.Items) > maxPreferenceItems
+	items := utils.Limit(in.Items, maxPreferenceItems)
+	drafts := utils.Map(items, func(item *RememberPreferenceItem) *memory.PreferenceDraft {
+		slot := enum.Slot(utils.Trim(item.Slot))
+		polarity, _ := slot.Polarity()
+		return &memory.PreferenceDraft{
+			Slot:     slot,
+			Value:    item.Value,
+			Polarity: polarity,
 		}
-		drafts = append(drafts, draft)
-	}
+	})
 	_, userId := conversationIdentity(ctx)
 	results := t.writer.Write(ctx, userId, drafts)
-	payload := &vo.RememberPreferenceResult{
-		ToolPayload: vo.ToolPayload{Tool: rememberPreferenceToolName},
-		Items:       make([]*vo.RememberPreferenceItemResult, 0, len(results)),
-		Truncated:   truncated,
-	}
-	for _, result := range results {
-		payload.Items = append(payload.Items, &vo.RememberPreferenceItemResult{
+	mapper := func(result *memory.PreferenceWriteResult) *vo.RememberPreferenceItemResult {
+		return &vo.RememberPreferenceItemResult{
 			Slot:    string(result.Slot),
 			Value:   result.Value,
 			Written: result.Written,
 			Reason:  result.Reason,
-		})
+		}
 	}
-	view := &RememberPreferenceOutput{Items: payload.Items, Truncated: payload.Truncated}
+	payload := &vo.RememberPreferenceResult{
+		ToolPayload: vo.ToolPayload{Tool: rememberPreferenceToolName},
+		Items:       utils.Map(results, mapper),
+		Truncated:   truncated,
+	}
+	view := &RememberPreferenceOutput{
+		Items:     payload.Items,
+		Truncated: payload.Truncated,
+	}
 	return NewToolOutputWithModel(payload, view)
 }

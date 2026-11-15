@@ -33,9 +33,6 @@ func NewConstraintFilter() *ConstraintFilter {
 //	票档级顺序：showtime_mismatch → sold_out → over_price_cap
 //	节目级先于票档级
 func (f *ConstraintFilter) Filter(hits []*vo.ProgramHit, spec *SearchSpec, allowedCities []string, now time.Time) []*vo.ProgramHit {
-	if spec == nil {
-		spec = &SearchSpec{}
-	}
 	passed := make([]*vo.ProgramHit, 0, len(hits))
 	for _, hit := range hits {
 		if f.judgeProgram(hit, spec, allowedCities, now) {

@@ -4,7 +4,6 @@ import (
 	"context"
 
 	"github.com/swiftbit/ticketing-platform/pkg/utils"
-	"github.com/swiftbit/ticketing-platform/services/assistant/internal/domain/adapter"
 	"github.com/swiftbit/ticketing-platform/services/assistant/internal/domain/logic/tools/search"
 	"github.com/swiftbit/ticketing-platform/services/assistant/internal/domain/model/enum"
 	"github.com/swiftbit/ticketing-platform/services/assistant/internal/domain/model/vo"
@@ -54,9 +53,6 @@ func (t *SearchProgramsTool) Description() string {
 
 // Invoke 执行检索：会话身份取自上下文，模型入参显式映射为领域端口入参
 func (t *SearchProgramsTool) Invoke(ctx context.Context, in *SearchProgramsInput) (*ToolOutput, error) {
-	if in == nil {
-		in = &SearchProgramsInput{}
-	}
 	conversationId, userId := conversationIdentity(ctx)
 	out, err := t.searcher.Search(ctx, &search.SearchInput{
 		ConversationId:    conversationId,
@@ -92,13 +88,4 @@ func buildOutput(out *search.SearchOutput) (*ToolOutput, error) {
 		DroppedConstraints: out.DroppedConstraints,
 	}
 	return NewToolOutputWithModel(result, view)
-}
-
-// conversationIdentity 从上下文取会话与用户标识，未注入时返回零值（仍可检索）
-func conversationIdentity(ctx context.Context) (conversationId string, userId int64) {
-	sc, ok := adapter.ConversationContextFrom(ctx)
-	if !ok || sc == nil {
-		return "", 0
-	}
-	return sc.ConversationId, sc.UserId
 }

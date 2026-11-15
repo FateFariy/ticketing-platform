@@ -343,7 +343,7 @@ func TestWrite_NormalizesAndPersists(t *testing.T) {
 		fact.Value != "恐怖" || fact.Polarity != enum.PreferencePolarityPrefer {
 		t.Fatalf("偏好字段不符: %+v", fact)
 	}
-	if fact.SourceValue == nil || *fact.SourceValue != "恐怖片" {
+	if fact.Content != "恐怖片" {
 		t.Fatalf("应按去空白后的用户原话落库: %+v", fact)
 	}
 	if len(repo.deletes) != 1 || repo.deletes[0] != (memoryDeleted{slot: enum.SlotGenreAvoid, value: "恐怖"}) {
@@ -385,7 +385,7 @@ func TestWrite_AvoidKeepsOriginal(t *testing.T) {
 	if len(repo.upserts) != 1 || repo.upserts[0].Value != "恐怖" {
 		t.Fatalf("应按原值落库: %+v", repo.upserts)
 	}
-	if repo.upserts[0].SourceValue == nil || *repo.upserts[0].SourceValue != "恐怖" {
+	if repo.upserts[0].Content != "恐怖" {
 		t.Fatalf("零候选保留原值时原话也应落库: %+v", repo.upserts[0])
 	}
 }
@@ -594,9 +594,9 @@ func preference(id string, slot enum.Slot, value string) *entity.UserPreference 
 	return &entity.UserPreference{PreferenceId: id, UserId: 1001, Slot: slot, Value: value}
 }
 
-// preferenceWithSource 构造带用户原话的存量偏好
-func preferenceWithSource(id string, slot enum.Slot, value, source string) *entity.UserPreference {
-	return &entity.UserPreference{PreferenceId: id, UserId: 1001, Slot: slot, Value: value, SourceValue: &source}
+// preferenceWithContent 构造带用户原话的存量偏好
+func preferenceWithContent(id string, slot enum.Slot, value, content string) *entity.UserPreference {
+	return &entity.UserPreference{PreferenceId: id, UserId: 1001, Slot: slot, Value: value, Content: content}
 }
 
 // TestForget_ExactMatch 断言同槽位精确命中直接删除
@@ -793,10 +793,10 @@ func TestForget_NormalizesBeforeMatch(t *testing.T) {
 	}
 }
 
-// TestForget_MatchBackfillsSourceValue 断言命中后优先回填库中用户原话
-func TestForget_MatchBackfillsSourceValue(t *testing.T) {
+// TestForget_MatchBackfillsContent 断言命中后优先回填库中用户原话
+func TestForget_MatchBackfillsContent(t *testing.T) {
 	repo := &memoryFakeRepo{
-		data:       []*entity.UserPreference{preferenceWithSource("p-1", enum.SlotGenrePrefer, "悬疑", "悬疑剧")},
+		data:       []*entity.UserPreference{preferenceWithContent("p-1", enum.SlotGenrePrefer, "悬疑", "悬疑剧")},
 		deleteRows: 1,
 	}
 	manager := NewManager(repo, nil, nil)

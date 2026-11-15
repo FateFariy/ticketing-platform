@@ -163,9 +163,7 @@ func BuildSpec(ctx context.Context, in *SearchInput, baseline *SearchSpec, memor
 			spec.PriceMax = &price
 		}
 		// 排除节目只对当轮相似推荐生效，不进入基线
-		if len(in.ExcludeProgramIds) > 0 {
-			spec.ExcludeProgramIds = append([]int64(nil), in.ExcludeProgramIds...)
-		}
+		spec.ExcludeProgramIds = slices.Clone(in.ExcludeProgramIds)
 		inTags = in.Tags
 	}
 	matches := normalizeTagMatches(ctx, normalizer, baseline, inTags)
@@ -352,10 +350,7 @@ func mergeSpecTags(baseline *SearchSpec, inTags []vo.TagInput, memoryTags []vo.T
 
 // specHasIncludeKind 判断标签列表中是否已有该维度的包含型标签
 func specHasIncludeKind(tags []vo.TagCondition, kind enum.TagKind) bool {
-	for _, tag := range tags {
-		if tag.Kind == kind && tag.Polarity == enum.TagPolarityInclude {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(tags, func(tag vo.TagCondition) bool {
+		return tag.Kind == kind && tag.Polarity == enum.TagPolarityInclude
+	})
 }

@@ -169,7 +169,7 @@ func (r *Relaxer) queryPlan(ctx context.Context, query adapter.ProgramQueryClien
 		}
 		applied = true
 		for _, hit := range result.hits {
-			if hit == nil || seen[hit.ProgramId] {
+			if seen[hit.ProgramId] {
 				continue
 			}
 			seen[hit.ProgramId] = true
@@ -269,31 +269,16 @@ func buildProgramQuery(spec *SearchSpec, city string, pageSize int32) *vo.Progra
 
 // includeTags 过滤出正向标签，排除标签只在本地过滤；艺人的记忆偏好只参与排序，不下推为检索条件
 func includeTags(tags []vo.TagCondition) []vo.TagCondition {
-	out := make([]vo.TagCondition, 0, len(tags))
-	for _, tag := range tags {
-		if tag.Polarity != enum.TagPolarityInclude {
-			continue
-		}
-		if tag.Kind == enum.TagKindArtist && tag.Source == enum.TagSourceMemory {
-			continue
-		}
-		out = append(out, tag)
-	}
-	return out
+	return utils.Filter(tags, func(tag vo.TagCondition) bool {
+		return tag.Polarity == enum.TagPolarityInclude && (tag.Kind != enum.TagKindArtist || tag.Source != enum.TagSourceMemory)
+	})
 }
 
 // excludeHits 本地剔除相似推荐要求排除的节目
 func excludeHits(hits []*vo.ProgramHit, programIds []int64) []*vo.ProgramHit {
-	if len(programIds) == 0 {
-		return hits
-	}
-	out := make([]*vo.ProgramHit, 0, len(hits))
-	for _, hit := range hits {
-		if hit != nil && !slices.Contains(programIds, hit.ProgramId) {
-			out = append(out, hit)
-		}
-	}
-	return out
+	return utils.Filter(hits, func(hit *vo.ProgramHit) bool {
+		return !slices.Contains(programIds, hit.ProgramId)
+	})
 }
 
 // hasIncludeKind 判断标签集合中是否存在指定维度的正向标签

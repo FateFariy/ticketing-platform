@@ -14,7 +14,6 @@ type UserPreference struct {
 	Slot         enum.Slot               `gorm:"column:slot"`          // 槽位
 	Value        string                  `gorm:"column:value"`         // 归一化后的取值
 	Polarity     enum.PreferencePolarity `gorm:"column:polarity"`      // 偏好极性：prefer / avoid
-	Content      string                  `gorm:"column:content"`       // 原始表述
-	SourceValue  *string                 `gorm:"column:source_value"`  // 用户原话，空表示未记录
+	Content      string                  `gorm:"column:content"`       // 归一前的用户原话，空表示未记录
 	UpdatedAt    time.Time               `gorm:"column:updated_at"`    // 更新时间
 }
