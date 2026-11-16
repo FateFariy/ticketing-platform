@@ -251,7 +251,7 @@ func (t *lifecycleStubTool) Invoke(_ context.Context, in *lifecycleToolIn) (*too
 	atomic.AddInt32(&t.calls, 1)
 	return tools.NewToolOutput(&vo.SearchProgramsResult{
 		ToolPayload:  vo.ToolPayload{Tool: t.Name()},
-		ProgramCards: []*vo.ProgramCard{{ProgramId: 1, Title: in.Q}},
+		ProgramCards: []*vo.ProgramCard{{ProgramCardBase: &vo.ProgramCardBase{ProgramId: 1, Title: in.Q}}},
 	})
 }
 

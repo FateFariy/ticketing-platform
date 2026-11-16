@@ -1,6 +1,7 @@
 package search
 
 import (
+	"context"
 	"fmt"
 	"reflect"
 	"testing"
@@ -503,6 +504,116 @@ func TestRankWatchedProgramKept(t *testing.T) {
 	}
 	if reason := rankTestReasonOf(t, reasons, 1); !reason.History.Equal(rankTestDecimal("1")) {
 		t.Fatalf("未看过的同类型节目历史分量应为 1: %s", reason.History)
+	}
+}
+
+// TestWatchHistoryIntegration_FromPaidOrders 集成验证：
+// WatchHistory（由已支付订单推导）→ SignalLoader → Ranker 端到端链路
+// 覆盖 change "assistant-watch-history-from-orders" 任务 4.2 的两个场景：
+//   1. 用户有已支付订单 → RankReasons 出现非零 history 分量，权重不归一化
+//   2. 用户无已支付订单 → WatchSignals 可用但为空，history 分量为 0，权重不归一化
+func TestWatchHistoryIntegration_FromPaidOrders(t *testing.T) {
+	now := rankTestNow()
+	weights := rankTestWeights()
+	ranker := NewRanker(weights, rankTestNow)
+
+	// 构造候选节目：节目 1 与节目 2 艺人相同、类型相同；节目 3 是已看过的同一节目
+	hit1 := rankTestHit(1, now.Add(72*time.Hour))
+	hit2 := rankTestHit(2, now.Add(48*time.Hour))
+	hit3 := rankTestHit(3, now.Add(24*time.Hour))
+	hits := []*vo.ProgramHit{hit1, hit2, hit3}
+
+	// --- 场景 1：用户有已支付订单 ---
+	// WatchHistoryClient 返回已支付订单的节目 ID [2]（用户看过节目 2）
+	// Programs 查询补齐节目 2 的艺人「某剧团」、类型「悬疑」（与 hit1、hit3 一致）
+	{
+		watchClient := &signalFakeWatch{
+			signals: &vo.WatchSignals{ProgramIds: []int64{2}},
+		}
+		// 补齐节目的艺人/类型必须与候选 rankTestHit 一致，才能命中 history()
+		programsClient := &signalFakePrograms{hits: []*vo.ProgramHit{
+			{ProgramId: 2, Listed: true, Artists: []string{"某剧团"}, Genres: []string{"悬疑"}},
+		}}
+		sigLoader := NewSignalLoader(nil, watchClient, programsClient, nil, 0, 0, 0)
+		signals := sigLoader.Load(context.Background(), 1001)
+
+		if signals.Watch == nil {
+			t.Fatal("场景 1：WatchSignals 应为非 nil（来源可用）")
+		}
+		if len(signals.Watch.ProgramIds) != 1 {
+			t.Fatalf("场景 1：应归约出 1 个节目，实际 %d", len(signals.Watch.ProgramIds))
+		}
+		if len(signals.Watch.Artists) == 0 || len(signals.Watch.Genres) == 0 {
+			t.Fatalf("场景 1：应补齐出艺人和类型，实际 Artists=%v Genres=%v",
+				signals.Watch.Artists, signals.Watch.Genres)
+		}
+
+		// 发起一轮检索（排序）
+		_, reasons := ranker.Rank(&RankInput{
+			Hits:  hits,
+			Watch: signals.Watch,
+		})
+
+		// Favorite 路不可用（nil）但 Watch 有数据 → 触发单路缺失归一化
+		// 原始非约束权重总和 = 0.35+0.15+0.12+0.08 = 0.70
+		// 可用权重总和（Favorite=0）= 0.35+0+0.12+0.08 = 0.55
+		// 归一化后总和 = 原始 0.70（保持不变）
+		gotWeights := ranker.weightSet(&RankInput{Watch: signals.Watch})
+		nonConstTotal := gotWeights.Relevance.Add(gotWeights.Favorite).Add(gotWeights.History).Add(gotWeights.Preference)
+		rankTestAssertNear(t, nonConstTotal, "0.70")
+
+		// history_match 非零验证
+		// hit1（ProgramId=1）≠ watched ProgramId=[2]，但艺人「某剧团」命中 → History=1
+		// hit2（ProgramId=2）在 watched 列表中 → 已看过同一节目 → History=0（只降权）
+		// hit3（ProgramId=3）≠ watched ProgramId=[2]，艺人「某剧团」命中 → History=1
+		reason1 := rankTestReasonOf(t, reasons, 1)
+		if !reason1.History.Equal(rankTestDecimal("1")) {
+			t.Fatalf("场景 1：节目 1 应命中观看历史艺人，History=%s want 1", reason1.History)
+		}
+		reason2 := rankTestReasonOf(t, reasons, 2)
+		if !reason2.History.IsZero() {
+			t.Fatalf("场景 1：节目 2 是已看过同一节目，History 应为 0，实际 %s", reason2.History)
+		}
+		reason3 := rankTestReasonOf(t, reasons, 3)
+		if !reason3.History.Equal(rankTestDecimal("1")) {
+			t.Fatalf("场景 1：节目 3 应命中观看历史艺人，History=%s want 1", reason3.History)
+		}
+	}
+
+	// --- 场景 2：用户无已支付订单 ---
+	// WatchHistoryClient 返回空 ProgramIds（用户所有订单已取消或退款）
+	// WatchSignals 应为非 nil 但空结构 → 可用但清单为空 → 权重不归一化
+	{
+		watchClient := &signalFakeWatch{
+			signals: &vo.WatchSignals{ProgramIds: []int64{}},
+		}
+		sigLoader := NewSignalLoader(nil, watchClient, &signalFakePrograms{}, nil, 0, 0, 0)
+		signals := sigLoader.Load(context.Background(), 1002)
+
+		if signals.Watch == nil {
+			t.Fatal("场景 2：WatchSignals 应为非 nil（来源可用），只是清单为空")
+		}
+		if !signals.Watch.Empty() {
+			t.Fatalf("场景 2：WatchSignals 应判定为空: %+v", signals.Watch)
+		}
+
+		// 发起一轮检索
+		_, reasons := ranker.Rank(&RankInput{
+			Hits:  hits,
+			Watch: signals.Watch, // 非 nil 但 Empty()
+		})
+
+		// 权重不归一化：Watch 非 nil 且 Empty() → needNormalize() = false
+		gotWeights := ranker.weightSet(&RankInput{Watch: signals.Watch})
+		nonConstTotal := gotWeights.Relevance.Add(gotWeights.Favorite).Add(gotWeights.History).Add(gotWeights.Preference)
+		rankTestAssertNear(t, nonConstTotal, "0.55") // 同场景 1，不归一化
+
+		// history 分量全部为 0（没有观看历史的艺人/类型可以命中）
+		for _, reason := range reasons {
+			if !reason.History.IsZero() {
+				t.Fatalf("场景 2：节目 %d 的 History 应为 0（无已支付订单），实际 %s", reason.ProgramId, reason.History)
+			}
+		}
 	}
 }
 

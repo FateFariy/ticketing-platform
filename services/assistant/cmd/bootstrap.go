@@ -63,11 +63,12 @@ func Build(c *config.Config) (*infra.Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	runner, err := newAgentRunner(c, searchTool, ports)
+	detailTool := tools.NewGetProgramDetailTool(programClient)
+	runner, err := newAgentRunner(c, searchTool, detailTool, ports)
 	if err != nil {
 		return nil, err
 	}
-	logx.Infof("[assistant] 对话模型已就绪，工具集: %s", toolNames(searchTool, ports))
+	logx.Infof("[assistant] 对话模型已就绪，工具集: %s", strings.Join(agentToolNames(searchTool, detailTool, ports), ", "))
 
 	registry := logic.NewRunRegistry(storage.NewRedisAbortSignal(rdb))
 	// 订阅跨实例中止信号；订阅失败只记录日志，不阻断启动
@@ -167,8 +168,9 @@ func newMemoryManager(c *config.Config, preferences adapter.UserPreferenceReposi
 }
 
 // agentToolNames 返回注册到运行器的工具名，记忆关闭时不注册两个记忆工具
-func agentToolNames(searchTool *tools.SearchProgramsTool, ports *memoryPorts) []string {
-	names := []string{searchTool.Name()}
+func agentToolNames(searchTool *tools.SearchProgramsTool, detailTool *tools.GetProgramDetailTool,
+	ports *memoryPorts) []string {
+	names := []string{searchTool.Name(), detailTool.Name()}
 	if ports != nil && ports.Remember != nil {
 		names = append(names, ports.Remember.Name())
 	}
@@ -178,34 +180,17 @@ func agentToolNames(searchTool *tools.SearchProgramsTool, ports *memoryPorts) []
 	return names
 }
 
-// toolNames 返回实际注册的工具名，用于启动日志
-func toolNames(searchTool *tools.SearchProgramsTool, ports *memoryPorts) string {
-	return strings.Join(agentToolNames(searchTool, ports), ", ")
-}
-
 // parseRankWeights 校验权重并转为领域权重，负数即报错
 func parseRankWeights(conf *config.RankConf) (*search.RankWeights, error) {
-	weights := &search.RankWeights{}
-	fields := []struct {
-		name  string
-		value common.Decimal
-		dest  *common.Decimal
-	}{
-		{"Rank.Relevance", conf.Relevance, &weights.Relevance},
-		{"Rank.Wishlist", conf.Wishlist, &weights.Favorite},
-		{"Rank.History", conf.History, &weights.History},
-		{"Rank.Preference", conf.Preference, &weights.Preference},
-		{"Rank.Availability", conf.Availability, &weights.Availability},
-		{"Rank.Timing", conf.Timing, &weights.Timing},
-		{"Rank.Repeat", conf.Repeat, &weights.Repeat},
-	}
-	for _, field := range fields {
-		if field.value.IsNegative() {
-			return nil, fmt.Errorf("assistant 配置非法: %s 不能为负", field.name)
-		}
-		*field.dest = field.value
-	}
-	return weights, nil
+	return &search.RankWeights{
+		Availability: conf.Availability,
+		Favorite:     conf.Favorite,
+		History:      conf.History,
+		Preference:   conf.Preference,
+		Relevance:    conf.Relevance,
+		Repeat:       conf.Repeat,
+		Timing:       conf.Timing,
+	}, nil
 }
 
 // newSearchProgramsTool 装配 search_programs 工具：管理器收口检索流水线，工具只依赖端口；
@@ -219,9 +204,14 @@ func newSearchProgramsTool(c *config.Config, rdb *redis.Client, programs adapter
 	if !c.Search.NormalizeEnabled {
 		normalizer = nil
 	}
-	weights, err := parseRankWeights(&c.Rank)
-	if err != nil {
-		return nil, err
+	weights := &search.RankWeights{
+		Availability: c.Rank.Availability,
+		Favorite:     c.Rank.Favorite,
+		History:      c.Rank.History,
+		Preference:   c.Rank.Preference,
+		Relevance:    c.Rank.Relevance,
+		Repeat:       c.Rank.Repeat,
+		Timing:       c.Rank.Timing,
 	}
 	now := time.Now
 	signalCache := storage.NewSignalCache(rdb, c.Behavior.CacheTTL)
@@ -234,13 +224,15 @@ func newSearchProgramsTool(c *config.Config, rdb *redis.Client, programs adapter
 }
 
 // newAgentRunner 构造治理链后的对话模型与真实单轮运行器，记忆关闭时不注册两个记忆工具
-func newAgentRunner(c *config.Config, searchTool *tools.SearchProgramsTool, ports *memoryPorts) (adapter.AgentRunner, error) {
+func newAgentRunner(c *config.Config, searchTool *tools.SearchProgramsTool,
+	detailTool *tools.GetProgramDetailTool, ports *memoryPorts) (adapter.AgentRunner, error) {
 	chatModel, err := llm.NewChatModel(context.Background(), c.LLM)
 	if err != nil {
 		return nil, fmt.Errorf("构造对话模型失败: %w", err)
 	}
 	opts := []common.Option{
 		agent.WithTools[tools.SearchProgramsInput, tools.SearchProgramsOutput](searchTool),
+		agent.WithTools[tools.ProgramDetailInput, tools.ProgramDetailOutput](detailTool),
 	}
 	if ports != nil {
 		if ports.Remember != nil {

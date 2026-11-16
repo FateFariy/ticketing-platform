@@ -2,6 +2,7 @@ package integration
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -25,13 +26,14 @@ import (
 )
 
 const (
-	programSearchToolName           = "search_programs"                                                           // 模型发起的工具名
-	programSearchArgs               = `{"city":"上海","tags":[{"kind":"genre","value":"话剧","polarity":"include"}]}` // 模型给出的合法工具入参
-	programSearchAnswer             = "为你找到 2 场话剧"                                                                // 第二轮终答
-	programSearchConvId             = "conv-program-search"                                                       // 用例会话标识
-	programSearchUserId       int64 = 92002                                                                       // 用例用户标识
-	programSearchMainLimit          = 20                                                                          // 每次下推的检索条数上界
-	programSearchFilteredSize       = 25                                                                          // 过滤明细条数，用于断言计数完整与样本截断
+	programSearchToolName               = "search_programs"                                                           // 模型发起的工具名
+	programSearchArgs                   = `{"city":"上海","tags":[{"kind":"genre","value":"话剧","polarity":"include"}]}` // 模型给出的合法工具入参
+	programSearchAnswer                 = "为你找到 2 场话剧"                                                                // 第二轮终答
+	programSearchConvId                 = "conv-program-search"                                                       // 用例会话标识
+	programSearchUserId           int64 = 92002                                                                       // 用例用户标识
+	programSearchMainLimit              = 20                                                                          // 每次下推的检索条数上界
+	programSearchFilteredSize           = 25                                                                          // 过滤明细条数，用于断言计数完整与样本截断
+	programSearchDescriptionLimit       = 100                                                                         // 节目卡简介按 rune 截断的上限
 )
 
 // programSearchNow 用例固定时钟，保证开售与场次判定可复现
@@ -64,6 +66,10 @@ func (f *programSearchFakeQuery) ListPrograms(_ context.Context, _ []int64) ([]*
 	return nil, nil
 }
 
+func (f *programSearchFakeQuery) GetProgramDetail(_ context.Context, _ int64) (*vo.ProgramHit, error) {
+	return nil, nil
+}
+
 // calls 返回检索调用次数
 func (f *programSearchFakeQuery) calls() int {
 	f.mu.Lock()
@@ -71,13 +77,23 @@ func (f *programSearchFakeQuery) calls() int {
 	return len(f.queries)
 }
 
+// programSearchLongDescription 超过 100 rune 的中文简介，用于断言节目卡简介截断
+func programSearchLongDescription() string {
+	return "《雷雨》是曹禺创作的话剧代表作，" + strings.Repeat("讲述周鲁两家八个人物在一天之内爆发的恩怨纠葛，", 6)
+}
+
 // programSearchHit 构造可售节目：上海话剧、已开售、余量充足、场次在固定时钟之后
 func programSearchHit(programId int64) *vo.ProgramHit {
 	price := common.RequireFromString("180.00")
 	showTimeId := programId * 10
+	description := fmt.Sprintf("《话剧%d》的简短简介，讲述一段舞台故事。", programId)
+	if programId == 1001 {
+		description = programSearchLongDescription()
+	}
 	return &vo.ProgramHit{
 		ProgramId:     programId,
 		Name:          fmt.Sprintf("话剧%d", programId),
+		Description:   description,
 		City:          "上海",
 		Venue:         "上海大剧院",
 		Genres:        []string{"话剧"},
@@ -119,6 +135,10 @@ func (f *programSearchCityQuery) SearchPrograms(_ context.Context, q *vo.Program
 }
 
 func (f *programSearchCityQuery) ListPrograms(_ context.Context, _ []int64) ([]*vo.ProgramHit, error) {
+	return nil, nil
+}
+
+func (f *programSearchCityQuery) GetProgramDetail(_ context.Context, _ int64) (*vo.ProgramHit, error) {
 	return nil, nil
 }
 
@@ -417,6 +437,90 @@ func TestProgramSearchRoundTripFrames(t *testing.T) {
 			t.Fatalf("排序理由与节目卡顺序不一致: 第 %d 张卡 %+v，理由 %+v", i, card, value.RankReasons[i])
 		}
 	}
+
+	// 每张节目卡携带非空简介，且按 rune 计数不超过截断上限加一个省略号
+	for i, card := range value.ProgramCards {
+		if card.Description == "" {
+			t.Fatalf("第 %d 张节目卡简介不得为空: %+v", i, card)
+		}
+		if n := len([]rune(card.Description)); n > programSearchDescriptionLimit+1 {
+			t.Fatalf("第 %d 张节目卡简介不得超过 %d rune，实际 %d rune: %q",
+				i, programSearchDescriptionLimit+1, n, card.Description)
+		}
+	}
+	// 源简介超过 100 rune 的节目应保留前 100 rune 并追加省略号
+	longDescriptionRunes := []rune(programSearchLongDescription())
+	if len(longDescriptionRunes) <= programSearchDescriptionLimit {
+		t.Fatalf("用例源简介必须超过 %d rune，实际 %d rune", programSearchDescriptionLimit, len(longDescriptionRunes))
+	}
+	wantLongDescription := string(longDescriptionRunes[:programSearchDescriptionLimit]) + "…"
+	longDescriptionCardFound := false
+	for _, card := range value.ProgramCards {
+		if card.ProgramId != 1001 {
+			continue
+		}
+		longDescriptionCardFound = true
+		if card.Description != wantLongDescription {
+			t.Fatalf("1001 节目卡简介截断不符：期望 %q，实际 %q", wantLongDescription, card.Description)
+		}
+	}
+	if !longDescriptionCardFound {
+		t.Fatalf("节目卡应包含 1001: %+v", value.ProgramCards)
+	}
+
+	// 模型视图与 tool.result 出自同一批命中：条数与共享字段一致，各自只携带本视图字段
+	viewQuery := &programSearchFakeQuery{}
+	viewOutput, err := newProgramSearchTool(viewQuery, nil).Invoke(ctx, &tools.SearchProgramsInput{
+		City: "上海",
+		Tags: []vo.TagInput{{Kind: enum.TagKindGenre, Value: "话剧", Polarity: enum.TagPolarityInclude}},
+	})
+	if err != nil {
+		t.Fatalf("构造模型视图的检索失败: %v", err)
+	}
+	var modelView tools.SearchProgramsOutput
+	if err := json.Unmarshal([]byte(viewOutput.ModelView), &modelView); err != nil {
+		t.Fatalf("模型视图反序列化失败: %v", err)
+	}
+	viewResult, ok := viewOutput.Result.(*vo.SearchProgramsResult)
+	if !ok || viewResult == nil {
+		t.Fatalf("工具结果载荷类型不符: %T", viewOutput.Result)
+	}
+	if len(modelView.ProgramCards) != len(viewResult.ProgramCards) {
+		t.Fatalf("两视图条数不一致：模型 %d 张，事件 %d 张", len(modelView.ProgramCards), len(viewResult.ProgramCards))
+	}
+	for i, modelCard := range modelView.ProgramCards {
+		eventCard := viewResult.ProgramCards[i]
+		if modelCard.ProgramId != eventCard.ProgramId || modelCard.Title != eventCard.Title ||
+			modelCard.Description != eventCard.Description || modelCard.City != eventCard.City ||
+			modelCard.Venue != eventCard.Venue || modelCard.ShowTime != eventCard.ShowTime ||
+			modelCard.HasRemain != eventCard.HasRemain {
+			t.Fatalf("第 %d 张卡的两视图共享字段不一致：模型 %+v，事件 %+v", i, modelCard, eventCard)
+		}
+		if want := fmt.Sprintf("/programs/%d", eventCard.ProgramId); eventCard.DeepLink != want {
+			t.Fatalf("第 %d 张事件卡深链应为 %s，实际 %s", i, want, eventCard.DeepLink)
+		}
+		if want := []string{fmt.Sprintf("剧社%d", eventCard.ProgramId)}; !slices.Equal(modelCard.Artists, want) {
+			t.Fatalf("第 %d 张模型卡艺人取值不符: got %v want %v", i, modelCard.Artists, want)
+		}
+		if modelCard.RecommendSignals == nil {
+			t.Fatalf("第 %d 张模型卡必须下发 recommendSignals 而非缺失", i)
+		}
+	}
+	eventCardsJson, err := json.Marshal(viewResult.ProgramCards)
+	if err != nil {
+		t.Fatalf("序列化 tool.result 节目卡失败: %v", err)
+	}
+	for _, forbidden := range []string{"artists", "recommendSignals"} {
+		if strings.Contains(string(eventCardsJson), forbidden) {
+			t.Fatalf("事件节目卡不应包含模型字段 %s: %s", forbidden, eventCardsJson)
+		}
+	}
+	for _, forbidden := range []string{"recommendReasons", "categoryId", "deepLink"} {
+		if strings.Contains(viewOutput.ModelView, forbidden) {
+			t.Fatalf("模型视图不应包含 %s: %s", forbidden, viewOutput.ModelView)
+		}
+	}
+
 	if len(value.Relaxation.Steps) != 1 || value.Relaxation.Steps[0].Dim != "genre_preference" ||
 		value.Relaxation.Steps[0].Before != 2 || value.Relaxation.Steps[0].After != 2 {
 		t.Fatalf("放宽事实应只记录类型偏好一步: %+v", value.Relaxation)
@@ -508,6 +612,10 @@ func (f *programSearchThresholdQuery) SearchPrograms(_ context.Context, q *vo.Pr
 }
 
 func (f *programSearchThresholdQuery) ListPrograms(_ context.Context, _ []int64) ([]*vo.ProgramHit, error) {
+	return nil, nil
+}
+
+func (f *programSearchThresholdQuery) GetProgramDetail(_ context.Context, _ int64) (*vo.ProgramHit, error) {
 	return nil, nil
 }
 

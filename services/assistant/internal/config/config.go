@@ -72,10 +72,10 @@ type SearchConf struct {
 	NormalizeEnabled bool  `json:",default=true"` // 是否在检索入口把标签与城市归一为目录规范值
 }
 
-// RankConf 权重直接以 common.Decimal 声明，go-zero 经 TextUnmarshaler 解析 default 十进制串，避免 float64 进入计算
+// RankConf 权重直接以 common.Decimal 声明
 type RankConf struct {
 	Relevance    common.Decimal `json:",default=0.35"` // 语义相关度权重
-	Wishlist     common.Decimal `json:",default=0.15"` // 收藏信号权重
+	Favorite     common.Decimal `json:",default=0.15"` // 收藏信号权重
 	History      common.Decimal `json:",default=0.12"` // 观看历史权重
 	Preference   common.Decimal `json:",default=0.08"` // 偏好权重
 	Availability common.Decimal `json:",default=0.20"` // 余票可用性权重

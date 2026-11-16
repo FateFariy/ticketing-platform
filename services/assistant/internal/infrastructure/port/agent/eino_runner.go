@@ -204,9 +204,6 @@ func (r *EinoRunner) consumeModelOutput(ctx context.Context, output *adk.Message
 func messagesOf(in *vo.RunInput) []adk.Message {
 	messages := make([]adk.Message, 0, len(in.History)*2+1)
 	for _, pair := range in.History {
-		if pair == nil {
-			continue
-		}
 		messages = append(messages, schema.UserMessage(pair.User), schema.AssistantMessage(pair.Assistant, nil))
 	}
 	return append(messages, schema.UserMessage(in.Message))

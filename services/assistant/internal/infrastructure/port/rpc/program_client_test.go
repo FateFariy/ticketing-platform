@@ -42,10 +42,6 @@ func (f *fakeProgramClient) Remain(context.Context, *pb.RemainReq, ...grpc.CallO
 	return nil, nil
 }
 
-func (f *fakeProgramClient) InitProgram(context.Context, *pb.InitProgramReq, ...grpc.CallOption) (*pb.InitProgramResp, error) {
-	return nil, nil
-}
-
 func (f *fakeProgramClient) SearchPrograms(_ context.Context, in *pb.SearchProgramsReq, _ ...grpc.CallOption) (*pb.SearchProgramsResp, error) {
 	f.searchReq = in
 	return f.searchResp, f.searchErr
@@ -60,12 +56,6 @@ func (f *fakeProgramClient) GetProgramDetail(context.Context, *pb.GetProgramDeta
 	return nil, nil
 }
 
-// NormalizeTag 单值归一不在用例中驱动，返回空成功响应
-func (f *fakeProgramClient) NormalizeTag(context.Context, *pb.NormalizeTagReq,
-	...grpc.CallOption) (*pb.NormalizeTagResp, error) {
-	return &pb.NormalizeTagResp{Code: 0}, nil
-}
-
 // NormalizeTags 记录批量归一入参并返回预设响应
 func (f *fakeProgramClient) NormalizeTags(_ context.Context, in *pb.NormalizeTagsReq,
 	_ ...grpc.CallOption) (*pb.NormalizeTagsResp, error) {
@@ -74,14 +64,6 @@ func (f *fakeProgramClient) NormalizeTags(_ context.Context, in *pb.NormalizeTag
 		return &pb.NormalizeTagsResp{Code: 0}, nil
 	}
 	return f.normalizeTagsRes, f.normalizeTagsErr
-}
-
-func (f *fakeProgramClient) Recover(context.Context, *pb.RecoverReq, ...grpc.CallOption) (*pb.RecoverResp, error) {
-	return nil, nil
-}
-
-func (f *fakeProgramClient) RestoreRecord(context.Context, *pb.RestoreRecordReq, ...grpc.CallOption) (*pb.RestoreRecordResp, error) {
-	return nil, nil
 }
 
 // newTestProgramHit 构造一条字段完整的 pb 节目摘要

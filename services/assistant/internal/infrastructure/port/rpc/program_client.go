@@ -59,6 +59,18 @@ func (c *ProgramClientImpl) ListPrograms(ctx context.Context, programIds []int64
 	return toProgramHits(resp.GetPrograms())
 }
 
+// GetProgramDetail 按 ID 查询节目详情，返回含简介全文与实时余量快照的命中
+func (c *ProgramClientImpl) GetProgramDetail(ctx context.Context, programId int64) (*vo.ProgramHit, error) {
+	resp, err := c.client.GetProgramDetail(ctx, &pb.GetProgramDetailReq{ProgramId: programId})
+	if err != nil {
+		return nil, common.ErrUnavailable.Wrap(err)
+	}
+	if resp.GetCode() != 0 {
+		return nil, common.NewBizError(int(resp.GetCode()), resp.GetMsg())
+	}
+	return toProgramDetailHit(resp.GetProgram())
+}
+
 // NormalizeTags 同维度批量归一取值，返回与入参等长的候选数组；单值无候选时为对应位置的空切片，入参为空时不发起请求
 func (c *ProgramClientImpl) NormalizeTags(ctx context.Context, kind enum.TagKind, values []string) ([][]string, error) {
 	if len(values) == 0 {
@@ -187,15 +199,39 @@ func toProgramHit(s *pb.ProgramSummary) (*vo.ProgramHit, error) {
 	return &vo.ProgramHit{
 		ProgramId:     s.GetProgramId(),
 		Name:          s.GetTitle(),
+		Description:   s.GetDescription(),
 		City:          s.GetCity(),
 		Venue:         s.GetVenue(),
 		Artists:       s.GetArtists(),
 		Genres:        s.GetGenres(),
 		Listed:        s.GetListed() == 1,
+		ImageUrl:      s.GetImageUrl(),
 		MinPrice:      &minPrice,
 		SaleStartTime: saleStartTime,
 		LimitPerUser:  s.GetLimitPerUser(),
 		Categories:    categories,
 		ShowTimes:     showTimes,
 	}, nil
+}
+
+// toProgramDetailHit 把 pb 节目详情翻译为领域命中：详情字段是摘要的超集，复用摘要翻译
+func toProgramDetailHit(d *pb.ProgramDetail) (*vo.ProgramHit, error) {
+	return toProgramHit(&pb.ProgramSummary{
+		ProgramId:     d.GetProgramId(),
+		Title:         d.GetTitle(),
+		Description:   d.GetDescription(),
+		City:          d.GetCity(),
+		Venue:         d.GetVenue(),
+		Artists:       d.GetArtists(),
+		Genres:        d.GetGenres(),
+		Listed:        d.GetListed(),
+		ImageUrl:      d.GetImageUrl(),
+		SaleStartTime: d.GetSaleStartTime(),
+		LimitPerUser:  d.GetLimitPerUser(),
+		ShowTime:      d.GetShowTime(),
+		MinPrice:      d.GetMinPrice(),
+		MaxPrice:      d.GetMaxPrice(),
+		ShowTimes:     d.GetShowTimes(),
+		Categories:    d.GetCategories(),
+	})
 }

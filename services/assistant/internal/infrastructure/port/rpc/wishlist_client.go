@@ -5,8 +5,6 @@ import (
 	"slices"
 
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/status"
 
 	"github.com/swiftbit/ticketing-platform/pkg/common"
 	pb "github.com/swiftbit/ticketing-platform/pkg/grpc/gen/user"
@@ -31,13 +29,10 @@ func NewWishlistClientFromConn(conn *grpc.ClientConn) *WishlistClientImpl {
 	return NewWishlistClient(pb.NewUserClient(conn))
 }
 
-// ListWishlist 取用户收藏的节目 ID；未实现时返回 nil 信号表示该路不可用
+// ListWishlist 取用户收藏的节目 ID；任何错误统一上抛由 SignalLoader 降级
 func (c *WishlistClientImpl) ListWishlist(ctx context.Context, userId int64, limit int) (*vo.FavoriteSignals, error) {
 	resp, err := c.client.ListWishlist(ctx, &pb.ListWishlistReq{UserId: userId, Limit: int32(limit)})
 	if err != nil {
-		if status.Code(err) == codes.Unimplemented {
-			return nil, nil
-		}
 		return nil, common.ErrUnavailable.Wrap(err)
 	}
 	if resp.GetCode() != 0 {

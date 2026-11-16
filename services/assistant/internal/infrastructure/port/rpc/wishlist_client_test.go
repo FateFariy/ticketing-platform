@@ -71,12 +71,13 @@ func TestWishlistClientBizError(t *testing.T) {
 	}
 }
 
-// TestWishlistClientUnimplemented 断言未实现时归为信号不可用
+// TestWishlistClientUnimplemented 断言未实现也映射为不可用，由 SignalLoader 降级
 func TestWishlistClientUnimplemented(t *testing.T) {
-	signals, err := NewWishlistClient(&fakeUserClient{err: status.Error(codes.Unimplemented, "未实现")}).
+	_, err := NewWishlistClient(&fakeUserClient{err: status.Error(codes.Unimplemented, "未实现")}).
 		ListWishlist(context.Background(), 12, 50)
-	if err != nil || signals != nil {
-		t.Errorf("未实现应返回 (nil, nil)，实际 (%+v, %v)", signals, err)
+	var bizErr *common.BizError
+	if !errors.As(err, &bizErr) || bizErr.Code != common.ErrUnavailable.Code {
+		t.Errorf("未实现应映射为 %d，实际 %v", common.ErrUnavailable.Code, err)
 	}
 }
 
