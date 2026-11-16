@@ -9,17 +9,20 @@ import (
 
 	"github.com/swiftbit/ticketing-platform/pkg/common"
 	"github.com/swiftbit/ticketing-platform/pkg/utils"
+	"github.com/swiftbit/ticketing-platform/services/assistant/internal/domain/model/enum"
 )
 
 // ProgramHit 节目检索命中：program 服务返回的节目属性、场次与票档余量快照
 type ProgramHit struct {
 	ProgramId     int64            `json:"programId"`     // 节目 ID
 	Name          string           `json:"name"`          // 节目名
+	Description   string           `json:"description"`   // 节目简介全文
 	City          string           `json:"city"`          // 城市
 	Venue         string           `json:"venue"`         // 场馆
 	Artists       []string         `json:"artists"`       // 艺人
 	Genres        []string         `json:"genres"`        // 类型
 	Listed        bool             `json:"listed"`        // 是否上架
+	ImageUrl      string           `json:"imageUrl"`      // 节目海报图 URL
 	MinPrice      *common.Decimal  `json:"minPrice"`      // 最低价（元）
 	SaleStartTime time.Time        `json:"saleStartTime"` // 开售时间
 	LimitPerUser  int32            `json:"limitPerUser"`  // 节目级限购，仅展示
@@ -70,43 +73,58 @@ func (h *ProgramHit) EarliestShowTime() (time.Time, bool) {
 	return earliest, found
 }
 
-// ToCard 取可见票档中余量优先、价格最低、场次最早者生成节目卡；无有效票档返回 nil
+// programCardDescriptionLimit 节目卡简介的 rune 截断上限
+const programCardDescriptionLimit = 100
+
+// ToCard 取可见票档中余量优先、价格最低、场次最早者生成事件节目卡；无有效票档返回 nil
 func (h *ProgramHit) ToCard() *ProgramCard {
-	categories := utils.Filter(h.Categories, func(c *CategoryItem) bool {
-		return c != nil
-	})
-	if len(categories) == 0 {
-		return nil
+	return &ProgramCard{
+		ProgramCardBase: h.cardBase(),
+		ImageUrl:        h.ImageUrl,
+		DeepLink:        fmt.Sprintf("/programs/%d", h.ProgramId),
 	}
+}
+
+// ToModelCard 生成模型节目卡：共用事实与事件卡同源，追加艺人集合与内联推荐理由；无有效票档返回 nil
+func (h *ProgramHit) ToModelCard(signals []enum.RecommendSignal) *ModelProgramCard {
+	return &ModelProgramCard{
+		ProgramCardBase:  h.cardBase(),
+		Artists:          utils.NonNil(h.Artists),
+		RecommendSignals: utils.NonNil(signals),
+	}
+}
+
+// cardBase 按票档优先序取首条可见票档生成共用事实；无有效票档返回 nil
+func (h *ProgramHit) cardBase() *ProgramCardBase {
+	categories := slices.Clone(h.Categories)
 	slices.SortFunc(categories, h.pickCategory)
 	first := categories[0]
 	showTime, _ := h.ShowTimeOf(first.ShowTimeId)
-	return &ProgramCard{
-		ProgramId:  h.ProgramId,
-		CategoryId: first.CategoryId,
-		Title:      h.Name,
-		City:       h.City,
-		Venue:      h.Venue,
-		ShowTime:   utils.FormatDateTime(showTime),
-		MinPrice:   utils.ClonePointer(first.Price),
-		MaxPrice:   utils.ClonePointer(maxVisiblePrice(categories)),
-		HasRemain:  first.Remain > 0,
-		DeepLink:   fmt.Sprintf("/programs/%d?categoryId=%d", h.ProgramId, first.CategoryId),
+	return &ProgramCardBase{
+		ProgramId:   h.ProgramId,
+		Title:       h.Name,
+		Description: utils.ClipHead(h.Description, programCardDescriptionLimit),
+		City:        h.City,
+		Venue:       h.Venue,
+		ShowTime:    utils.FormatDateTime(showTime),
+		MinPrice:    first.Price,
+		MaxPrice:    h.maxVisiblePrice(),
+		HasRemain:   slices.ContainsFunc(categories, func(item *CategoryItem) bool { return item.Remain > 0 }),
 	}
 }
 
 // maxVisiblePrice 取可见票档中的最高价；全部缺失价格时返回 nil
-func maxVisiblePrice(categories []*CategoryItem) *common.Decimal {
-	maxPrice := common.NewFromInt(0)
-	for _, category := range categories {
-		if category == nil || category.Price == nil {
+func (h *ProgramHit) maxVisiblePrice() *common.Decimal {
+	var maxPrice *common.Decimal
+	for _, category := range h.Categories {
+		if category.Price == nil {
 			continue
 		}
-		if category.Price.GreaterThan(maxPrice) {
-			maxPrice = *category.Price
+		if maxPrice == nil || category.Price.GreaterThan(*maxPrice) {
+			maxPrice = category.Price
 		}
 	}
-	return &maxPrice
+	return maxPrice
 }
 
 // pickCategory 票档优先序：余量优先，其次价格升序（缺失最后），最后场次更早
@@ -170,7 +188,7 @@ type ShowTimeBrief struct {
 	ShowTime   time.Time `json:"showTime"`   // 演出时间
 }
 
-// ProgramQuery assistant 侧的节目检索入参，已完成标签到检索维度的下推
+// ProgramQuery 节目检索入参，已完成标签到检索维度的下推
 type ProgramQuery struct {
 	Keyword     string          `json:"keyword"`              // 标题子串
 	City        string          `json:"city,omitempty"`       // 城市

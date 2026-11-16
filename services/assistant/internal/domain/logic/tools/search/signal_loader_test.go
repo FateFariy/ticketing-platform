@@ -64,6 +64,10 @@ func (f *signalFakePrograms) ListPrograms(_ context.Context, _ []int64) ([]*vo.P
 	return f.hits, nil
 }
 
+func (f *signalFakePrograms) GetProgramDetail(_ context.Context, _ int64) (*vo.ProgramHit, error) {
+	return nil, nil
+}
+
 // signalFakeCache 信号缓存替身
 type signalFakeCache struct {
 	favorite *vo.FavoriteSignals

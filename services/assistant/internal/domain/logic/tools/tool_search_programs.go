@@ -23,12 +23,11 @@ type SearchProgramsInput struct {
 	ExcludeProgramIds []int64       `json:"excludeProgramIds,omitempty" jsonschema_description:"相似推荐时排除当前节目"`
 }
 
-// SearchProgramsOutput 模型可见视图：节目卡、推荐理由标签、放宽事实与终答转述依据
+// SearchProgramsOutput 模型可见视图：模型节目卡、放宽事实与终答转述依据
 type SearchProgramsOutput struct {
-	ProgramCards       []*vo.ProgramCard         `json:"programCards,omitempty"`
-	RecommendReasons   []*search.RecommendReason `json:"recommendReasons,omitempty"`   // 与节目卡同序的推荐理由标签
-	Relaxation         *vo.Relaxation            `json:"relaxation"`                   // 本轮供给调节结果，未放宽时 steps 为空数组
-	DroppedConstraints []enum.Slot               `json:"droppedConstraints,omitempty"` // 终答据此确定性转述被丢弃的约束
+	ProgramCards       []*vo.ModelProgramCard `json:"programCards,omitempty"`
+	Relaxation         *vo.Relaxation         `json:"relaxation"`                   // 本轮供给调节结果，未放宽时 steps 为空数组
+	DroppedConstraints []enum.Slot            `json:"droppedConstraints,omitempty"` // 终答据此确定性转述被丢弃的约束
 }
 
 // SearchProgramsTool 自然语言演出检索：模型入参映射为领域端口入参，结果组装双视图
@@ -71,21 +70,27 @@ func (t *SearchProgramsTool) Invoke(ctx context.Context, in *SearchProgramsInput
 	return buildOutput(out)
 }
 
-// buildOutput 构造双视图：事件侧携带生效条件与排序解释，模型侧只投影节目卡、推荐理由标签与放宽事实
+// buildOutput 构造双视图：由同一批命中投影事件卡与模型卡，事件侧携带生效条件与排序解释，模型侧只投影模型节目卡、放宽事实与终答转述依据
 func buildOutput(out *search.SearchOutput) (*ToolOutput, error) {
+	eventCards := make([]*vo.ProgramCard, 0, len(out.Hits))
+	modelCards := make([]*vo.ModelProgramCard, 0, len(out.Hits))
+	out.Hits = utils.Filter(out.Hits, func(hit *vo.ProgramHit) bool { return len(hit.Categories) > 0 })
+	for i, hit := range out.Hits {
+		eventCards = append(eventCards, hit.ToCard())
+		modelCards = append(modelCards, hit.ToModelCard(out.RankReasons[i].ToRecommendSignals()))
+	}
 	result := &vo.SearchProgramsResult{
 		ToolPayload:        vo.ToolPayload{Tool: searchProgramsToolName},
-		ProgramCards:       utils.NonNil(out.ProgramCards),
+		ProgramCards:       eventCards,
 		AppliedSpec:        out.AppliedSpec,
 		RankReasons:        out.RankReasons,
 		Relaxation:         out.Relaxation,
 		DroppedConstraints: utils.NonNil(out.DroppedConstraints),
 	}
 	view := &SearchProgramsOutput{
-		ProgramCards:       out.ProgramCards,
-		RecommendReasons:   utils.Map(out.RankReasons, search.ToRecommendation),
+		ProgramCards:       modelCards,
 		Relaxation:         out.Relaxation,
 		DroppedConstraints: out.DroppedConstraints,
 	}
-	return NewToolOutputWithModel(result, view)
+	return NewToolOutputWithModel(view, result)
 }

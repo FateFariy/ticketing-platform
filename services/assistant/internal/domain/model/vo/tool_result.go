@@ -29,6 +29,11 @@ type SearchProgramsResult struct {
 	DroppedConstraints []enum.Slot    `json:"droppedConstraints"`    // 本轮被丢弃的约束槽位，无丢弃时为空数组
 }
 
+// ProgramDetailResult 节目详情工具的结果载荷：只携带工具名，详情只走模型视图
+type ProgramDetailResult struct {
+	ToolPayload
+}
+
 // RememberPreferenceItemResult 记忆写入的单条结果
 type RememberPreferenceItemResult struct {
 	Slot    string `json:"slot"`             // 偏好槽位

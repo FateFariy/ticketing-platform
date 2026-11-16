@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -36,6 +37,10 @@ func (f *toolFakeQuery) SearchPrograms(_ context.Context, q *vo.ProgramQuery) ([
 }
 
 func (f *toolFakeQuery) ListPrograms(_ context.Context, _ []int64) ([]*vo.ProgramHit, error) {
+	return nil, nil
+}
+
+func (f *toolFakeQuery) GetProgramDetail(_ context.Context, _ int64) (*vo.ProgramHit, error) {
 	return nil, nil
 }
 
@@ -389,30 +394,134 @@ func TestSearchPrograms_ViewSeparation(t *testing.T) {
 		t.Fatalf("事件载荷不应包含过滤明细: %s", data)
 	}
 	var view struct {
-		ProgramCards       []*vo.ProgramCard         `json:"programCards"`
-		RecommendReasons   []*search.RecommendReason `json:"recommendReasons"`
-		Relaxation         *vo.Relaxation            `json:"relaxation"`
-		DroppedConstraints []enum.Slot               `json:"droppedConstraints"`
+		ProgramCards       []*vo.ModelProgramCard `json:"programCards"`
+		Relaxation         *vo.Relaxation         `json:"relaxation"`
+		DroppedConstraints []enum.Slot            `json:"droppedConstraints"`
 	}
 	if err := json.Unmarshal([]byte(out.ModelView), &view); err != nil {
 		t.Fatalf("模型视图反序列化失败: %v", err)
 	}
-	if len(view.ProgramCards) != 5 || len(view.RecommendReasons) != 5 {
-		t.Fatalf("模型视图应含 5 张节目卡与 5 组推荐理由标签: %s", out.ModelView)
+	if len(view.ProgramCards) != 5 {
+		t.Fatalf("模型视图应含 5 张节目卡: %s", out.ModelView)
 	}
 	if view.Relaxation == nil || view.Relaxation.Outcome != vo.RelaxOutcomeMet || len(view.Relaxation.Steps) != 0 {
 		t.Fatalf("模型视图应携带与事件同源的放宽事实: %s", out.ModelView)
 	}
-	for i, reason := range view.RecommendReasons {
-		if reason.ProgramId != view.ProgramCards[i].ProgramId {
-			t.Fatalf("第 %d 组推荐理由标签与节目卡不同序: %d vs %d",
-				i, reason.ProgramId, view.ProgramCards[i].ProgramId)
+	for i, card := range view.ProgramCards {
+		shared := result.ProgramCards[i]
+		if card.ProgramId != shared.ProgramId || card.Title != shared.Title || card.City != shared.City ||
+			card.Venue != shared.Venue || card.ShowTime != shared.ShowTime || card.HasRemain != shared.HasRemain {
+			t.Fatalf("第 %d 张模型卡与事件卡共享字段不一致: %+v vs %+v", i, card, shared)
 		}
 	}
-	for _, forbidden := range []string{"filteredOut", "appliedSpec", "rankReasons", "score", "availability"} {
+	for _, forbidden := range []string{"filteredOut", "appliedSpec", "rankReasons", "score", "availability", "recommendReasons"} {
 		if strings.Contains(out.ModelView, forbidden) {
 			t.Fatalf("模型视图不应包含 %s", forbidden)
 		}
+	}
+}
+
+// TestBuildOutput_DualViews 断言同一批命中投影出双视图：模型卡内联标签与艺人，事件卡保留导航字段且不含模型字段
+func TestBuildOutput_DualViews(t *testing.T) {
+	one := common.NewFromInt(1)
+	tests := []struct {
+		name        string
+		hit         *vo.ProgramHit
+		reason      *vo.RankReason
+		wantSignals []enum.RecommendSignal
+		wantArtists []string
+	}{
+		{
+			name:   "四路信号命中且艺人非空",
+			hit:    toolHit(1, []string{"话剧"}, []string{"周深"}),
+			reason: &vo.RankReason{ProgramId: 1, Relevance: one, Favorite: one, History: one, Preference: one},
+			wantSignals: []enum.RecommendSignal{
+				enum.RecommendSignalRelevance, enum.RecommendSignalFavorite,
+				enum.RecommendSignalHistory, enum.RecommendSignalPreference,
+			},
+			wantArtists: []string{"周深"},
+		},
+		{
+			name:        "无偏好证据且无艺人",
+			hit:         toolHit(2, []string{"话剧"}, nil),
+			reason:      &vo.RankReason{ProgramId: 2, Availability: one},
+			wantSignals: []enum.RecommendSignal{},
+			wantArtists: []string{},
+		},
+	}
+	for _, testCase := range tests {
+		t.Run(testCase.name, func(t *testing.T) {
+			out, err := buildOutput(&search.SearchOutput{
+				Hits:               []*vo.ProgramHit{testCase.hit},
+				RankReasons:        []*vo.RankReason{testCase.reason},
+				Relaxation:         &vo.Relaxation{Steps: []*vo.RelaxStep{}},
+				DroppedConstraints: []enum.Slot{},
+			})
+			if err != nil {
+				t.Fatalf("构造双视图失败: %v", err)
+			}
+			event := searchPayload(t, out)
+			if len(event.ProgramCards) != 1 || len(event.RankReasons) != 1 {
+				t.Fatalf("事件视图应含 1 张节目卡与 1 条排序解释: %+v", event)
+			}
+			eventCard := event.ProgramCards[0]
+			wantDeepLink := fmt.Sprintf("/programs/%d", eventCard.ProgramId)
+			if eventCard.DeepLink != wantDeepLink {
+				t.Fatalf("事件卡深链应为 %s，实际 %s", wantDeepLink, eventCard.DeepLink)
+			}
+			eventJSON, err := json.Marshal(eventCard)
+			if err != nil {
+				t.Fatalf("序列化事件卡失败: %v", err)
+			}
+			for _, forbidden := range []string{"artists", "recommendSignals"} {
+				if strings.Contains(string(eventJSON), forbidden) {
+					t.Fatalf("事件卡不应包含模型字段 %s: %s", forbidden, eventJSON)
+				}
+			}
+			// 事件卡键集合：共用事实 + 导航参数，共 11 个键
+			eventFields := map[string]json.RawMessage{}
+			if err := json.Unmarshal(eventJSON, &eventFields); err != nil {
+				t.Fatalf("事件卡键集合解析失败: %v", err)
+			}
+			wantKeys := []string{"programId", "title", "description", "city", "venue", "showTime",
+				"minPrice", "maxPrice", "hasRemain", "imageUrl", "deepLink"}
+			if len(eventFields) != len(wantKeys) {
+				t.Fatalf("事件卡键数量应为 %d，实际 %d: %s", len(wantKeys), len(eventFields), eventJSON)
+			}
+			for _, key := range wantKeys {
+				if _, ok := eventFields[key]; !ok {
+					t.Fatalf("事件卡缺少键 %s: %s", key, eventJSON)
+				}
+			}
+
+			var view struct {
+				ProgramCards []*vo.ModelProgramCard `json:"programCards"`
+			}
+			if err := json.Unmarshal([]byte(out.ModelView), &view); err != nil {
+				t.Fatalf("模型视图反序列化失败: %v", err)
+			}
+			if len(view.ProgramCards) != 1 {
+				t.Fatalf("模型视图应含 1 张节目卡: %s", out.ModelView)
+			}
+			modelCard := view.ProgramCards[0]
+			if modelCard.ProgramId != eventCard.ProgramId || modelCard.Title != eventCard.Title ||
+				modelCard.Description != eventCard.Description || modelCard.City != eventCard.City ||
+				modelCard.Venue != eventCard.Venue || modelCard.ShowTime != eventCard.ShowTime ||
+				modelCard.HasRemain != eventCard.HasRemain {
+				t.Fatalf("两视图共享字段取值不一致: %+v vs %+v", modelCard, eventCard)
+			}
+			if !slices.Equal(modelCard.Artists, testCase.wantArtists) {
+				t.Fatalf("模型卡艺人取值不符: got %v want %v", modelCard.Artists, testCase.wantArtists)
+			}
+			if modelCard.RecommendSignals == nil || !slices.Equal(modelCard.RecommendSignals, testCase.wantSignals) {
+				t.Fatalf("模型卡推荐理由标签不符: got %v want %v", modelCard.RecommendSignals, testCase.wantSignals)
+			}
+			for _, forbidden := range []string{"categoryId", "deepLink", "recommendReasons"} {
+				if strings.Contains(out.ModelView, forbidden) {
+					t.Fatalf("模型视图不应包含 %s: %s", forbidden, out.ModelView)
+				}
+			}
+		})
 	}
 }
 

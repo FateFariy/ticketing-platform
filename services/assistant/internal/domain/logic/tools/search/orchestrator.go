@@ -34,13 +34,13 @@ type SearchInput struct {
 	ExcludeProgramIds []int64       // 相似推荐时排除的节目
 }
 
-// SearchOutput 检索推荐端口出参：事件侧事实，视图差异由工具层投影产生
+// SearchOutput 检索推荐端口出参：领域事实，视图差异由工具层投影产生
 type SearchOutput struct {
-	ProgramCards       []*vo.ProgramCard // 节目卡
-	AppliedSpec        *vo.AppliedSpec   // 本轮生效条件
-	RankReasons        []*vo.RankReason  // 排序解释，与节目卡同序
-	Relaxation         *vo.Relaxation    // 本轮供给调节结果
-	DroppedConstraints []enum.Slot       // 本轮被丢弃的约束槽位
+	Hits               []*vo.ProgramHit // 排序并截断后的命中
+	AppliedSpec        *vo.AppliedSpec  // 本轮生效条件
+	RankReasons        []*vo.RankReason // 排序解释，与命中同序
+	Relaxation         *vo.Relaxation   // 本轮供给调节结果
+	DroppedConstraints []enum.Slot      // 本轮被丢弃的约束槽位
 }
 
 // ProgramSearcher 检索能力契约：领域内部能力
@@ -146,17 +146,14 @@ func (m *Orchestrator) Search(ctx context.Context, in *SearchInput) (*SearchOutp
 	ranked, reasons := m.ranker.Rank(rankInput)
 	ranked, reasons = m.finalizeRanking(ranked, reasons, spec, relaxation)
 	m.baselines.Save(ctx, in.ConversationId, spec.ToBaseline())
-	cards := utils.Map(ranked, func(hit *vo.ProgramHit) *vo.ProgramCard {
-		return hit.ToCard()
-	})
-	return newOutput(cards, reasons, relaxation, spec.ToApplied(), dropped), nil
+	return newOutput(ranked, reasons, relaxation, spec.ToApplied(), dropped), nil
 }
 
 // finalizeRanking 排序后处理：城市圈放宽时按本城优先稳定分组，再截断到本轮检索条数上界
 func (m *Orchestrator) finalizeRanking(hits []*vo.ProgramHit, reasons []*vo.RankReason,
 	spec *SearchSpec, relaxation *vo.Relaxation) ([]*vo.ProgramHit, []*vo.RankReason) {
 	// 城市圈放宽时主城优先分组依据内部匹配值，未解析时回退原话
-	if relaxation != nil && slices.ContainsFunc(relaxation.Steps, func(step *vo.RelaxStep) bool {
+	if slices.ContainsFunc(relaxation.Steps, func(step *vo.RelaxStep) bool {
 		return step.Dim == relaxCityRing
 	}) {
 		hits, reasons = groupMainCityFirst(hits, reasons, normalizeCity(spec.QueryCity()))
@@ -171,7 +168,7 @@ func (m *Orchestrator) similar(ctx context.Context, spec *SearchSpec, dropped []
 	genreTags := selectTags(spec.Tags, enum.TagKindGenre, enum.TagPolarityInclude)
 
 	var (
-		cards   []*vo.ProgramCard
+		hits    []*vo.ProgramHit
 		reasons []*vo.RankReason
 	)
 	selected := make([]int64, 0, similarCardLimit)
@@ -183,15 +180,12 @@ func (m *Orchestrator) similar(ctx context.Context, spec *SearchSpec, dropped []
 		ranked, phaseReasons := m.ranker.Rank(&RankInput{
 			Hits: passed, Spec: phaseSpec, Favorite: signals.Favorite, Watch: signals.Watch,
 		})
-		phaseCards := utils.Map(ranked, func(hit *vo.ProgramHit) *vo.ProgramCard {
-			return hit.ToCard()
-		})
-		phaseCards = utils.Limit(phaseCards, similarCardLimit-len(cards))
-		phaseReasons = utils.Limit(phaseReasons, len(phaseCards))
-		cards = append(cards, phaseCards...)
+		phaseHits := utils.Limit(ranked, similarCardLimit-len(hits))
+		phaseReasons = utils.Limit(phaseReasons, len(phaseHits))
+		hits = append(hits, phaseHits...)
 		reasons = append(reasons, phaseReasons...)
-		selected = append(selected, utils.Map(phaseCards, func(card *vo.ProgramCard) int64 {
-			return card.ProgramId
+		selected = append(selected, utils.Map(phaseHits, func(hit *vo.ProgramHit) int64 {
+			return hit.ProgramId
 		})...)
 		return nil
 	}
@@ -202,7 +196,7 @@ func (m *Orchestrator) similar(ctx context.Context, spec *SearchSpec, dropped []
 			return nil, err
 		}
 	}
-	if len(cards) < similarCardLimit && len(genreTags) > 0 {
+	if len(hits) < similarCardLimit && len(genreTags) > 0 {
 		phaseSpec := similarPhaseSpec(spec, genreTags)
 		phaseSpec.ExcludeProgramIds = utils.AppendUnique(phaseSpec.ExcludeProgramIds, selected...)
 		if err := collect(phaseSpec); err != nil {
@@ -214,7 +208,7 @@ func (m *Orchestrator) similar(ctx context.Context, spec *SearchSpec, dropped []
 			return nil, err
 		}
 	}
-	return newOutput(cards, reasons, metRelaxation(0), spec.ToApplied(), dropped), nil
+	return newOutput(hits, reasons, metRelaxation(0), spec.ToApplied(), dropped), nil
 }
 
 // runSearch 下推检索并按阈值判定供给：低于阈值先翻倍重查到上限，仍不足才逐级放宽；
@@ -258,10 +252,10 @@ func metRelaxation(threshold int32) *vo.Relaxation {
 	return &vo.Relaxation{Threshold: int(threshold), Outcome: vo.RelaxOutcomeMet, Steps: []*vo.RelaxStep{}}
 }
 
-func newOutput(cards []*vo.ProgramCard, reasons []*vo.RankReason,
+func newOutput(hits []*vo.ProgramHit, reasons []*vo.RankReason,
 	relaxation *vo.Relaxation, applied *vo.AppliedSpec, dropped []enum.Slot) *SearchOutput {
 	return &SearchOutput{
-		ProgramCards:       cards,
+		Hits:               hits,
 		AppliedSpec:        applied,
 		RankReasons:        reasons,
 		Relaxation:         relaxation,

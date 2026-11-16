@@ -129,7 +129,7 @@ func (l *SignalLoader) Load(ctx context.Context, userId int64) *BehaviorSignals 
 			return &BehaviorSignals{}
 		}
 		for _, hit := range hits {
-			if hit != nil && hit.Listed {
+			if hit.Listed {
 				byId[hit.ProgramId] = hit
 			}
 		}

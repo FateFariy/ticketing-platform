@@ -81,10 +81,12 @@ func TestConstraintFilter_ProgramVisible(t *testing.T) {
 				hit.SaleStartTime = future
 				return hit
 			}(),
+			spec: &SearchSpec{},
 		},
 		{
 			name:        "零值开售时间视为已开售",
 			hit:         baseHit(),
+			spec:        &SearchSpec{},
 			wantVisible: true,
 		},
 		{
@@ -107,6 +109,7 @@ func TestConstraintFilter_ProgramVisible(t *testing.T) {
 				return hit
 			}(),
 			cities: []string{"上海", " 杭州 "},
+			spec:   &SearchSpec{},
 		},
 		{
 			name: "城市匹配忽略大小写与空白",
@@ -116,6 +119,7 @@ func TestConstraintFilter_ProgramVisible(t *testing.T) {
 				return hit
 			}(),
 			cities:      []string{"Shanghai"},
+			spec:        &SearchSpec{},
 			wantVisible: true,
 		},
 		{
@@ -125,6 +129,7 @@ func TestConstraintFilter_ProgramVisible(t *testing.T) {
 				hit.City = "北京"
 				return hit
 			}(),
+			spec:        &SearchSpec{},
 			wantVisible: true,
 		},
 		{
@@ -426,32 +431,34 @@ func TestToCards(t *testing.T) {
 			name: "价格升序取首条",
 			hits: []*vo.ProgramHit{baseHit()},
 			want: []*vo.ProgramCard{{
-				ProgramId:  1,
-				CategoryId: 102,
-				Title:      "话剧A",
-				City:       "上海",
-				Venue:      "上海大剧院",
-				ShowTime:   "2026-11-14 19:30:00",
-				MinPrice:   filterTestPrice("280"),
-				MaxPrice:   filterTestPrice("380"),
-				HasRemain:  true,
-				DeepLink:   "/programs/1?categoryId=102",
+				ProgramCardBase: &vo.ProgramCardBase{
+					ProgramId: 1,
+					Title:     "话剧A",
+					City:      "上海",
+					Venue:     "上海大剧院",
+					ShowTime:  "2026-11-14 19:30:00",
+					MinPrice:  filterTestPrice("280"),
+					MaxPrice:  filterTestPrice("380"),
+					HasRemain: true,
+				},
+				DeepLink: "/programs/1",
 			}},
 		},
 		{
 			name: "同价按场次时间升序",
 			hits: []*vo.ProgramHit{samePrice()},
 			want: []*vo.ProgramCard{{
-				ProgramId:  2,
-				CategoryId: 202,
-				Title:      "音乐会B",
-				City:       "北京",
-				Venue:      "中山音乐堂",
-				ShowTime:   "2026-11-14 14:00:00",
-				MinPrice:   filterTestPrice("300"),
-				MaxPrice:   filterTestPrice("300"),
-				HasRemain:  true,
-				DeepLink:   "/programs/2?categoryId=202",
+				ProgramCardBase: &vo.ProgramCardBase{
+					ProgramId: 2,
+					Title:     "音乐会B",
+					City:      "北京",
+					Venue:     "中山音乐堂",
+					ShowTime:  "2026-11-14 14:00:00",
+					MinPrice:  filterTestPrice("300"),
+					MaxPrice:  filterTestPrice("300"),
+					HasRemain: true,
+				},
+				DeepLink: "/programs/2",
 			}},
 		},
 		{
@@ -466,14 +473,15 @@ func TestToCards(t *testing.T) {
 				},
 			}},
 			want: []*vo.ProgramCard{{
-				ProgramId:  3,
-				CategoryId: 301,
-				Title:      "话剧C",
-				ShowTime:   "2026-11-14 14:00:00",
-				MinPrice:   filterTestPrice("300"),
-				MaxPrice:   filterTestPrice("300"),
-				HasRemain:  true,
-				DeepLink:   "/programs/3?categoryId=301",
+				ProgramCardBase: &vo.ProgramCardBase{
+					ProgramId: 3,
+					Title:     "话剧C",
+					ShowTime:  "2026-11-14 14:00:00",
+					MinPrice:  filterTestPrice("300"),
+					MaxPrice:  filterTestPrice("300"),
+					HasRemain: true,
+				},
+				DeepLink: "/programs/3",
 			}},
 		},
 		{
@@ -488,14 +496,15 @@ func TestToCards(t *testing.T) {
 				},
 			}},
 			want: []*vo.ProgramCard{{
-				ProgramId:  4,
-				CategoryId: 402,
-				Title:      "话剧D",
-				ShowTime:   "2026-11-14 14:00:00",
-				MinPrice:   filterTestPrice("150"),
-				MaxPrice:   filterTestPrice("150"),
-				HasRemain:  true,
-				DeepLink:   "/programs/4?categoryId=402",
+				ProgramCardBase: &vo.ProgramCardBase{
+					ProgramId: 4,
+					Title:     "话剧D",
+					ShowTime:  "2026-11-14 14:00:00",
+					MinPrice:  filterTestPrice("150"),
+					MaxPrice:  filterTestPrice("150"),
+					HasRemain: true,
+				},
+				DeepLink: "/programs/4",
 			}},
 		},
 		{
@@ -507,12 +516,13 @@ func TestToCards(t *testing.T) {
 				Categories: []*vo.CategoryItem{{CategoryId: 501, Remain: 4, ShowTimeId: 51}},
 			}},
 			want: []*vo.ProgramCard{{
-				ProgramId:  5,
-				CategoryId: 501,
-				Title:      "话剧E",
-				ShowTime:   "2026-11-14 14:00:00",
-				HasRemain:  true,
-				DeepLink:   "/programs/5?categoryId=501",
+				ProgramCardBase: &vo.ProgramCardBase{
+					ProgramId: 5,
+					Title:     "话剧E",
+					ShowTime:  "2026-11-14 14:00:00",
+					HasRemain: true,
+				},
+				DeepLink: "/programs/5",
 			}},
 		},
 		{
@@ -527,14 +537,15 @@ func TestToCards(t *testing.T) {
 				},
 			}},
 			want: []*vo.ProgramCard{{
-				ProgramId:  6,
-				CategoryId: 602,
-				Title:      "话剧F",
-				ShowTime:   "2026-11-14 14:00:00",
-				MinPrice:   filterTestPrice("300"),
-				MaxPrice:   filterTestPrice("300"),
-				HasRemain:  true,
-				DeepLink:   "/programs/6?categoryId=602",
+				ProgramCardBase: &vo.ProgramCardBase{
+					ProgramId: 6,
+					Title:     "话剧F",
+					ShowTime:  "2026-11-14 14:00:00",
+					MinPrice:  filterTestPrice("300"),
+					MaxPrice:  filterTestPrice("300"),
+					HasRemain: true,
+				},
+				DeepLink: "/programs/6",
 			}},
 		},
 	}
@@ -580,16 +591,17 @@ func TestFilterThenToCards_Recompute(t *testing.T) {
 		return hit.ToCard()
 	})
 	want := &vo.ProgramCard{
-		ProgramId:  8,
-		CategoryId: 813,
-		Title:      "话剧G",
-		City:       "上海",
-		Venue:      "上海大剧院",
-		ShowTime:   "2026-11-14 19:30:00",
-		MinPrice:   filterTestPrice("190"),
-		MaxPrice:   filterTestPrice("260"),
-		HasRemain:  true,
-		DeepLink:   "/programs/8?categoryId=813",
+		ProgramCardBase: &vo.ProgramCardBase{
+			ProgramId: 8,
+			Title:     "话剧G",
+			City:      "上海",
+			Venue:     "上海大剧院",
+			ShowTime:  "2026-11-14 19:30:00",
+			MinPrice:  filterTestPrice("190"),
+			MaxPrice:  filterTestPrice("260"),
+			HasRemain: true,
+		},
+		DeepLink: "/programs/8",
 	}
 	if len(cards) != 1 || !reflect.DeepEqual(cards[0], want) {
 		t.Fatalf("重算后的节目卡不符: got %+v, want %+v", cards, want)

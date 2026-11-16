@@ -87,7 +87,7 @@ func (u UserPreferences) recallBlock() string {
 	}
 	values := make(map[enum.Slot][]string, len(recallDimensions))
 	for _, preference := range u {
-		value := utils.BlankToDefault(preference.Value, preference.Content)
+		value := utils.BlankToDefault(preference.Content, preference.Value)
 		if value == "" {
 			continue
 		}

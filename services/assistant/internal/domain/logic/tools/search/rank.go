@@ -236,7 +236,7 @@ func (r *Ranker) tagMatched(hit *vo.ProgramHit, tag vo.TagCondition) bool {
 // availability 可售性：任一可见票档余量大于 0 记 1.0
 func (r *Ranker) availability(hit *vo.ProgramHit, _ *SearchSpec) common.Decimal {
 	for _, category := range hit.Categories {
-		if category != nil && category.Remain > 0 {
+		if category.Remain > 0 {
 			return rankSignalOne
 		}
 	}

@@ -30,6 +30,9 @@ type ProgramQueryClient interface {
 
 	// ListPrograms 按 ID 批量取回节目，用于行为信号的艺人、类型补齐
 	ListPrograms(ctx context.Context, programIds []int64) ([]*vo.ProgramHit, error)
+
+	// GetProgramDetail 按 ID 查询节目详情，返回含简介全文与实时余量快照的命中
+	GetProgramDetail(ctx context.Context, programId int64) (*vo.ProgramHit, error)
 }
 
 // TagNormalizer 标签归一端口：把记忆取值归一为目录规范值
@@ -44,9 +47,9 @@ type WishlistClient interface {
 	ListWishlist(ctx context.Context, userId int64, limit int) (*vo.FavoriteSignals, error)
 }
 
-// WatchHistoryClient 观看历史只读端口，只消费节目 ID
+// WatchHistoryClient 观看历史只读端口，由已支付订单推导，只消费节目 ID
 type WatchHistoryClient interface {
-	// ListWatchedPrograms 取用户看过的节目 ID
+	// ListWatchedPrograms 由已支付订单推导观看历史，只消费节目 ID
 	ListWatchedPrograms(ctx context.Context, userId int64, limit int) (*vo.WatchSignals, error)
 }
 

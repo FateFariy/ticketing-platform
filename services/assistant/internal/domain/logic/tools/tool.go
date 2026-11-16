@@ -30,14 +30,11 @@ type ToolOutput struct {
 
 // NewToolOutput 由结构化结果派生模型可见文本，保证两份视图恒出一源
 func NewToolOutput(result vo.ToolResultPayload) (*ToolOutput, error) {
-	if result == nil {
-		return nil, errors.New("tools: 工具结果不能为空")
-	}
 	return NewToolOutputWithModel(result, result)
 }
 
 // NewToolOutputWithModel 以独立的模型视图构造双视图：事件侧保留完整载荷，模型侧只序列化传入的精简结构
-func NewToolOutputWithModel(result vo.ToolResultPayload, modelView any) (*ToolOutput, error) {
+func NewToolOutputWithModel(modelView any, result vo.ToolResultPayload) (*ToolOutput, error) {
 	if result == nil {
 		return nil, errors.New("tools: 工具结果不能为空")
 	}

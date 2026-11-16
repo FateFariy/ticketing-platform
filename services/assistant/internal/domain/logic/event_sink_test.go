@@ -56,7 +56,9 @@ func TestEventSinkToolResultSnapshot(t *testing.T) {
 		return enum.RunStatusRunning, nil
 	}, func() {}, clock.now)
 
-	cards := []*vo.ProgramCard{{ProgramId: 11, CategoryId: 2, Title: "测试演出"}}
+	cards := []*vo.ProgramCard{{
+		ProgramCardBase: &vo.ProgramCardBase{ProgramId: 11, Title: "测试演出"},
+	}}
 	dropped := []enum.Slot{enum.SlotTimePref}
 	sinkEmitOK(t, sink, &vo.ToolResult{
 		EventName: "tool.result",
@@ -98,7 +100,7 @@ func TestEventSinkNonSearchResultKeepsCards(t *testing.T) {
 		return enum.RunStatusRunning, nil
 	}, func() {}, clock.now)
 
-	cards := []*vo.ProgramCard{{ProgramId: 21, Title: "检索命中"}}
+	cards := []*vo.ProgramCard{{ProgramCardBase: &vo.ProgramCardBase{ProgramId: 21, Title: "检索命中"}}}
 	sinkEmitOK(t, sink, &vo.ToolResult{
 		EventName: "tool.result",
 		Value:     &vo.SearchProgramsResult{ToolPayload: vo.ToolPayload{Tool: "search_programs"}, ProgramCards: cards},

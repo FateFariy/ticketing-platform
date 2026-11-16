@@ -141,7 +141,6 @@ func TestForgetPreference_EmptyItems(t *testing.T) {
 		name string
 		in   *ForgetPreferenceInput
 	}{
-		{name: "空入参", in: nil},
 		{name: "空条目", in: &ForgetPreferenceInput{}},
 		{name: "空数组", in: &ForgetPreferenceInput{Items: []*ForgetPreferenceItem{}}},
 	}

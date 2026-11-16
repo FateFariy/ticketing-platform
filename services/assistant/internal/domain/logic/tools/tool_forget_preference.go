@@ -84,5 +84,5 @@ func (t *ForgetPreferenceTool) Invoke(ctx context.Context, in *ForgetPreferenceI
 		Items:     payload.Items,
 		Truncated: payload.Truncated,
 	}
-	return NewToolOutputWithModel(payload, view)
+	return NewToolOutputWithModel(view, payload)
 }
