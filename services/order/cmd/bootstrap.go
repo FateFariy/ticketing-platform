@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"time"
 
 	"github.com/zeromicro/go-zero/rest"
 	"google.golang.org/grpc"
@@ -12,34 +13,76 @@ import (
 	"github.com/swiftbit/ticketing-platform/pkg/utils"
 	"github.com/swiftbit/ticketing-platform/services/order/api"
 	"github.com/swiftbit/ticketing-platform/services/order/internal/config"
+	"github.com/swiftbit/ticketing-platform/services/order/internal/domain/logic"
+	"github.com/swiftbit/ticketing-platform/services/order/internal/infrastructure/persistence"
+	"github.com/swiftbit/ticketing-platform/services/order/internal/infrastructure/port/coord"
+	"github.com/swiftbit/ticketing-platform/services/order/internal/infrastructure/port/rpc"
 	orderrpc "github.com/swiftbit/ticketing-platform/services/order/internal/trigger/grpc"
+	"github.com/swiftbit/ticketing-platform/services/order/internal/trigger/handler"
 )
 
-// Build 装配 order 服务依赖（骨架占位：仅 HTTP + gRPC，未接入领域与存储实现）
+// Build 装配 order 服务依赖：配置校验、存储、下游、领域用例与 HTTP/gRPC 入站；任何依赖失败都返回 error（fail-fast）
 func Build(c *config.Config) (*infra.Server, error) {
-	logx.Infof("[order] 配置加载完成")
+	logx.Infof("[order] 配置加载完成，下单策略=%s", c.Order.Strategy)
 
-	// 分片约束校验；ShardCount 必须是 64 的约数
+	// 配置与分片约束校验，非法时拒绝启动
+	if err := c.Order.Validate(); err != nil {
+		return nil, fmt.Errorf("订单配置非法: %w", err)
+	}
 	if err := utils.ValidateShardCount(); err != nil {
 		return nil, fmt.Errorf("分片数非法: %w", err)
 	}
 
-	// Redis 连接（骨架阶段保留，领域/存储实现待补齐）
+	db := infra.NewMySQL(c.Mysql)
+	logx.Infof("[order] MySQL 已连接: %s/%s", c.Mysql.Addr, c.Mysql.DbName)
 	rdb, err := infra.NewRedis(c.Redis)
 	if err != nil {
 		return nil, fmt.Errorf("初始化 Redis 失败: %w", err)
 	}
 	logx.Infof("[order] Redis 已连接: %s", c.Redis.Addr)
+	conn, err := infra.DialGrpc(c.Grpc.ProgramAddr)
+	if err != nil {
+		return nil, fmt.Errorf("连接 program 服务失败: %w", err)
+	}
+	logx.Infof("[order] program gRPC 已连接: %s", c.Grpc.ProgramAddr)
+
+	if c.Grpc.PayAddr == "" {
+		return nil, fmt.Errorf("支付服务地址未配置")
+	}
+	payConn, err := infra.DialGrpc(c.Grpc.PayAddr)
+	if err != nil {
+		return nil, fmt.Errorf("连接 pay 服务失败: %w", err)
+	}
+	logx.Infof("[order] pay gRPC 已连接: %s", c.Grpc.PayAddr)
+
+	tx := infra.NewTxManager(db)
+	repo := persistence.NewTicketOrderRepository(tx)
+	programs := rpc.NewProgramClientFromConn(conn)
+	inventory := programs
+	pay := rpc.NewPayClientFromConn(payConn)
+	lock := coord.NewOrderLocker(rdb)
+	delay := coord.NewDelayQueue(tx, rdb, time.Now)
+	idem := coord.NewIdempotencyGuard(rdb)
+
+	orderLogic, err := logic.NewTicketOrderLogic(repo, inventory, programs, pay, lock, delay, idem,
+		time.Now, c.Order.PayTimeout, c.Order.IdempotentTTL, c.Order.LockTTL, c.Order.Strategy,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("装配订单用例失败: %w", err)
+	}
+	apiImpl := handler.NewOrderService(orderLogic)
 
 	httpSrv := infra.NewHTTPServer(c.Http, func(s *rest.Server) {
-		api.RegisterHandlers(s, struct{}{})
+		api.RegisterHandlers(s, apiImpl)
 	})
-
 	rpcSrv := infra.NewRPCServer(c.Rpc, func(g *grpc.Server) {
-		pb.RegisterOrderServer(g, orderrpc.NewOrderRpcServer())
+		pb.RegisterOrderServer(g, orderrpc.NewOrderRpcServer(orderLogic))
 	})
-	logx.Infof("[order] gRPC 服务监听地址: %s", c.Rpc.ListenOn)
+	logx.Infof("[order] HTTP 监听地址: %s:%d", c.Http.Host, c.Http.Port)
+	logx.Infof("[order] gRPC 监听地址: %s", c.Rpc.ListenOn)
 
-	logx.Infof("[order] 装配完成")
-	return infra.NewServer(httpSrv, rpcSrv, infra.CloserComponent(rdb)), nil
+	// 聚合生命周期组件：进程退出时按逆序关闭各组件
+	server := infra.NewServer(httpSrv, rpcSrv, infra.CloserComponent(rdb), infra.CloserComponent(conn), infra.CloserComponent(payConn), infra.SqlCloser(db))
+
+	return server, nil
 }

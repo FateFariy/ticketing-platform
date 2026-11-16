@@ -1,10 +1,51 @@
-// Package api 定义 order 服务的 HTTP 协议层（骨架占位）
 package api
 
-import "github.com/zeromicro/go-zero/rest"
+import (
+	"context"
+	"net/http"
 
-// HTTPServer order 服务 HTTP 接入层接口（骨架占位，待补齐业务方法）
-type HTTPServer interface{}
+	"github.com/swiftbit/ticketing-platform/pkg/common"
+)
 
-// RegisterHandlers 注册 order 服务 HTTP 路由（骨架占位，暂无业务路由）
-func RegisterHandlers(server *rest.Server, srv HTTPServer) {}
+// HTTPServer order 服务 HTTP 接入层接口
+type HTTPServer interface {
+	// CreateOrder 创建订单
+	CreateOrder(ctx context.Context, req *CreateOrderReq) (*CreateOrderResp, error)
+
+	// ListOrders 分页查询订单列表
+	ListOrders(ctx context.Context, req *ListOrdersReq) (*ListOrdersResp, error)
+
+	// GetOrder 根据订单号查询订单详情
+	GetOrder(ctx context.Context, req *GetOrderReq) (*OrderResp, error)
+
+	// PayOrder 发起支付，返回支付链接
+	PayOrder(ctx context.Context, req *PayOrderReq) (*PayOrderResp, error)
+
+	// CancelOrder 取消订单
+	CancelOrder(ctx context.Context, req *CancelOrderReq) (*CancelOrderResp, error)
+}
+
+// CreateOrderHandler POST /orders —— 创建订单
+func CreateOrderHandler(srv HTTPServer) http.HandlerFunc {
+	return common.BindHandler(srv.CreateOrder)
+}
+
+// ListOrdersHandler GET /orders —— 分页查询订单列表
+func ListOrdersHandler(srv HTTPServer) http.HandlerFunc {
+	return common.BindHandler(srv.ListOrders)
+}
+
+// GetOrderHandler GET /orders/:orderNo —— 订单详情
+func GetOrderHandler(srv HTTPServer) http.HandlerFunc {
+	return common.BindHandler(srv.GetOrder)
+}
+
+// PayOrderHandler POST /orders/:orderNo/pay —— 发起支付
+func PayOrderHandler(srv HTTPServer) http.HandlerFunc {
+	return common.BindHandler(srv.PayOrder)
+}
+
+// CancelOrderHandler POST /orders/:orderNo/cancel —— 取消订单
+func CancelOrderHandler(srv HTTPServer) http.HandlerFunc {
+	return common.BindHandler(srv.CancelOrder)
+}

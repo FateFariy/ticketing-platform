@@ -1,0 +1,96 @@
+// Package handler 实现 order 服务的 HTTP 业务入口
+package handler
+
+import (
+	"context"
+
+	"github.com/swiftbit/ticketing-platform/pkg/utils"
+	"github.com/swiftbit/ticketing-platform/services/order/api"
+	"github.com/swiftbit/ticketing-platform/services/order/internal/domain/logic"
+	"github.com/swiftbit/ticketing-platform/services/order/internal/domain/model/entity"
+	"github.com/swiftbit/ticketing-platform/services/order/internal/domain/model/vo"
+)
+
+// OrderService order 服务的 HTTP 业务实现
+type OrderService struct {
+	orderLogic logic.TicketOrderLogic
+}
+
+var _ api.HTTPServer = (*OrderService)(nil)
+
+// NewOrderService 构造 HTTP 业务实现
+func NewOrderService(orderLogic logic.TicketOrderLogic) *OrderService {
+	return &OrderService{orderLogic: orderLogic}
+}
+
+// CreateOrder 创建订单
+func (s *OrderService) CreateOrder(ctx context.Context, req *api.CreateOrderReq) (*api.CreateOrderResp, error) {
+	order, err := s.orderLogic.CreateOrder(ctx, &vo.OrderCommand{
+		UserId: req.UserId, ProgramId: req.ProgramId, TicketCategoryId: req.TicketCategoryId,
+		Type: req.Type, SeatIds: req.SeatIds, Count: req.Count,
+		Price: req.Price, TicketUserIds: req.TicketUserIds,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &api.CreateOrderResp{
+		OrderNo: order.Order.OrderNo, Status: int32(order.Order.OrderStatus), OrderPrice: order.Order.OrderPrice,
+	}, nil
+}
+
+// ListOrders 查询订单列表
+func (s *OrderService) ListOrders(ctx context.Context, req *api.ListOrdersReq) (*api.ListOrdersResp, error) {
+	orders, err := s.orderLogic.ListOrders(ctx, req.UserId, req.Status, req.Page, req.PageSize)
+	if err != nil {
+		return nil, err
+	}
+	return &api.ListOrdersResp{List: utils.Map(orders, toOrderItem)}, nil
+}
+
+// GetOrder 查询订单详情
+func (s *OrderService) GetOrder(ctx context.Context, req *api.GetOrderReq) (*api.OrderResp, error) {
+	order, err := s.orderLogic.GetOrder(ctx, req.OrderNo, req.UserId)
+	if err != nil {
+		return nil, err
+	}
+	return &api.OrderResp{
+		OrderNo: order.Order.OrderNo, Status: int32(order.Order.OrderStatus),
+		OrderPrice: order.Order.OrderPrice, CreatedAt: utils.FormatDateTime(order.Order.CreatedAt),
+		Tickets: utils.Map(order.Tickets, toOrderTicketItem),
+	}, nil
+}
+
+// PayOrder 调 pay 发起支付，返回支付链接
+func (s *OrderService) PayOrder(ctx context.Context, req *api.PayOrderReq) (*api.PayOrderResp, error) {
+	payUrl, err := s.orderLogic.PayOrder(ctx, req.OrderNo)
+	if err != nil {
+		return nil, err
+	}
+	return &api.PayOrderResp{PayUrl: payUrl}, nil
+}
+
+// CancelOrder 取消订单
+func (s *OrderService) CancelOrder(ctx context.Context, req *api.CancelOrderReq) (*api.CancelOrderResp, error) {
+	if err := s.orderLogic.CancelOrder(ctx, req.OrderNo); err != nil {
+		return nil, err
+	}
+	return &api.CancelOrderResp{OrderNo: req.OrderNo}, nil
+}
+
+// toOrderItem 把订单头转换为 HTTP 列表条目，时间格式化为字符串
+func toOrderItem(order *entity.Order) *api.OrderItem {
+	return &api.OrderItem{
+		OrderNo: order.OrderNo, ProgramId: order.ProgramId,
+		TicketCategoryId: order.TicketCategoryId, Status: int32(order.OrderStatus),
+		OrderPrice: order.OrderPrice,
+		CreatedAt:  utils.FormatDateTime(order.CreatedAt),
+	}
+}
+
+// toOrderTicketItem 把座位明细实体转换为 HTTP 条目
+func toOrderTicketItem(u *entity.OrderTicket) *api.OrderTicketItem {
+	return &api.OrderTicketItem{
+		SeatId: u.SeatId, RowNo: u.RowNo, ColNo: u.ColNo,
+		Price: u.Price, TicketCategoryId: u.TicketCategoryId,
+	}
+}

@@ -1,2 +1,93 @@
-// Package api 骨架占位：HTTP 请求/响应 DTO（待补齐）
+// Package api 定义 order 服务的 HTTP 协议层 DTO
 package api
+
+import "github.com/swiftbit/ticketing-platform/pkg/common"
+
+// CreateOrderReq 创建订单请求
+type CreateOrderReq struct {
+	UserId           int64          `json:"userId"`
+	ProgramId        int64          `json:"programId"`
+	TicketCategoryId int64          `json:"ticketCategoryId"`
+	Type             int32          `json:"type"` // 1 指定座位 2 自动连座
+	SeatIds          []int64        `json:"seatIds"`
+	Count            int64          `json:"count"`
+	Price            common.Decimal `json:"price"` // 座位单价（元），十进制字符串
+	TicketUserIds    []int64        `json:"ticketUserIds"`
+}
+
+// CreateOrderResp 创建订单响应
+type CreateOrderResp struct {
+	OrderNo    int64          `json:"orderNo"`
+	Status     int32          `json:"status"`
+	OrderPrice common.Decimal `json:"orderPrice"`
+}
+
+// ListOrdersReq 订单列表请求
+type ListOrdersReq struct {
+	UserId   int64 `form:"userId"`
+	Status   int32 `form:"status,default=-1"`   // -1 表示全部状态
+	PageSize int32 `form:"pageSize,default=20"` // 每页条数，默认 20，上限 50
+	Page     int32 `form:"page,default=1"`      // 页码，从 1 开始，默认 1
+}
+
+// OrderItem 订单列表条目
+type OrderItem struct {
+	OrderNo          int64          `json:"orderNo"`
+	ProgramId        int64          `json:"programId"`
+	TicketCategoryId int64          `json:"ticketCategoryId"`
+	Status           int32          `json:"status"`
+	OrderPrice       common.Decimal `json:"orderPrice"`
+	CreatedAt        string         `json:"createdAt"` // UTC+8 字符串
+}
+
+// ListOrdersResp 订单列表响应，空列表返回 []
+type ListOrdersResp struct {
+	List []*OrderItem `json:"list"`
+}
+
+// GetOrderReq 订单详情请求
+type GetOrderReq struct {
+	OrderNo int64 `path:"orderNo"`
+	UserId  int64 `form:"userId"`
+}
+
+// OrderTicketItem 订单座位明细条目
+type OrderTicketItem struct {
+	SeatId           int64          `json:"seatId"`
+	RowNo            int32          `json:"rowNo"`
+	ColNo            int32          `json:"colNo"`
+	Price            common.Decimal `json:"price"`
+	TicketCategoryId int64          `json:"ticketCategoryId"`
+}
+
+// OrderResp 订单详情响应
+type OrderResp struct {
+	OrderNo    int64              `json:"orderNo"`
+	Status     int32              `json:"status"`
+	OrderPrice common.Decimal     `json:"orderPrice"`
+	CreatedAt  string             `json:"createdAt"` // UTC+8 字符串
+	Tickets    []*OrderTicketItem `json:"tickets"`
+}
+
+// PayOrderReq 模拟支付请求，金额与渠道仅接收不校验
+type PayOrderReq struct {
+	OrderNo int64  `path:"orderNo"`
+	Channel string `json:"channel,optional"`
+	Amount  string `json:"amount,optional"`
+}
+
+// PayOrderResp 发起支付响应，携带 pay 返回的支付链接
+type PayOrderResp struct {
+	PayUrl string `json:"payUrl"`
+}
+
+// CancelOrderReq 取消订单请求
+type CancelOrderReq struct {
+	OrderNo int64 `path:"orderNo"`
+	UserId  int64 `json:"userId,optional"`
+}
+
+// CancelOrderResp 取消订单响应
+type CancelOrderResp struct {
+	OrderNo int64 `json:"orderNo"`
+}
