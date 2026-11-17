@@ -2,7 +2,6 @@ package logic
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"strconv"
 	"time"
@@ -11,20 +10,15 @@ import (
 
 	"github.com/swiftbit/ticketing-platform/pkg/common"
 	"github.com/swiftbit/ticketing-platform/pkg/logx"
-	"github.com/swiftbit/ticketing-platform/pkg/rediskey"
 	"github.com/swiftbit/ticketing-platform/pkg/utils"
 	"github.com/swiftbit/ticketing-platform/services/order/internal/domain/adapter"
 	"github.com/swiftbit/ticketing-platform/services/order/internal/domain/model/aggregate"
 	"github.com/swiftbit/ticketing-platform/services/order/internal/domain/model/entity"
 	"github.com/swiftbit/ticketing-platform/services/order/internal/domain/model/vo"
 	errorx "github.com/swiftbit/ticketing-platform/services/order/internal/error"
-	"github.com/swiftbit/ticketing-platform/services/order/internal/infrastructure/persistence/model"
 )
 
-const (
-	statusAll     int32 = -1
-	idemCreateKey       = "idem:create:%d:%d:%d" // 创建幂等键模板，含用户、节目、票档三个整数占位符
-)
+const statusAll int32 = -1
 
 // DelayCancelPayload 延迟取消订单消息的 payload 结构
 type DelayCancelPayload struct {
@@ -37,13 +31,12 @@ type TicketOrderLogicImpl struct {
 	inventory     adapter.SeatInventoryClient   // 座位库存端口
 	programs      adapter.ProgramQueryClient    // 节目查询端口，读取限购阈值
 	pay           adapter.PayClient             // 支付出站端口，发起支付
-	lock          adapter.OrderLocker           // 订单锁端口
+	lock          adapter.OrderLocker           // 下单策略锁端口
 	delay         adapter.DelayQueue            // 延迟取消队列
-	idempotency   adapter.IdempotencyGuard      // 下单幂等守卫
+	idempotency   adapter.IdempotencyGuard      // 创建订单短窗口幂等守卫，支付回调不使用
 	now           func() time.Time              // 时钟注入
 	payTimeout    time.Duration                 // 支付超时
 	idempotentTTL time.Duration                 // 下单幂等窗口
-	lockTTL       time.Duration                 // 订单锁 TTL
 	strategy      CreateOrderStrategy           // 下单策略
 }
 
@@ -68,7 +61,6 @@ func NewTicketOrderLogic(repo adapter.TicketOrderRepository, inventory adapter.S
 		now:           now,
 		payTimeout:    payTimeout,
 		idempotentTTL: idempotentTTL,
-		lockTTL:       lockTTL,
 	}
 	strategyImpl, err := NewCreateOrderStrategy(strategy, l.createSync, lock, lockTTL)
 	if err != nil {
@@ -78,9 +70,9 @@ func NewTicketOrderLogic(repo adapter.TicketOrderRepository, inventory adapter.S
 	return l, nil
 }
 
-// CreateOrder 下单入口：幂等去重后按策略执行创建 Saga
+// CreateOrder 下单入口：短窗口幂等守卫包裹创建 Saga，窗口内同一请求只执行一次
 func (l *TicketOrderLogicImpl) CreateOrder(ctx context.Context, cmd *vo.OrderCommand) (*aggregate.OrderDetail, error) {
-	key := idempotencyKey(cmd)
+	key := cmd.IdempotencyKey()
 	ok, err := l.idempotency.Acquire(ctx, key, l.idempotentTTL)
 	if err != nil {
 		return nil, err
@@ -95,6 +87,7 @@ func (l *TicketOrderLogicImpl) CreateOrder(ctx context.Context, cmd *vo.OrderCom
 		}
 		return l.loadOrder(ctx, orderNo)
 	}
+
 	order, err := l.strategy.Create(ctx, cmd)
 	if err != nil {
 		return nil, err
@@ -123,6 +116,7 @@ func (l *TicketOrderLogicImpl) createSync(ctx context.Context, cmd *vo.OrderComm
 
 	orderNo := utils.GetSnowflakeNextIDWithGene(cmd.UserId)
 	seats, err := l.inventory.LockSeats(ctx, &vo.SeatSelection{
+		OrderNo:          orderNo,
 		ProgramId:        cmd.ProgramId,
 		TicketCategoryId: cmd.TicketCategoryId,
 		Type:             cmd.Type,
@@ -130,14 +124,13 @@ func (l *TicketOrderLogicImpl) createSync(ctx context.Context, cmd *vo.OrderComm
 		Count:            cmd.Count,
 		Price:            cmd.Price,
 		UserId:           cmd.UserId,
-		Identifier:       strconv.FormatInt(orderNo, 10),
 	})
 	if err != nil {
 		return nil, err
 	}
 
 	order := &aggregate.OrderDetail{
-		Order: entity.Order{
+		Order: &entity.Order{
 			OrderNo:          orderNo,
 			UserId:           cmd.UserId,
 			ProgramId:        cmd.ProgramId,
@@ -149,23 +142,19 @@ func (l *TicketOrderLogicImpl) createSync(ctx context.Context, cmd *vo.OrderComm
 		Tickets: buildOrderTickets(orderNo, cmd, seats),
 	}
 
-	err = l.repo.Do(ctx, func(txCtx context.Context) error {
-		if err := l.repo.InsertOrder(txCtx, &order.Order); err != nil {
+	fn := func(txCtx context.Context) error {
+		if err := l.repo.InsertOrder(txCtx, order.Order); err != nil {
 			return err
 		}
 		return l.repo.InsertOrderTickets(txCtx, order.Tickets)
-	})
-	if err != nil {
+	}
+	if err = l.repo.Do(ctx, fn); err != nil {
 		if relErr := l.inventory.ReleaseSeats(ctx, order); relErr != nil {
 			logx.WithContext(ctx).Errorf("补偿释放座位失败 orderNo=%d: %v", orderNo, relErr)
 		}
 		return nil, fmt.Errorf("落库订单 %d: %w", orderNo, err)
 	}
-	payload, marshalErr := json.Marshal(DelayCancelPayload{OrderNo: orderNo})
-	if marshalErr != nil {
-		return nil, fmt.Errorf("序列化延迟取消 payload %d: %w", orderNo, marshalErr)
-	}
-	if err := l.delay.Push(ctx, model.MsgTypeDelayCancel, strconv.FormatInt(orderNo, 10), common.JSON(payload), l.payTimeout); err != nil {
+	if err := l.delay.Push(ctx, enum.MsgTypeDelayCancel, strconv.FormatInt(orderNo, 10), DelayCancelPayload{OrderNo: orderNo}, l.payTimeout); err != nil {
 		return nil, fmt.Errorf("投递延迟取消 %d: %w", orderNo, err)
 	}
 	return order, nil
@@ -177,14 +166,14 @@ func (l *TicketOrderLogicImpl) GetOrder(ctx context.Context, orderNo, userId int
 	if err != nil {
 		return nil, err
 	}
-	if userId > 0 && order.UserId != userId {
+	if order.UserId != userId {
 		return nil, errorx.ErrOrderNotFound.Format(orderNo)
 	}
 	tickets, err := l.repo.ListOrderTickets(ctx, orderNo)
 	if err != nil {
 		return nil, err
 	}
-	return &aggregate.OrderDetail{Order: *order, Tickets: tickets}, nil
+	return &aggregate.OrderDetail{Order: order, Tickets: tickets}, nil
 }
 
 // ListOrders 归一化分页后按用户倒序查询订单头
@@ -194,73 +183,107 @@ func (l *TicketOrderLogicImpl) ListOrders(ctx context.Context, userId int64, sta
 
 // PayOrder 调 pay 发起支付并返回支付链接，不流转订单状态；订单不存在或已支付时不发起
 func (l *TicketOrderLogicImpl) PayOrder(ctx context.Context, orderNo int64) (string, error) {
-	order, err := l.loadOrder(ctx, orderNo)
+	order, err := l.repo.SelectOrderByNo(ctx, orderNo)
 	if err != nil {
 		return "", err
 	}
-	if order.Order.OrderStatus != enum.OrderStatusNoPay {
+	if order.OrderStatus != enum.OrderStatusNoPay {
 		return "", errorx.ErrOrderStatusInvalid.Format(orderNo)
 	}
-	payUrl, _, err := l.pay.InitiatePay(ctx, orderNo, order.Order.OrderPrice.StringFixed(2), "")
-	return payUrl, err
+	return l.pay.InitiatePay(ctx, orderNo, order.OrderPrice.StringFixed(2), "")
 }
 
-// CancelOrder 待支付订单取消并释放座位，重复取消幂等
+// CancelOrder 待支付订单取消并释放座位，条件更新裁定并发，重复取消幂等
 func (l *TicketOrderLogicImpl) CancelOrder(ctx context.Context, orderNo int64) error {
-	return l.withOrderLock(ctx, orderNo, func(lockCtx context.Context) error {
-		order, err := l.loadOrder(lockCtx, orderNo)
+	order, err := l.loadOrder(ctx, orderNo)
+	if err != nil {
+		return err
+	}
+	switch order.Order.OrderStatus {
+	case enum.OrderStatusCancelled, enum.OrderStatusRefunded:
+		return nil
+	case enum.OrderStatusPayed:
+		return errorx.ErrOrderStatusInvalid.Format(orderNo)
+	case enum.OrderStatusNoPay:
+		current, applied, err := l.transit(ctx, order.Order, enum.OrderStatusNoPay, enum.OrderStatusCancelled)
 		if err != nil {
 			return err
 		}
-		if order.Order.OrderStatus == enum.OrderStatusCancelled {
+		if applied {
+			return l.inventory.ReleaseSeats(ctx, order)
+		}
+		switch current.OrderStatus {
+		case enum.OrderStatusCancelled, enum.OrderStatusRefunded:
 			return nil
+		default:
+			return errorx.ErrOrderStatusInvalid.Format(orderNo)
 		}
-		if err := l.transit(lockCtx, order, enum.OrderStatusCancelled); err != nil {
-			return err
-		}
-		return l.inventory.ReleaseSeats(lockCtx, order)
-	})
+	default:
+		return errorx.ErrOrderStatusInvalid.Format(orderNo)
+	}
 }
 
 // PayNotify 支付回调：待支付推进为已支付，重复回调幂等，已取消迟到回调进入自动退款
 func (l *TicketOrderLogicImpl) PayNotify(ctx context.Context, orderNo int64) error {
-	return l.withOrderLock(ctx, orderNo, func(lockCtx context.Context) error {
-		order, err := l.loadOrder(lockCtx, orderNo)
-		if err != nil {
-			return err
-		}
-		switch order.Order.OrderStatus {
-		case enum.OrderStatusPayed, enum.OrderStatusRefunded:
-			return nil
-		case enum.OrderStatusCancelled:
-			return l.transit(lockCtx, order, enum.OrderStatusRefunded)
-		case enum.OrderStatusNoPay:
-			if err := l.transit(lockCtx, order, enum.OrderStatusPayed); err != nil {
-				return err
-			}
-			return l.inventory.ConfirmSeats(lockCtx, order)
-		default:
-			return errorx.ErrOrderStatusInvalid.Format(orderNo)
-		}
-	})
-}
-
-// withOrderLock 锁内读取状态后再流转，锁释放失败只记日志
-func (l *TicketOrderLogicImpl) withOrderLock(ctx context.Context, orderNo int64, fn func(context.Context) error) error {
-	key := rediskey.RedisKeyBuild(rediskey.OrderLock, orderNo)
-	lock, ok, err := l.lock.TryLock(ctx, key, l.lockTTL)
+	order, err := l.loadOrder(ctx, orderNo)
 	if err != nil {
 		return err
 	}
-	if !ok {
-		return common.ErrConcurrent
-	}
-	defer func() {
-		if err := lock.Unlock(ctx); err != nil {
-			logx.WithContext(ctx).Errorf("释放订单锁 %s 失败: %v", key, err)
+	switch order.Order.OrderStatus {
+	case enum.OrderStatusPayed, enum.OrderStatusRefunded:
+		return nil
+	case enum.OrderStatusCancelled:
+		return l.refundCancelled(ctx, order.Order)
+	case enum.OrderStatusNoPay:
+		current, applied, err := l.transit(ctx, order.Order, enum.OrderStatusNoPay, enum.OrderStatusPayed)
+		if err != nil {
+			return err
 		}
-	}()
-	return fn(ctx)
+		if applied {
+			return l.inventory.ConfirmSeats(ctx, order)
+		}
+		switch current.OrderStatus {
+		case enum.OrderStatusPayed, enum.OrderStatusRefunded:
+			return nil
+		case enum.OrderStatusCancelled:
+			return l.refundCancelled(ctx, current)
+		default:
+			return errorx.ErrOrderStatusInvalid.Format(orderNo)
+		}
+	default:
+		return errorx.ErrOrderStatusInvalid.Format(orderNo)
+	}
+}
+
+// refundCancelled 把已取消订单推进为已退款，重复推进幂等
+func (l *TicketOrderLogicImpl) refundCancelled(ctx context.Context, order *entity.Order) error {
+	current, applied, err := l.transit(ctx, order, enum.OrderStatusCancelled, enum.OrderStatusRefunded)
+	if err != nil {
+		return err
+	}
+	if applied || current.OrderStatus == enum.OrderStatusRefunded {
+		return nil
+	}
+	return errorx.ErrOrderStatusInvalid.Format(order.OrderNo)
+}
+
+// transit 经聚合根校验后条件更新状态：命中返回本次落库的订单，未命中重读并发胜出者写入的订单
+func (l *TicketOrderLogicImpl) transit(ctx context.Context, order *entity.Order, from, to enum.OrderStatus) (*entity.Order, bool, error) {
+	if err := order.TransitTo(to); err != nil {
+		return nil, false, err
+	}
+	rows, err := l.repo.UpdateOrderStatus(ctx, order.OrderNo, from, to)
+	if err != nil {
+		return nil, false, err
+	}
+	if rows > 0 {
+		return order, true, nil
+	}
+	fresh, err := l.repo.SelectOrderByNo(ctx, order.OrderNo)
+	if err != nil {
+		return nil, false, err
+	}
+	return fresh, false, nil
 }
 
 func (l *TicketOrderLogicImpl) loadOrder(ctx context.Context, orderNo int64) (*aggregate.OrderDetail, error) {
@@ -272,17 +295,7 @@ func (l *TicketOrderLogicImpl) loadOrder(ctx context.Context, orderNo int64) (*a
 	if err != nil {
 		return nil, err
 	}
-	return &aggregate.OrderDetail{Order: *order, Tickets: tickets}, nil
-}
-
-func (l *TicketOrderLogicImpl) transit(ctx context.Context, order *aggregate.OrderDetail, to enum.OrderStatus) error {
-	if err := order.Order.TransitTo(to); err != nil {
-		return err
-	}
-	if err := l.repo.UpdateOrderStatus(ctx, order.Order.OrderNo, to); err != nil {
-		return fmt.Errorf("更新订单 %d 状态: %w", order.Order.OrderNo, err)
-	}
-	return nil
+	return &aggregate.OrderDetail{Order: order, Tickets: tickets}, nil
 }
 
 func buildOrderTickets(orderNo int64, cmd *vo.OrderCommand, seats []*vo.LockedSeat) []*entity.OrderTicket {
@@ -309,9 +322,4 @@ func buildOrderTickets(orderNo int64, cmd *vo.OrderCommand, seats []*vo.LockedSe
 		})
 	}
 	return tickets
-}
-
-// idempotencyKey 由用户、节目与票档生成幂等键，三段整数以冒号分隔无歧义。
-func idempotencyKey(cmd *vo.OrderCommand) string {
-	return fmt.Sprintf(idemCreateKey, cmd.UserId, cmd.ProgramId, cmd.TicketCategoryId)
 }

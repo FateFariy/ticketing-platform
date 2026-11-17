@@ -128,7 +128,7 @@ func TestLockSeatsRequestAndMapping(t *testing.T) {
 	client := newProgramClient(t, fake)
 	sel := &vo.SeatSelection{
 		ProgramId: 34, TicketCategoryId: 56, Type: 1, SeatIds: []int64{78},
-		Count: 1, Price: common.RequireFromString("19.90"), UserId: 12, Identifier: "1001",
+		Count: 1, Price: common.RequireFromString("19.90"), UserId: 12, OrderNo: 1001,
 	}
 	seats, err := client.LockSeats(context.Background(), sel)
 	if err != nil {
@@ -155,7 +155,7 @@ func TestOperateSeatsStatusMapping(t *testing.T) {
 	fake := &fakeProgramServer{}
 	client := newProgramClient(t, fake)
 	order := &aggregate.OrderDetail{
-		Order: entity.Order{
+		Order: &entity.Order{
 			OrderNo: 1001, ProgramId: 34, UserId: 12, TicketCategoryId: 56,
 			OrderStatus: enum.OrderStatusNoPay,
 		},

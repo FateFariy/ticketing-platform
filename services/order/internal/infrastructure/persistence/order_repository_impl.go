@@ -107,13 +107,16 @@ func (r *TicketOrderRepositoryImpl) ListOrders(ctx context.Context, userId int64
 	return orders, nil
 }
 
-// UpdateOrderStatus 只更新订单状态
-func (r *TicketOrderRepositoryImpl) UpdateOrderStatus(ctx context.Context, orderNo int64, status enum.OrderStatus) error {
-	if err := r.DBWithContext(ctx).Model(&model.Order{}).
-		Where("order_no = ?", orderNo).Update("order_status", int8(status)).Error; err != nil {
-		return fmt.Errorf("更新订单 %d 状态: %w", orderNo, err)
+// UpdateOrderStatus 条件更新订单头状态，只有当前状态等于 expect 才写入并返回 1 行
+func (r *TicketOrderRepositoryImpl) UpdateOrderStatus(ctx context.Context, orderNo int64,
+	expect, target enum.OrderStatus) (int64, error) {
+	result := r.DBWithContext(ctx).Model(&model.Order{}).
+		Where("order_no = ? AND order_status = ?", orderNo, expect).
+		Update("order_status", target)
+	if result.Error != nil {
+		return 0, fmt.Errorf("更新订单 %d 状态: %w", orderNo, result.Error)
 	}
-	return nil
+	return result.RowsAffected, nil
 }
 
 // CountAccountOrders 统计同一用户同一节目未取消、未退款的订单数

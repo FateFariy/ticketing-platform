@@ -42,7 +42,7 @@ func TestNewCreateOrderStrategy(t *testing.T) {
 func TestStrategyV3LocalDefault(t *testing.T) {
 	lock := &fakeLock{}
 	create := func(context.Context, *vo.OrderCommand) (*aggregate.OrderDetail, error) {
-		return &aggregate.OrderDetail{Order: entity.Order{OrderNo: 1001}}, nil
+		return &aggregate.OrderDetail{Order: &entity.Order{OrderNo: 1001}}, nil
 	}
 	strategy, err := NewCreateOrderStrategy(StrategyV3Local, create, lock, 0)
 	if err != nil {

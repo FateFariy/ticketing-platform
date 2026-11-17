@@ -25,6 +25,12 @@ type fakeRepo struct {
 	lastStatus   int32
 	lastPage     int32
 	lastPageSize int32
+	casMiss      bool             // 条件更新强制未命中，模拟并发输家
+	casMissOnce  bool             // 仅首次条件更新未命中，模拟一次并发后由重读裁定
+	casWinner    enum.OrderStatus // casMiss 时模拟并发胜出者写入的终态
+	casCalls     int
+	expectedSeen enum.OrderStatus
+	targetSeen   enum.OrderStatus
 }
 
 var _ adapter.TicketOrderRepository = (*fakeRepo)(nil)
@@ -65,11 +71,21 @@ func (r *fakeRepo) ListOrders(_ context.Context, _ int64, status int32, page, pa
 	return r.list, nil
 }
 
-func (r *fakeRepo) UpdateOrderStatus(_ context.Context, orderNo int64, status enum.OrderStatus) error {
-	if order := r.orders[orderNo]; order != nil {
-		order.OrderStatus = status
+func (r *fakeRepo) UpdateOrderStatus(_ context.Context, orderNo int64,
+	prevStatus, toStatus enum.OrderStatus) (int64, error) {
+	r.casCalls++
+	r.expectedSeen, r.targetSeen = prevStatus, toStatus
+	order, ok := r.orders[orderNo]
+	if !ok || order.OrderStatus != prevStatus {
+		return 0, nil
 	}
-	return nil
+	if r.casMiss || r.casMissOnce {
+		r.casMissOnce = false
+		order.OrderStatus = r.casWinner
+		return 0, nil
+	}
+	order.OrderStatus = toStatus
+	return 1, nil
 }
 
 func (r *fakeRepo) CountAccountOrders(_ context.Context, _, _ int64) (int64, error) {
@@ -79,6 +95,7 @@ func (r *fakeRepo) CountAccountOrders(_ context.Context, _, _ int64) (int64, err
 type fakeInventory struct {
 	lockErr      error
 	releaseErr   error
+	confirmErr   error
 	seats        []*vo.LockedSeat
 	lockCalls    int
 	releaseCalls int
@@ -106,7 +123,7 @@ func (f *fakeInventory) ReleaseSeats(_ context.Context, _ *aggregate.OrderDetail
 
 func (f *fakeInventory) ConfirmSeats(_ context.Context, _ *aggregate.OrderDetail) error {
 	f.confirmCalls++
-	return nil
+	return f.confirmErr
 }
 
 type fakePayClient struct {
@@ -117,9 +134,9 @@ type fakePayClient struct {
 
 var _ adapter.PayClient = (*fakePayClient)(nil)
 
-func (f *fakePayClient) InitiatePay(_ context.Context, _ int64, _, _ string) (string, string, error) {
+func (f *fakePayClient) InitiatePay(ctx context.Context, orderNo int64, amount, channel string) (string, error) {
 	f.calls++
-	return f.payUrl, "trade", f.err
+	return f.payUrl, f.err
 }
 
 type fakePrograms struct {
@@ -139,9 +156,8 @@ func (f *fakePrograms) LimitPerUser(_ context.Context, _ int64) (int64, error) {
 }
 
 type fakeLock struct {
-	fail        bool
-	tryCalls    int
-	unlockCalls int
+	fail     bool
+	tryCalls int
 }
 
 var (
@@ -158,7 +174,6 @@ func (f *fakeLock) TryLock(_ context.Context, _ string, _ time.Duration) (adapte
 }
 
 func (f *fakeLock) Unlock(_ context.Context) error {
-	f.unlockCalls++
 	return nil
 }
 
@@ -169,7 +184,7 @@ type fakeDelay struct {
 
 var _ adapter.DelayQueue = (*fakeDelay)(nil)
 
-func (f *fakeDelay) Push(_ context.Context, _ int8, messageId string, _ common.JSON, _ time.Duration) error {
+func (f *fakeDelay) Push(_ context.Context, _ int8, messageId string, _ any, _ time.Duration) error {
 	if orderNo, err := strconv.ParseInt(messageId, 10, 64); err == nil {
 		f.pushed = append(f.pushed, orderNo)
 	}
@@ -178,16 +193,15 @@ func (f *fakeDelay) Push(_ context.Context, _ int8, messageId string, _ common.J
 
 type fakeIdem struct {
 	values map[string]int64
+	keys   []string // 记录每次执行使用的幂等键
 }
 
 var _ adapter.IdempotencyGuard = (*fakeIdem)(nil)
 
 func (f *fakeIdem) Acquire(_ context.Context, key string, _ time.Duration) (bool, error) {
-	if _, ok := f.values[key]; ok {
-		return false, nil
-	}
-	f.values[key] = 0
-	return true, nil
+	f.keys = append(f.keys, key)
+	_, ok := f.values[key]
+	return !ok, nil
 }
 
 func (f *fakeIdem) Save(_ context.Context, key string, orderNo int64, _ time.Duration) error {
@@ -207,6 +221,7 @@ type testDeps struct {
 	pay       *fakePayClient
 	lock      *fakeLock
 	delay     *fakeDelay
+	idem      *fakeIdem
 }
 
 func newTestLogic(t *testing.T) *testDeps {
@@ -231,7 +246,7 @@ func newTestLogic(t *testing.T) *testDeps {
 	if err != nil {
 		t.Fatalf("构造订单用例失败: %v", err)
 	}
-	return &testDeps{logic: l, repo: repo, inventory: inventory, programs: programs, pay: pay, lock: lock, delay: delay}
+	return &testDeps{logic: l, repo: repo, inventory: inventory, programs: programs, pay: pay, lock: lock, delay: delay, idem: idem}
 }
 
 func sampleCmd() *vo.OrderCommand {
@@ -449,7 +464,7 @@ func TestPayOrder(t *testing.T) {
 	}
 }
 
-// TestCancelOrder 覆盖取消成功、重复取消幂等、已支付订单 4003
+// TestCancelOrder 表驱动覆盖取消成功、补释放、重复取消、非法流转与并发未命中重读
 func TestCancelOrder(t *testing.T) {
 	d := newTestLogic(t)
 	ctx := context.Background()
@@ -511,21 +526,106 @@ func TestPayNotify(t *testing.T) {
 	}
 }
 
-// TestOrderLock 覆盖锁获取失败与锁释放
-func TestOrderLock(t *testing.T) {
-	ctx := context.Background()
+// TestPayNotifyConcurrentLoser 条件更新未命中说明并发请求已抢先推进，重读终态后幂等返回且不重复确认座位
+func TestPayNotifyConcurrentLoser(t *testing.T) {
 	d := newTestLogic(t)
+	ctx := context.Background()
 	order := createSample(t, d)
-	d.lock.fail = true
-	if err := d.logic.PayNotify(ctx, order.Order.OrderNo); !errors.Is(err, common.ErrConcurrent) {
-		t.Errorf("锁获取失败应返回并发错误，实际 %v", err)
-	}
-	before := d.lock.unlockCalls
-	d.lock.fail = false
+	d.repo.casMissOnce = true
+	d.repo.casWinner = enum.OrderStatusPayed
 	if err := d.logic.PayNotify(ctx, order.Order.OrderNo); err != nil {
-		t.Fatalf("解锁后支付回调应成功: %v", err)
+		t.Fatalf("并发未命中应幂等返回，实际 %v", err)
 	}
-	if d.lock.unlockCalls != before+1 {
-		t.Errorf("支付后应释放订单锁，实际释放 %d 次", d.lock.unlockCalls-before)
+	if d.inventory.confirmCalls != 0 {
+		t.Errorf("未命中不应确认座位，实际 %d", d.inventory.confirmCalls)
 	}
+	if got := d.repo.orders[order.Order.OrderNo].OrderStatus; got != enum.OrderStatusPayed {
+		t.Errorf("应保持并发胜出者的终态，实际 %d", got)
+	}
+}
+
+// TestCancelOrderConcurrentPayWinner 取消条件更新未命中且终态为已支付时返回 4003 且不释放座位
+func TestCancelOrderConcurrentPayWinner(t *testing.T) {
+	d := newTestLogic(t)
+	ctx := context.Background()
+	order := createSample(t, d)
+	d.repo.casMissOnce = true
+	d.repo.casWinner = enum.OrderStatusPayed
+	if err := d.logic.CancelOrder(ctx, order.Order.OrderNo); !errors.Is(err, errorx.ErrOrderStatusInvalid) {
+		t.Fatalf("被支付抢时应返回 4003，实际 %v", err)
+	}
+	if d.inventory.releaseCalls != 0 {
+		t.Errorf("未命中不应释放座位，实际 %d", d.inventory.releaseCalls)
+	}
+	if got := d.repo.orders[order.Order.OrderNo].OrderStatus; got != enum.OrderStatusPayed {
+		t.Errorf("应保持并发胜出者的终态，实际 %d", got)
+	}
+}
+
+// TestPayNotifyCancelRace 支付回调与取消交叉：无论谁先落库，终态与外部调用次数都确定
+func TestPayNotifyCancelRace(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("取消先落库", func(t *testing.T) {
+		d := newTestLogic(t)
+		orderNo := createSample(t, d).Order.OrderNo
+		if err := d.logic.CancelOrder(ctx, orderNo); err != nil {
+			t.Fatalf("取消失败: %v", err)
+		}
+		if err := d.logic.PayNotify(ctx, orderNo); err != nil {
+			t.Fatalf("迟到回调失败: %v", err)
+		}
+		if got := d.repo.orders[orderNo].OrderStatus; got != enum.OrderStatusRefunded {
+			t.Errorf("终态应为已退款，实际 %d", got)
+		}
+		if d.inventory.releaseCalls != 1 || d.inventory.confirmCalls != 0 {
+			t.Errorf("应只释放一次且不确认座位，release=%d confirm=%d", d.inventory.releaseCalls, d.inventory.confirmCalls)
+		}
+	})
+
+	t.Run("支付先落库", func(t *testing.T) {
+		d := newTestLogic(t)
+		orderNo := createSample(t, d).Order.OrderNo
+		if err := d.logic.PayNotify(ctx, orderNo); err != nil {
+			t.Fatalf("回调失败: %v", err)
+		}
+		if err := d.logic.CancelOrder(ctx, orderNo); !errors.Is(err, errorx.ErrOrderStatusInvalid) {
+			t.Errorf("取消应被拒绝并返回 4003，实际 %v", err)
+		}
+		if got := d.repo.orders[orderNo].OrderStatus; got != enum.OrderStatusPayed {
+			t.Errorf("终态应为已支付，实际 %d", got)
+		}
+		if d.inventory.confirmCalls != 1 || d.inventory.releaseCalls != 0 {
+			t.Errorf("应只确认一次且不释放座位，confirm=%d release=%d", d.inventory.confirmCalls, d.inventory.releaseCalls)
+		}
+	})
+
+	t.Run("回调未命中且取消胜出", func(t *testing.T) {
+		d := newTestLogic(t)
+		orderNo := createSample(t, d).Order.OrderNo
+		d.repo.casMissOnce = true
+		d.repo.casWinner = enum.OrderStatusCancelled
+		if err := d.logic.PayNotify(ctx, orderNo); err != nil {
+			t.Fatalf("取消后迟到回调应自动退款，实际 %v", err)
+		}
+		if got := d.repo.orders[orderNo].OrderStatus; got != enum.OrderStatusRefunded {
+			t.Errorf("终态应为已退款，实际 %d", got)
+		}
+		if d.inventory.confirmCalls != 0 {
+			t.Errorf("不应确认座位，实际 %d", d.inventory.confirmCalls)
+		}
+	})
+
+	t.Run("重复回调只确认一次", func(t *testing.T) {
+		d := newTestLogic(t)
+		orderNo := createSample(t, d).Order.OrderNo
+		for i := 0; i < 3; i++ {
+			if err := d.logic.PayNotify(ctx, orderNo); err != nil {
+				t.Fatalf("第 %d 次回调失败: %v", i+1, err)
+			}
+		}
+		if d.inventory.confirmCalls != 1 {
+			t.Errorf("重复回调只应确认一次，实际 %d", d.inventory.confirmCalls)
+		}
+	})
 }

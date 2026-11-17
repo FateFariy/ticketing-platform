@@ -1,7 +1,21 @@
 // Package vo 定义订单领域值对象
 package vo
 
-import "github.com/swiftbit/ticketing-platform/pkg/common"
+import (
+	"fmt"
+	"slices"
+	"strconv"
+
+	"github.com/swiftbit/ticketing-platform/pkg/common"
+	"github.com/swiftbit/ticketing-platform/pkg/utils"
+)
+
+const (
+	idemCreateKeyTemplate = "idem:create:%s" // 创建订单幂等键模板
+
+	orderTypeSeat int32 = 1 // 指定座位
+	orderTypeAuto int32 = 2 // 自动连座
+)
 
 // OrderCommand 创建订单命令
 type OrderCommand struct {
@@ -15,8 +29,35 @@ type OrderCommand struct {
 	TicketUserIds    []int64
 }
 
-// SeatSelection 锁座入参，Identifier 为订单号
+// IdempotencyKey 生成创建订单幂等键：指定座位取排序去重后的座位 ID 集合，自动连座取购买数量
+func (c *OrderCommand) IdempotencyKey() string {
+	parts := []string{
+		strconv.FormatInt(c.UserId, 10),
+		strconv.FormatInt(c.ProgramId, 10),
+		strconv.FormatInt(c.TicketCategoryId, 10),
+	}
+	parts = append(parts, c.seatSignature()...)
+	return fmt.Sprintf(idemCreateKeyTemplate, utils.HashParts(parts...))
+}
+
+func (c *OrderCommand) seatSignature() []string {
+	if c.Type == orderTypeAuto {
+		return []string{"count", strconv.FormatInt(c.Count, 10)}
+	}
+	seats := slices.Clone(c.SeatIds)
+	slices.Sort(seats)
+	seats = slices.Compact(seats)
+	signature := make([]string, 0, len(seats)+1)
+	signature = append(signature, "seats")
+	for _, seat := range seats {
+		signature = append(signature, strconv.FormatInt(seat, 10))
+	}
+	return signature
+}
+
+// SeatSelection 锁座入参
 type SeatSelection struct {
+	OrderNo          int64
 	UserId           int64
 	ProgramId        int64
 	TicketCategoryId int64
@@ -24,7 +65,6 @@ type SeatSelection struct {
 	SeatIds          []int64
 	Count            int64
 	Price            common.Decimal
-	Identifier       string
 }
 
 // LockedSeat 锁座结果中的座位信息

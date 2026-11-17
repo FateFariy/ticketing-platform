@@ -4,6 +4,7 @@ package rpc
 import (
 	"context"
 	"fmt"
+	"strconv"
 
 	"google.golang.org/grpc"
 
@@ -66,7 +67,7 @@ func (c *ProgramClientImpl) LockSeats(ctx context.Context, sel *vo.SeatSelection
 		Count:            sel.Count,
 		Price:            sel.Price.StringFixed(2),
 		UserId:           sel.UserId,
-		Identifier:       sel.Identifier,
+		Identifier:       strconv.FormatInt(sel.OrderNo, 10),
 	})
 	if err != nil {
 		return nil, common.ErrUnavailable.Wrap(err)

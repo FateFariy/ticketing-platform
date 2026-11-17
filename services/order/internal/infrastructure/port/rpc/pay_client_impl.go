@@ -28,15 +28,15 @@ func NewPayClientFromConn(conn *grpc.ClientConn) *PayClientImpl {
 }
 
 // InitiatePay 发起支付，业务码非 0 原样上抛，传输失败映射为不可用
-func (c *PayClientImpl) InitiatePay(ctx context.Context, orderNo int64, amount, channel string) (string, string, error) {
+func (c *PayClientImpl) InitiatePay(ctx context.Context, orderNo int64, amount, channel string) (string, error) {
 	resp, err := c.client.InitiatePay(ctx, &paypb.InitiatePayReq{
 		OrderNo: orderNo, Amount: amount, Channel: channel,
 	})
 	if err != nil {
-		return "", "", common.ErrUnavailable.Wrap(err)
+		return "", common.ErrUnavailable.Wrap(err)
 	}
 	if resp.GetCode() != 0 {
-		return "", "", common.FromCode(int(resp.GetCode()), resp.GetMsg())
+		return "", common.FromCode(int(resp.GetCode()), resp.GetMsg())
 	}
-	return resp.GetPayUrl(), resp.GetTradeNo(), nil
+	return resp.GetPayUrl(), nil
 }

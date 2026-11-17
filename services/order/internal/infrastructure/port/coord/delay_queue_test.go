@@ -11,13 +11,17 @@ import (
 	"gorm.io/driver/mysql"
 	"gorm.io/gorm"
 
-	"github.com/swiftbit/ticketing-platform/pkg/common"
 	"github.com/swiftbit/ticketing-platform/pkg/infra"
 	"github.com/swiftbit/ticketing-platform/pkg/rediskey"
-	"github.com/swiftbit/ticketing-platform/services/order/internal/infrastructure/persistence/model"
+	"github.com/swiftbit/ticketing-platform/services/order/internal/domain/model/enum"
 )
 
 var errRecordWrite = errors.New("投递记录写入失败")
+
+// delayPayload 供 Push 序列化测试使用的负载
+type delayPayload struct {
+	OrderNo int64 `json:"orderNo"`
+}
 
 func newTestGorm(t *testing.T) (*gorm.DB, sqlmock.Sqlmock, *string) {
 	t.Helper()
@@ -50,7 +54,7 @@ func TestDelayQueuePush(t *testing.T) {
 	for range 2 {
 		mock.ExpectExec(".*").WillReturnResult(sqlmock.NewResult(1, 1))
 		messageId := strconv.FormatInt(1001, 10)
-		if err := queue.Push(ctx, model.MsgTypeDelayCancel, messageId, common.JSON([]byte(`{"orderNo":1001}`)), 15*time.Minute); err != nil {
+		if err := queue.Push(ctx, enum.MsgTypeDelayCancel, messageId, delayPayload{OrderNo: 1001}, 15*time.Minute); err != nil {
 			t.Fatalf("投递延迟任务失败: %v", err)
 		}
 	}
@@ -79,7 +83,7 @@ func TestDelayQueuePushRecordFails(t *testing.T) {
 
 	mock.ExpectExec(".*").WillReturnError(errRecordWrite)
 	messageId := strconv.FormatInt(2002, 10)
-	if err := queue.Push(ctx, model.MsgTypeDelayCancel, messageId, common.JSON([]byte(`{"orderNo":2002}`)), time.Minute); err == nil {
+	if err := queue.Push(ctx, enum.MsgTypeDelayCancel, messageId, delayPayload{OrderNo: 2002}, time.Minute); err == nil {
 		t.Fatal("投递记录写失败应返回错误")
 	}
 	if got := rdb.ZCard(ctx, rediskey.DelayTask).Val(); got != 0 {

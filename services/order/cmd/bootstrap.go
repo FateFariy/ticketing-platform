@@ -60,11 +60,11 @@ func Build(c *config.Config) (*infra.Server, error) {
 	programs := rpc.NewProgramClientFromConn(conn)
 	inventory := programs
 	pay := rpc.NewPayClientFromConn(payConn)
-	lock := coord.NewOrderLocker(rdb)
+	lock := coord.NewOrderLocker(rdb) // 仅创建策略使用；状态流转由条件更新裁定
 	delay := coord.NewDelayQueue(tx, rdb, time.Now)
-	idem := coord.NewIdempotencyGuard(rdb)
+	createGuard := coord.NewIdempotencyGuard(rdb) // 仅创建订单使用短窗口守卫；支付与取消以订单状态裁定
 
-	orderLogic, err := logic.NewTicketOrderLogic(repo, inventory, programs, pay, lock, delay, idem,
+	orderLogic, err := logic.NewTicketOrderLogic(repo, inventory, programs, pay, lock, delay, createGuard,
 		time.Now, c.Order.PayTimeout, c.Order.IdempotentTTL, c.Order.LockTTL, c.Order.Strategy,
 	)
 	if err != nil {

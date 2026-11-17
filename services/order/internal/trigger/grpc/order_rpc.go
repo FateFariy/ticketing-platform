@@ -40,15 +40,6 @@ func (s *OrderRpcServer) ListOrders(ctx context.Context, req *pb.ListOrdersReq) 
 	return &pb.ListOrdersResp{Msg: "ok", Orders: utils.Map(orders, toOrderItem)}, nil
 }
 
-// PayOrder 调 pay 发起支付，返回支付链接
-func (s *OrderRpcServer) PayOrder(ctx context.Context, req *pb.PayOrderReq) (*pb.PayOrderResp, error) {
-	payUrl, err := s.orderLogic.PayOrder(ctx, req.GetOrderNo())
-	if err != nil {
-		return payError(err), nil
-	}
-	return &pb.PayOrderResp{Msg: "ok", PayUrl: payUrl}, nil
-}
-
 // CancelOrder 取消订单
 func (s *OrderRpcServer) CancelOrder(ctx context.Context, req *pb.OrderIdentityReq) (*pb.OrderResp, error) {
 	if err := s.orderLogic.CancelOrder(ctx, req.GetOrderNo()); err != nil {
@@ -87,10 +78,4 @@ func orderError(err error) *pb.OrderResp {
 func listError(err error) *pb.ListOrdersResp {
 	code, msg := common.CodeMsg(err)
 	return &pb.ListOrdersResp{Code: code, Msg: msg}
-}
-
-// payError 把领域错误映射为支付响应的业务码与消息
-func payError(err error) *pb.PayOrderResp {
-	code, msg := common.CodeMsg(err)
-	return &pb.PayOrderResp{Code: code, Msg: msg}
 }

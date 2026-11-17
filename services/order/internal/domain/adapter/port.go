@@ -4,7 +4,6 @@ import (
 	"context"
 	"time"
 
-	"github.com/swiftbit/ticketing-platform/pkg/common"
 	"github.com/swiftbit/ticketing-platform/services/order/internal/domain/model/aggregate"
 	"github.com/swiftbit/ticketing-platform/services/order/internal/domain/model/vo"
 )
@@ -27,7 +26,7 @@ type OrderLock interface {
 	Unlock(ctx context.Context) error
 }
 
-// OrderLocker 下单与订单操作维度的分布式锁端口
+// OrderLocker 下单策略维度的分布式锁端口
 type OrderLocker interface {
 	// TryLock 非阻塞抢锁，未抢到返回 ok=false 且 error 为 nil；ttl 到点自动释放
 	TryLock(ctx context.Context, key string, ttl time.Duration) (OrderLock, bool, error)
@@ -35,8 +34,8 @@ type OrderLocker interface {
 
 // DelayQueue 本地消息投递端口
 type DelayQueue interface {
-	// Push 投递本地消息，同一 messageId 重复投递幂等
-	Push(ctx context.Context, messageType int8, messageId string, payload common.JSON, delay time.Duration) error
+	// Push 投递本地消息，payload 由实现序列化，同一 messageId 重复投递幂等
+	Push(ctx context.Context, messageType int8, messageId string, payload any, delay time.Duration) error
 }
 
 // ProgramQueryClient 节目查询端口，下单前读取限购阈值
@@ -45,13 +44,13 @@ type ProgramQueryClient interface {
 	LimitPerUser(ctx context.Context, programId int64) (int64, error)
 }
 
-// PayClient 支付出站端口，发起支付并返回支付链接与交易号
+// PayClient 支付出站端口，发起支付并返回支付链接
 type PayClient interface {
-	// InitiatePay 发起支付，返回支付链接与交易号
-	InitiatePay(ctx context.Context, orderNo int64, amount, channel string) (string, string, error)
+	// InitiatePay 发起支付，返回支付链接
+	InitiatePay(ctx context.Context, orderNo int64, amount, channel string) (string, error)
 }
 
-// IdempotencyGuard 下单入口幂等端口，窗口内同一请求只放行一次
+// IdempotencyGuard 创建订单短窗口幂等守卫端口
 type IdempotencyGuard interface {
 	// Acquire 原子占位，窗口内首次请求返回 true
 	Acquire(ctx context.Context, key string, ttl time.Duration) (bool, error)

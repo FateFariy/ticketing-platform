@@ -159,14 +159,27 @@ func TestCountAccountOrders(t *testing.T) {
 	}
 }
 
-// TestUpdateOrderStatus 断言状态更新只改 order_status 且按订单号定位
+// TestUpdateOrderStatus 断言条件更新只改 order_status 且带前置状态条件，返回受影响行数
 func TestUpdateOrderStatus(t *testing.T) {
 	repo, mock := newTestRepo(t)
 	mock.ExpectExec(".*").WillReturnResult(sqlmock.NewResult(0, 1))
-	if err := repo.UpdateOrderStatus(context.Background(), 1001, enum.OrderStatusPayed); err != nil {
+	rows, err := repo.UpdateOrderStatus(context.Background(), 1001, enum.OrderStatusNoPay, enum.OrderStatusPayed)
+	if err != nil {
 		t.Fatalf("更新状态失败: %v", err)
 	}
-	if !strings.Contains(lastSQL, "order_no") {
-		t.Errorf("状态更新 SQL 错误: %s", lastSQL)
+	if rows != 1 {
+		t.Errorf("受影响行数 = %d，期望 1", rows)
+	}
+	if !strings.Contains(lastSQL, "order_no") || !strings.Contains(lastSQL, "order_status") {
+		t.Errorf("条件更新 SQL 缺少定位或前置状态条件: %s", lastSQL)
+	}
+
+	mock.ExpectExec(".*").WillReturnResult(sqlmock.NewResult(0, 0))
+	rows, err = repo.UpdateOrderStatus(context.Background(), 1001, enum.OrderStatusNoPay, enum.OrderStatusPayed)
+	if err != nil {
+		t.Fatalf("条件未命中不应返回错误: %v", err)
+	}
+	if rows != 0 {
+		t.Errorf("条件未命中受影响行数 = %d，期望 0", rows)
 	}
 }

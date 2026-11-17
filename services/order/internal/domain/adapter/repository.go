@@ -28,8 +28,8 @@ type TicketOrderRepository interface {
 	// ListOrders 按用户分页取订单头，status < 0 不过滤状态；offset 翻页，按创建时间倒序
 	ListOrders(ctx context.Context, userId int64, status int32, page, pageSize int32) ([]*entity.Order, error)
 
-	// UpdateOrderStatus 只更新订单头状态，流转合法性由实体校验
-	UpdateOrderStatus(ctx context.Context, orderNo int64, status enum.OrderStatus) error
+	// UpdateOrderStatus 条件更新订单头状态：仅当前状态等于 expect 时写入 target，返回受影响行数
+	UpdateOrderStatus(ctx context.Context, orderNo int64, expect, target enum.OrderStatus) (int64, error)
 
 	// CountAccountOrders 统计用户在同一节目下未取消、未退款的订单数，供限购判定
 	CountAccountOrders(ctx context.Context, userId, programId int64) (int64, error)

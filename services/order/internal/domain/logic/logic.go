@@ -16,7 +16,7 @@ type TicketOrderLogic interface {
 	// GetOrder 按订单号查询并校验归属，不存在或不归属返回 4001
 	GetOrder(ctx context.Context, orderNo, userId int64) (*aggregate.OrderDetail, error)
 
-	// ListOrders 归一化分页后按用户倒序查询订单
+	// ListOrders 按用户倒序查询订单
 	ListOrders(ctx context.Context, userId int64, status, page, pageSize int32) ([]*entity.Order, error)
 
 	// PayOrder 调 pay 发起支付并返回支付链接，本步骤不流转订单状态

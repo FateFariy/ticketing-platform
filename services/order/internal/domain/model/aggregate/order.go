@@ -5,6 +5,6 @@ import "github.com/swiftbit/ticketing-platform/services/order/internal/domain/mo
 
 // OrderDetail 订单聚合根
 type OrderDetail struct {
-	Order   entity.Order          // 订单头
+	Order   *entity.Order         // 订单头
 	Tickets []*entity.OrderTicket // 座位明细
 }

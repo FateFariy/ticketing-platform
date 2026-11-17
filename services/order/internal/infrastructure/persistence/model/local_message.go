@@ -16,16 +16,3 @@ type LocalMessage struct {
 	RetryCount  int8        `gorm:"column:retry_count;type:tinyint"`
 	NextRetryAt *time.Time  `gorm:"column:next_retry_at"`
 }
-
-// 消息类型常量
-const (
-	MsgTypeDelayCancel int8 = 1 // 延迟取消订单
-)
-
-// 消息状态常量
-const (
-	MsgStatusPending    int8 = 0 // 已入库待消费
-	MsgStatusDispatched int8 = 1 // 已分发给消费者
-	MsgStatusConsumed   int8 = 2 // 消费成功
-	MsgStatusFailed     int8 = 3 // 消费失败待重试
-)
