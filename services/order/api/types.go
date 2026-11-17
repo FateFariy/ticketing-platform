@@ -69,11 +69,11 @@ type OrderResp struct {
 	Tickets    []*OrderTicketItem `json:"tickets"`
 }
 
-// PayOrderReq 模拟支付请求，金额与渠道仅接收不校验
+// PayOrderReq 模拟支付请求，金额已废弃、渠道必填
 type PayOrderReq struct {
 	OrderNo int64  `path:"orderNo"`
-	Channel string `json:"channel,optional"`
-	Amount  string `json:"amount,optional"`
+	Channel string `json:"channel"`         // 支付渠道，必填
+	Amount  string `json:"amount,optional"` // 已废弃：金额统一取订单总价，服务端忽略
 }
 
 // PayOrderResp 发起支付响应，携带 pay 返回的支付链接
@@ -89,5 +89,16 @@ type CancelOrderReq struct {
 
 // CancelOrderResp 取消订单响应
 type CancelOrderResp struct {
+	OrderNo int64 `json:"orderNo"`
+}
+
+// RefundOrderReq 主动退款请求
+type RefundOrderReq struct {
+	OrderNo int64 `path:"orderNo"`
+	UserId  int64 `json:"userId"`
+}
+
+// RefundOrderResp 主动退款响应
+type RefundOrderResp struct {
 	OrderNo int64 `json:"orderNo"`
 }

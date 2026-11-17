@@ -11,5 +11,6 @@ type Order struct {
 	ProgramId               int64          `gorm:"column:program_id;type:bigint"`
 	ProgramTicketCategoryId int64          `gorm:"column:program_ticket_category_id;type:bigint"`
 	OrderPrice              common.Decimal `gorm:"column:order_price;type:decimal(10,2)"`
+	PayChannel              string         `gorm:"column:pay_channel;type:varchar(32)"`
 	OrderStatus             int8           `gorm:"column:order_status;type:tinyint"`
 }

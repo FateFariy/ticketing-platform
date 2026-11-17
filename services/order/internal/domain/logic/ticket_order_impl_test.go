@@ -31,6 +31,8 @@ type fakeRepo struct {
 	casCalls     int
 	expectedSeen enum.OrderStatus
 	targetSeen   enum.OrderStatus
+	channelCalls int    // 渠道覆盖写入次数
+	lastChannel  string // 最近一次写入的渠道
 }
 
 var _ adapter.TicketOrderRepository = (*fakeRepo)(nil)
@@ -92,6 +94,17 @@ func (r *fakeRepo) CountAccountOrders(_ context.Context, _, _ int64) (int64, err
 	return r.bought, nil
 }
 
+func (r *fakeRepo) UpdateOrder(_ context.Context, orderNo int64, order *entity.Order) error {
+	r.channelCalls++
+	r.lastChannel = order.PayChannel
+	stored, ok := r.orders[orderNo]
+	if !ok {
+		return errorx.ErrOrderNotFound.Format(orderNo)
+	}
+	stored.PayChannel = order.PayChannel
+	return nil
+}
+
 type fakeInventory struct {
 	lockErr      error
 	releaseErr   error
@@ -127,16 +140,42 @@ func (f *fakeInventory) ConfirmSeats(_ context.Context, _ *aggregate.OrderDetail
 }
 
 type fakePayClient struct {
-	payUrl string
-	err    error
-	calls  int
+	payUrl      string
+	err         error
+	calls       int
+	lastAmount  string
+	lastChannel string
+
+	cancelErr         error
+	cancelCalls       int
+	lastCancelOrderNo int64
+	lastCancelChannel string
+
+	refundErr         error
+	refundCalls       int
+	lastRefundOrderNo int64
+	lastRefundAmount  string
+	lastRefundChannel string
 }
 
 var _ adapter.PayClient = (*fakePayClient)(nil)
 
-func (f *fakePayClient) InitiatePay(ctx context.Context, orderNo int64, amount, channel string) (string, error) {
+func (f *fakePayClient) InitiatePay(_ context.Context, _ int64, amount, channel string) (string, error) {
 	f.calls++
+	f.lastAmount, f.lastChannel = amount, channel
 	return f.payUrl, f.err
+}
+
+func (f *fakePayClient) CancelPay(_ context.Context, orderNo int64, channel string) error {
+	f.cancelCalls++
+	f.lastCancelOrderNo, f.lastCancelChannel = orderNo, channel
+	return f.cancelErr
+}
+
+func (f *fakePayClient) RefundPay(_ context.Context, orderNo int64, amount, channel string) error {
+	f.refundCalls++
+	f.lastRefundOrderNo, f.lastRefundAmount, f.lastRefundChannel = orderNo, amount, channel
+	return f.refundErr
 }
 
 type fakePrograms struct {
@@ -420,18 +459,24 @@ func TestListOrdersPaging(t *testing.T) {
 	}
 }
 
-// TestPayOrder 覆盖发起支付返回链接、不流转状态、已取消不发起、支付服务不可达
+// TestPayOrder 覆盖发起支付返回链接并覆盖渠道、金额取订单总价、不流转状态、已支付/已取消拒绝、支付失败不写渠道
 func TestPayOrder(t *testing.T) {
 	ctx := context.Background()
 
 	d := newTestLogic(t)
 	order := createSample(t, d)
-	payUrl, err := d.logic.PayOrder(ctx, order.Order.OrderNo)
+	payUrl, err := d.logic.PayOrder(ctx, order.Order.OrderNo, "mock")
 	if err != nil {
 		t.Fatalf("发起支付失败: %v", err)
 	}
 	if payUrl == "" || d.pay.calls != 1 {
 		t.Errorf("应返回支付链接并调用 pay 一次, payUrl=%q calls=%d", payUrl, d.pay.calls)
+	}
+	if d.pay.lastAmount != "19.90" || d.pay.lastChannel != "mock" {
+		t.Errorf("调 pay 应携带订单总价与渠道, amount=%q channel=%q", d.pay.lastAmount, d.pay.lastChannel)
+	}
+	if got := d.repo.orders[order.Order.OrderNo].PayChannel; got != "mock" || d.repo.channelCalls != 1 {
+		t.Errorf("发起支付成功应覆盖渠道一次, channel=%q calls=%d", got, d.repo.channelCalls)
 	}
 	if got := d.repo.orders[order.Order.OrderNo].OrderStatus; got != enum.OrderStatusNoPay {
 		t.Errorf("发起支付不应流转状态, status=%d", got)
@@ -440,28 +485,48 @@ func TestPayOrder(t *testing.T) {
 		t.Errorf("发起支付不应确认座位, confirm=%d", d.inventory.confirmCalls)
 	}
 
-	d2 := newTestLogic(t)
-	order2 := createSample(t, d2)
-	if err := d2.logic.CancelOrder(ctx, order2.Order.OrderNo); err != nil {
-		t.Fatalf("取消失败: %v", err)
-	}
-	d2.pay.calls = 0
-	if _, err := d2.logic.PayOrder(ctx, order2.Order.OrderNo); !errors.Is(err, errorx.ErrOrderStatusInvalid) {
-		t.Errorf("已取消订单发起支付应返回 4003，实际 %v", err)
-	}
-	if d2.pay.calls != 0 {
-		t.Errorf("已取消订单不应调用 pay, calls=%d", d2.pay.calls)
-	}
+	t.Run("已支付", func(t *testing.T) {
+		d := newTestLogic(t)
+		orderNo := createSample(t, d).Order.OrderNo
+		if err := d.logic.PayNotify(ctx, orderNo); err != nil {
+			t.Fatalf("支付回调失败: %v", err)
+		}
+		if _, err := d.logic.PayOrder(ctx, orderNo, "mock"); !errors.Is(err, errorx.ErrOrderStatusInvalid) {
+			t.Errorf("已支付订单发起支付应返回 4003，实际 %v", err)
+		}
+		if d.pay.calls != 0 || d.repo.channelCalls != 0 {
+			t.Errorf("已支付订单不应调用 pay 或写渠道, pay=%d channel=%d", d.pay.calls, d.repo.channelCalls)
+		}
+	})
 
-	d3 := newTestLogic(t)
-	order3 := createSample(t, d3)
-	d3.pay.err = errors.New("unreachable")
-	if _, err := d3.logic.PayOrder(ctx, order3.Order.OrderNo); err == nil {
-		t.Error("支付服务不可达应返回错误")
-	}
-	if got := d3.repo.orders[order3.Order.OrderNo].OrderStatus; got != enum.OrderStatusNoPay {
-		t.Errorf("支付失败不应流转状态, status=%d", got)
-	}
+	t.Run("已取消", func(t *testing.T) {
+		d := newTestLogic(t)
+		orderNo := createSample(t, d).Order.OrderNo
+		if err := d.logic.CancelOrder(ctx, orderNo); err != nil {
+			t.Fatalf("取消失败: %v", err)
+		}
+		if _, err := d.logic.PayOrder(ctx, orderNo, "mock"); !errors.Is(err, errorx.ErrOrderStatusInvalid) {
+			t.Errorf("已取消订单发起支付应返回 4003，实际 %v", err)
+		}
+		if d.pay.calls != 0 {
+			t.Errorf("已取消订单不应调用 pay, calls=%d", d.pay.calls)
+		}
+	})
+
+	t.Run("支付失败不写渠道", func(t *testing.T) {
+		d := newTestLogic(t)
+		orderNo := createSample(t, d).Order.OrderNo
+		d.pay.err = errors.New("unreachable")
+		if _, err := d.logic.PayOrder(ctx, orderNo, "mock"); err == nil {
+			t.Error("支付服务不可达应返回错误")
+		}
+		if d.repo.channelCalls != 0 || d.repo.orders[orderNo].PayChannel != "" {
+			t.Errorf("支付失败不应写渠道, calls=%d channel=%q", d.repo.channelCalls, d.repo.orders[orderNo].PayChannel)
+		}
+		if got := d.repo.orders[orderNo].OrderStatus; got != enum.OrderStatusNoPay {
+			t.Errorf("支付失败不应流转状态, status=%d", got)
+		}
+	})
 }
 
 // TestCancelOrder 表驱动覆盖取消成功、补释放、重复取消、非法流转与并发未命中重读
@@ -491,6 +556,262 @@ func TestCancelOrder(t *testing.T) {
 	if err := d2.logic.CancelOrder(ctx, order2.Order.OrderNo); !errors.Is(err, errorx.ErrOrderStatusInvalid) {
 		t.Errorf("已支付订单取消应返回 4003，实际 %v", err)
 	}
+}
+
+// payToPayed 先发起支付持久化渠道，再经回调推进为已支付
+func payToPayed(t *testing.T, d *testDeps, orderNo int64) {
+	t.Helper()
+	ctx := context.Background()
+	if _, err := d.logic.PayOrder(ctx, orderNo, "mock"); err != nil {
+		t.Fatalf("发起支付失败: %v", err)
+	}
+	if err := d.logic.PayNotify(ctx, orderNo); err != nil {
+		t.Fatalf("支付回调失败: %v", err)
+	}
+}
+
+// TestCancelOrderClosesPay 覆盖关单顺序、关单失败不流转不释放、渠道为空跳过与重复取消不再调用
+func TestCancelOrderClosesPay(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("渠道非空先关单再取消", func(t *testing.T) {
+		d := newTestLogic(t)
+		orderNo := createSample(t, d).Order.OrderNo
+		if _, err := d.logic.PayOrder(ctx, orderNo, "mock"); err != nil {
+			t.Fatalf("发起支付失败: %v", err)
+		}
+		if err := d.logic.CancelOrder(ctx, orderNo); err != nil {
+			t.Fatalf("取消失败: %v", err)
+		}
+		if d.pay.cancelCalls != 1 || d.pay.lastCancelChannel != "mock" || d.pay.lastCancelOrderNo != orderNo {
+			t.Errorf("应携带渠道关单一次, calls=%d orderNo=%d channel=%q",
+				d.pay.cancelCalls, d.pay.lastCancelOrderNo, d.pay.lastCancelChannel)
+		}
+		if got := d.repo.orders[orderNo].OrderStatus; got != enum.OrderStatusCancelled {
+			t.Errorf("应流转为已取消, status=%d", got)
+		}
+		if d.inventory.releaseCalls != 1 {
+			t.Errorf("应释放座位一次, release=%d", d.inventory.releaseCalls)
+		}
+		if err := d.logic.CancelOrder(ctx, orderNo); err != nil {
+			t.Fatalf("重复取消应成功，实际 %v", err)
+		}
+		if d.pay.cancelCalls != 1 || d.inventory.releaseCalls != 1 {
+			t.Errorf("重复取消不应再关单或释放座位, cancel=%d release=%d", d.pay.cancelCalls, d.inventory.releaseCalls)
+		}
+	})
+
+	t.Run("关单失败不流转不释放", func(t *testing.T) {
+		d := newTestLogic(t)
+		orderNo := createSample(t, d).Order.OrderNo
+		if _, err := d.logic.PayOrder(ctx, orderNo, "mock"); err != nil {
+			t.Fatalf("发起支付失败: %v", err)
+		}
+		d.pay.cancelErr = errors.New("pay 不可用")
+		if err := d.logic.CancelOrder(ctx, orderNo); err == nil {
+			t.Fatal("关单失败应返回错误")
+		}
+		if got := d.repo.orders[orderNo].OrderStatus; got != enum.OrderStatusNoPay {
+			t.Errorf("关单失败应保持待支付, status=%d", got)
+		}
+		if d.repo.casCalls != 0 || d.inventory.releaseCalls != 0 {
+			t.Errorf("关单失败不应流转或释放座位, cas=%d release=%d", d.repo.casCalls, d.inventory.releaseCalls)
+		}
+	})
+
+	t.Run("渠道为空跳过关单", func(t *testing.T) {
+		d := newTestLogic(t)
+		orderNo := createSample(t, d).Order.OrderNo
+		if err := d.logic.CancelOrder(ctx, orderNo); err != nil {
+			t.Fatalf("取消失败: %v", err)
+		}
+		if d.pay.cancelCalls != 0 {
+			t.Errorf("渠道为空不应调用关单, calls=%d", d.pay.cancelCalls)
+		}
+		if got := d.repo.orders[orderNo].OrderStatus; got != enum.OrderStatusCancelled {
+			t.Errorf("应正常取消, status=%d", got)
+		}
+	})
+}
+
+// TestRefundOrder 覆盖主动退款成功、归属校验、非已支付拒绝、已退款幂等与退款失败不流转
+func TestRefundOrder(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("已支付退款成功", func(t *testing.T) {
+		d := newTestLogic(t)
+		orderNo := createSample(t, d).Order.OrderNo
+		payToPayed(t, d, orderNo)
+		if err := d.logic.RefundOrder(ctx, orderNo, 12); err != nil {
+			t.Fatalf("退款失败: %v", err)
+		}
+		if d.pay.refundCalls != 1 || d.pay.lastRefundOrderNo != orderNo ||
+			d.pay.lastRefundAmount != "19.90" || d.pay.lastRefundChannel != "mock" {
+			t.Errorf("应调用退款一次并携带金额与渠道, calls=%d orderNo=%d amount=%q channel=%q",
+				d.pay.refundCalls, d.pay.lastRefundOrderNo, d.pay.lastRefundAmount, d.pay.lastRefundChannel)
+		}
+		if got := d.repo.orders[orderNo].OrderStatus; got != enum.OrderStatusRefunded {
+			t.Errorf("应流转为已退款, status=%d", got)
+		}
+	})
+
+	t.Run("他人订单", func(t *testing.T) {
+		d := newTestLogic(t)
+		orderNo := createSample(t, d).Order.OrderNo
+		payToPayed(t, d, orderNo)
+		if err := d.logic.RefundOrder(ctx, orderNo, 13); !errors.Is(err, errorx.ErrOrderNotFound) {
+			t.Errorf("他人订单应返回 4001，实际 %v", err)
+		}
+		if d.pay.refundCalls != 0 {
+			t.Errorf("他人订单不应调用退款, calls=%d", d.pay.refundCalls)
+		}
+		if got := d.repo.orders[orderNo].OrderStatus; got != enum.OrderStatusPayed {
+			t.Errorf("他人订单应保持已支付, status=%d", got)
+		}
+	})
+
+	t.Run("不存在订单", func(t *testing.T) {
+		d := newTestLogic(t)
+		if err := d.logic.RefundOrder(ctx, 9999, 12); !errors.Is(err, errorx.ErrOrderNotFound) {
+			t.Errorf("不存在订单应返回 4001，实际 %v", err)
+		}
+		if d.pay.refundCalls != 0 {
+			t.Errorf("不存在订单不应调用退款, calls=%d", d.pay.refundCalls)
+		}
+	})
+
+	t.Run("待支付拒绝", func(t *testing.T) {
+		d := newTestLogic(t)
+		orderNo := createSample(t, d).Order.OrderNo
+		if err := d.logic.RefundOrder(ctx, orderNo, 12); !errors.Is(err, errorx.ErrOrderStatusInvalid) {
+			t.Errorf("待支付订单退款应返回 4003，实际 %v", err)
+		}
+		if d.pay.refundCalls != 0 {
+			t.Errorf("待支付订单不应调用退款, calls=%d", d.pay.refundCalls)
+		}
+	})
+
+	t.Run("已取消拒绝", func(t *testing.T) {
+		d := newTestLogic(t)
+		orderNo := createSample(t, d).Order.OrderNo
+		if err := d.logic.CancelOrder(ctx, orderNo); err != nil {
+			t.Fatalf("取消失败: %v", err)
+		}
+		if err := d.logic.RefundOrder(ctx, orderNo, 12); !errors.Is(err, errorx.ErrOrderStatusInvalid) {
+			t.Errorf("已取消订单退款应返回 4003，实际 %v", err)
+		}
+		if d.pay.refundCalls != 0 {
+			t.Errorf("已取消订单不应调用退款, calls=%d", d.pay.refundCalls)
+		}
+	})
+
+	t.Run("已退款幂等", func(t *testing.T) {
+		d := newTestLogic(t)
+		orderNo := createSample(t, d).Order.OrderNo
+		payToPayed(t, d, orderNo)
+		if err := d.logic.RefundOrder(ctx, orderNo, 12); err != nil {
+			t.Fatalf("首次退款失败: %v", err)
+		}
+		if err := d.logic.RefundOrder(ctx, orderNo, 12); err != nil {
+			t.Fatalf("重复退款应幂等成功，实际 %v", err)
+		}
+		if d.pay.refundCalls != 1 {
+			t.Errorf("重复退款不应再调用 pay, calls=%d", d.pay.refundCalls)
+		}
+		if got := d.repo.orders[orderNo].OrderStatus; got != enum.OrderStatusRefunded {
+			t.Errorf("应保持已退款, status=%d", got)
+		}
+	})
+
+	t.Run("退款失败不流转", func(t *testing.T) {
+		d := newTestLogic(t)
+		orderNo := createSample(t, d).Order.OrderNo
+		payToPayed(t, d, orderNo)
+		d.pay.refundErr = errors.New("pay 不可用")
+		if err := d.logic.RefundOrder(ctx, orderNo, 12); err == nil {
+			t.Fatal("退款失败应返回错误")
+		}
+		if got := d.repo.orders[orderNo].OrderStatus; got != enum.OrderStatusPayed {
+			t.Errorf("退款失败应保持已支付, status=%d", got)
+		}
+	})
+
+	t.Run("渠道为空跳过支付退款", func(t *testing.T) {
+		d := newTestLogic(t)
+		orderNo := createSample(t, d).Order.OrderNo
+		payToPayed(t, d, orderNo)
+		d.repo.orders[orderNo].PayChannel = ""
+		if err := d.logic.RefundOrder(ctx, orderNo, 12); err != nil {
+			t.Fatalf("渠道为空应跳过支付退款并完成退款, 实际 %v", err)
+		}
+		if d.pay.refundCalls != 0 {
+			t.Errorf("渠道为空不应调用 pay, calls=%d", d.pay.refundCalls)
+		}
+		if got := d.repo.orders[orderNo].OrderStatus; got != enum.OrderStatusRefunded {
+			t.Errorf("应流转为已退款, status=%d", got)
+		}
+	})
+}
+
+// TestRefundCancelled 覆盖迟到回调先退款后流转、退款失败保持已取消、渠道为空跳过支付退款
+func TestRefundCancelled(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("渠道非空先退款再流转", func(t *testing.T) {
+		d := newTestLogic(t)
+		orderNo := createSample(t, d).Order.OrderNo
+		if _, err := d.logic.PayOrder(ctx, orderNo, "mock"); err != nil {
+			t.Fatalf("发起支付失败: %v", err)
+		}
+		if err := d.logic.CancelOrder(ctx, orderNo); err != nil {
+			t.Fatalf("取消失败: %v", err)
+		}
+		if err := d.logic.PayNotify(ctx, orderNo); err != nil {
+			t.Fatalf("迟到回调应退款成功，实际 %v", err)
+		}
+		if d.pay.refundCalls != 1 || d.pay.lastRefundAmount != "19.90" || d.pay.lastRefundChannel != "mock" {
+			t.Errorf("应调用退款一次并携带金额与渠道, calls=%d amount=%q channel=%q",
+				d.pay.refundCalls, d.pay.lastRefundAmount, d.pay.lastRefundChannel)
+		}
+		if got := d.repo.orders[orderNo].OrderStatus; got != enum.OrderStatusRefunded {
+			t.Errorf("退款成功后应流转为已退款, status=%d", got)
+		}
+	})
+
+	t.Run("退款失败保持已取消", func(t *testing.T) {
+		d := newTestLogic(t)
+		orderNo := createSample(t, d).Order.OrderNo
+		if _, err := d.logic.PayOrder(ctx, orderNo, "mock"); err != nil {
+			t.Fatalf("发起支付失败: %v", err)
+		}
+		if err := d.logic.CancelOrder(ctx, orderNo); err != nil {
+			t.Fatalf("取消失败: %v", err)
+		}
+		d.pay.refundErr = errors.New("pay 不可用")
+		if err := d.logic.PayNotify(ctx, orderNo); err == nil {
+			t.Fatal("退款失败应返回错误")
+		}
+		if got := d.repo.orders[orderNo].OrderStatus; got != enum.OrderStatusCancelled {
+			t.Errorf("退款失败应保持已取消, status=%d", got)
+		}
+	})
+
+	t.Run("渠道为空跳过退款", func(t *testing.T) {
+		d := newTestLogic(t)
+		orderNo := createSample(t, d).Order.OrderNo
+		if err := d.logic.CancelOrder(ctx, orderNo); err != nil {
+			t.Fatalf("取消失败: %v", err)
+		}
+		if err := d.logic.PayNotify(ctx, orderNo); err != nil {
+			t.Fatalf("渠道为空应跳过退款并成功，实际 %v", err)
+		}
+		if d.pay.refundCalls != 0 {
+			t.Errorf("渠道为空不应调用退款, calls=%d", d.pay.refundCalls)
+		}
+		if got := d.repo.orders[orderNo].OrderStatus; got != enum.OrderStatusRefunded {
+			t.Errorf("应直接流转为已退款, status=%d", got)
+		}
+	})
 }
 
 // TestPayNotify 覆盖待支付推进、重复回调幂等、迟到回调自动退款

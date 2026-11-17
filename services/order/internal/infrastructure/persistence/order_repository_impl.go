@@ -38,6 +38,7 @@ func (r *TicketOrderRepositoryImpl) InsertOrder(ctx context.Context, order *enti
 		ProgramId:               order.ProgramId,
 		ProgramTicketCategoryId: order.TicketCategoryId,
 		OrderPrice:              order.OrderPrice,
+		PayChannel:              order.PayChannel,
 		OrderStatus:             int8(order.OrderStatus),
 	}).Error; err != nil {
 		return fmt.Errorf("写入订单 %d: %w", order.OrderNo, err)
@@ -105,6 +106,22 @@ func (r *TicketOrderRepositoryImpl) ListOrders(ctx context.Context, userId int64
 		return nil, fmt.Errorf("查询用户 %d 订单列表: %w", userId, err)
 	}
 	return orders, nil
+}
+
+// UpdateOrder 按订单号通用更新订单头，只写入 order 中的非零业务字段
+func (r *TicketOrderRepositoryImpl) UpdateOrder(ctx context.Context, orderNo int64, order *entity.Order) error {
+	if err := r.DBWithContext(ctx).Model(&model.Order{}).
+		Where("order_no = ?", orderNo).
+		Updates(&model.Order{
+			ProgramId:               order.ProgramId,
+			ProgramTicketCategoryId: order.TicketCategoryId,
+			OrderPrice:              order.OrderPrice,
+			OrderStatus:             int8(order.OrderStatus),
+			PayChannel:              order.PayChannel,
+		}).Error; err != nil {
+		return fmt.Errorf("更新订单 %d: %w", orderNo, err)
+	}
+	return nil
 }
 
 // UpdateOrderStatus 条件更新订单头状态，只有当前状态等于 expect 才写入并返回 1 行

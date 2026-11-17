@@ -62,7 +62,7 @@ func (s *OrderService) GetOrder(ctx context.Context, req *api.GetOrderReq) (*api
 
 // PayOrder 调 pay 发起支付，返回支付链接
 func (s *OrderService) PayOrder(ctx context.Context, req *api.PayOrderReq) (*api.PayOrderResp, error) {
-	payUrl, err := s.orderLogic.PayOrder(ctx, req.OrderNo)
+	payUrl, err := s.orderLogic.PayOrder(ctx, req.OrderNo, req.Channel)
 	if err != nil {
 		return nil, err
 	}
@@ -75,6 +75,14 @@ func (s *OrderService) CancelOrder(ctx context.Context, req *api.CancelOrderReq)
 		return nil, err
 	}
 	return &api.CancelOrderResp{OrderNo: req.OrderNo}, nil
+}
+
+// RefundOrder 主动退款
+func (s *OrderService) RefundOrder(ctx context.Context, req *api.RefundOrderReq) (*api.RefundOrderResp, error) {
+	if err := s.orderLogic.RefundOrder(ctx, req.OrderNo, req.UserId); err != nil {
+		return nil, err
+	}
+	return &api.RefundOrderResp{OrderNo: req.OrderNo}, nil
 }
 
 // toOrderItem 把订单头转换为 HTTP 列表条目，时间格式化为字符串

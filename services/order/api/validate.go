@@ -48,7 +48,7 @@ func (r *GetOrderReq) Validate() error {
 
 // Validate 校验模拟支付参数
 func (r *PayOrderReq) Validate() error {
-	if r.OrderNo <= 0 {
+	if r.OrderNo <= 0 || r.Channel == "" {
 		return common.ErrInvalidParam
 	}
 	return nil
@@ -57,6 +57,14 @@ func (r *PayOrderReq) Validate() error {
 // Validate 校验取消参数
 func (r *CancelOrderReq) Validate() error {
 	if r.OrderNo <= 0 {
+		return common.ErrInvalidParam
+	}
+	return nil
+}
+
+// Validate 校验主动退款参数
+func (r *RefundOrderReq) Validate() error {
+	if r.OrderNo <= 0 || r.UserId <= 0 {
 		return common.ErrInvalidParam
 	}
 	return nil

@@ -34,5 +34,10 @@ func RegisterHandlers(server *rest.Server, srv HTTPServer) {
 			Path:    "/orders/:orderNo/cancel",
 			Handler: CancelOrderHandler(srv),
 		},
+		{
+			Method:  http.MethodPost,
+			Path:    "/orders/:orderNo/refund",
+			Handler: RefundOrderHandler(srv),
+		},
 	}, rest.WithPrefix("/api/v1"))
 }

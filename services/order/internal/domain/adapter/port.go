@@ -44,10 +44,16 @@ type ProgramQueryClient interface {
 	LimitPerUser(ctx context.Context, programId int64) (int64, error)
 }
 
-// PayClient 支付出站端口，发起支付并返回支付链接
+// PayClient 支付出站端口，发起支付、关闭支付单与退款
 type PayClient interface {
 	// InitiatePay 发起支付，返回支付链接
 	InitiatePay(ctx context.Context, orderNo int64, amount, channel string) (string, error)
+
+	// CancelPay 关闭订单对应的支付单，订单已取消时按幂等处理
+	CancelPay(ctx context.Context, orderNo int64, channel string) error
+
+	// RefundPay 对订单发起全额退款，重复退款由下游按订单号幂等处理
+	RefundPay(ctx context.Context, orderNo int64, amount, channel string) error
 }
 
 // IdempotencyGuard 创建订单短窗口幂等守卫端口

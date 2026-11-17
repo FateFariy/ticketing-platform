@@ -57,9 +57,9 @@ func sampleOrder() *entity.Order {
 func orderRows() *sqlmock.Rows {
 	return sqlmock.NewRows([]string{
 		"id", "order_no", "user_id", "program_id", "program_ticket_category_id",
-		"order_price", "order_status", "created_at", "updated_at", "deleted",
+		"order_price", "pay_channel", "order_status", "created_at", "updated_at", "deleted",
 	}).AddRow(int64(9001), int64(1001), int64(12), int64(34), int64(56),
-		"19.90", int8(0), time.Date(2026, 11, 11, 10, 0, 0, 0, time.UTC),
+		"19.90", "mock", int8(0), time.Date(2026, 11, 11, 10, 0, 0, 0, time.UTC),
 		time.Date(2026, 11, 11, 10, 0, 0, 0, time.UTC), int64(0))
 }
 
@@ -100,7 +100,10 @@ func TestSelectOrderByNo(t *testing.T) {
 	if got.OrderNo != 1001 || got.UserId != 12 || !got.OrderPrice.Equal(common.RequireFromString("19.90")) {
 		t.Errorf("订单映射错误: %+v", got)
 	}
-	if !strings.Contains(lastSQL, "order_no") {
+	if got.PayChannel != "mock" {
+		t.Errorf("支付渠道 = %q，期望 mock", got.PayChannel)
+	}
+	if !strings.Contains(lastSQL, "order_no") || !strings.Contains(lastSQL, "pay_channel") {
 		t.Errorf("主单查询 SQL 错误: %s", lastSQL)
 	}
 
@@ -181,5 +184,26 @@ func TestUpdateOrderStatus(t *testing.T) {
 	}
 	if rows != 0 {
 		t.Errorf("条件未命中受影响行数 = %d，期望 0", rows)
+	}
+}
+
+// TestUpdateOrder 断言按订单号通用更新订单头，只写入实体中的非零字段，失败时错误向上抛出
+func TestUpdateOrder(t *testing.T) {
+	repo, mock := newTestRepo(t)
+
+	mock.ExpectExec(".*").WillReturnResult(sqlmock.NewResult(0, 1))
+	if err := repo.UpdateOrder(context.Background(), 1001, &entity.Order{PayChannel: "wechat"}); err != nil {
+		t.Fatalf("更新订单失败: %v", err)
+	}
+	for _, part := range []string{"pay_channel", "order_no"} {
+		if !strings.Contains(lastSQL, part) {
+			t.Errorf("更新订单 SQL 缺少 %q: %s", part, lastSQL)
+		}
+	}
+
+	wantErr := errors.New("更新失败")
+	mock.ExpectExec(".*").WillReturnError(wantErr)
+	if err := repo.UpdateOrder(context.Background(), 1001, &entity.Order{PayChannel: "alipay"}); !errors.Is(err, wantErr) {
+		t.Errorf("更新订单错误未向上抛出，实际 %v", err)
 	}
 }

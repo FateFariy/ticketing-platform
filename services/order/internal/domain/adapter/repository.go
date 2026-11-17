@@ -28,6 +28,9 @@ type TicketOrderRepository interface {
 	// ListOrders 按用户分页取订单头，status < 0 不过滤状态；offset 翻页，按创建时间倒序
 	ListOrders(ctx context.Context, userId int64, status int32, page, pageSize int32) ([]*entity.Order, error)
 
+	// UpdateOrder 按订单号通用更新订单头，只写入 order 中的非零字段
+	UpdateOrder(ctx context.Context, orderNo int64, order *entity.Order) error
+
 	// UpdateOrderStatus 条件更新订单头状态：仅当前状态等于 expect 时写入 target，返回受影响行数
 	UpdateOrderStatus(ctx context.Context, orderNo int64, expect, target enum.OrderStatus) (int64, error)
 

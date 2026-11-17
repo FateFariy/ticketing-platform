@@ -25,7 +25,7 @@ func TestOrderLifecycle(t *testing.T) {
 	if len(detailA.Tickets) != 1 || detailA.Order.OrderStatus != enum.OrderStatusNoPay {
 		t.Errorf("订单 A 初始状态或明细错误: %+v", detailA)
 	}
-	if _, err := d.logic.PayOrder(ctx, orderA.Order.OrderNo); err != nil {
+	if _, err := d.logic.PayOrder(ctx, orderA.Order.OrderNo, "mock"); err != nil {
 		t.Fatalf("发起支付订单 A 失败: %v", err)
 	}
 	if err := d.logic.PayNotify(ctx, orderA.Order.OrderNo); err != nil {

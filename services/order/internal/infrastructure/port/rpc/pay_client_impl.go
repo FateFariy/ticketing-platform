@@ -40,3 +40,27 @@ func (c *PayClientImpl) InitiatePay(ctx context.Context, orderNo int64, amount, 
 	}
 	return resp.GetPayUrl(), nil
 }
+
+// CancelPay 关闭订单对应的支付单，业务码非 0 原样上抛，传输失败映射为不可用
+func (c *PayClientImpl) CancelPay(ctx context.Context, orderNo int64, channel string) error {
+	resp, err := c.client.CancelPay(ctx, &paypb.CancelPayReq{OrderNo: orderNo, Channel: channel})
+	if err != nil {
+		return common.ErrUnavailable.Wrap(err)
+	}
+	if resp.GetCode() != 0 {
+		return common.FromCode(int(resp.GetCode()), resp.GetMsg())
+	}
+	return nil
+}
+
+// RefundPay 对订单发起全额退款，业务码非 0 原样上抛，传输失败映射为不可用
+func (c *PayClientImpl) RefundPay(ctx context.Context, orderNo int64, amount, channel string) error {
+	resp, err := c.client.RefundPay(ctx, &paypb.RefundPayReq{OrderNo: orderNo, Amount: amount, Channel: channel})
+	if err != nil {
+		return common.ErrUnavailable.Wrap(err)
+	}
+	if resp.GetCode() != 0 {
+		return common.FromCode(int(resp.GetCode()), resp.GetMsg())
+	}
+	return nil
+}

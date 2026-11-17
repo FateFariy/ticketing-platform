@@ -23,6 +23,9 @@ type HTTPServer interface {
 
 	// CancelOrder 取消订单
 	CancelOrder(ctx context.Context, req *CancelOrderReq) (*CancelOrderResp, error)
+
+	// RefundOrder 主动退款
+	RefundOrder(ctx context.Context, req *RefundOrderReq) (*RefundOrderResp, error)
 }
 
 // CreateOrderHandler POST /orders —— 创建订单
@@ -48,4 +51,9 @@ func PayOrderHandler(srv HTTPServer) http.HandlerFunc {
 // CancelOrderHandler POST /orders/:orderNo/cancel —— 取消订单
 func CancelOrderHandler(srv HTTPServer) http.HandlerFunc {
 	return common.BindHandler(srv.CancelOrder)
+}
+
+// RefundOrderHandler POST /orders/:orderNo/refund —— 主动退款
+func RefundOrderHandler(srv HTTPServer) http.HandlerFunc {
+	return common.BindHandler(srv.RefundOrder)
 }
