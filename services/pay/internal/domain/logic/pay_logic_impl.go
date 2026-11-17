@@ -4,52 +4,55 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strconv"
+	"net/http"
 	"time"
 
 	"github.com/swiftbit/ticketing-platform/pkg/common"
-	"github.com/swiftbit/ticketing-platform/services/pay/internal/domain/adapter"
-	errorx "github.com/swiftbit/ticketing-platform/services/pay/internal/error"
+	adapter "github.com/swiftbit/ticketing-platform/services/pay/internal/domain/adapter"
+	adaptervo "github.com/swiftbit/ticketing-platform/services/pay/internal/domain/model/vo"
 )
-
-// mockPayUrlPrefix 模拟支付链接前缀
-const mockPayUrlPrefix = "https://mock.pay.local/pay/"
 
 // PayLogicImpl 支付领域用例实现
 type PayLogicImpl struct {
+	factory  adapter.PayChannelFactory
 	notifier adapter.OrderNotifier
 	now      func() time.Time
 }
 
 var _ PayLogic = (*PayLogicImpl)(nil)
 
-// NewPayLogic 构造支付用例，必选依赖缺失时返回错误
-func NewPayLogic(notifier adapter.OrderNotifier, now func() time.Time) (*PayLogicImpl, error) {
-	if notifier == nil {
-		return nil, fmt.Errorf("构造支付用例失败: 订单通知端口不能为空")
-	}
-	if now == nil {
-		return nil, fmt.Errorf("构造支付用例失败: 时钟不能为空")
-	}
-	return &PayLogicImpl{notifier: notifier, now: now}, nil
+// NewPayLogic 构造支付用例
+func NewPayLogic(factory adapter.PayChannelFactory, notifier adapter.OrderNotifier, now func() time.Time) *PayLogicImpl {
+	return &PayLogicImpl{factory: factory, notifier: notifier, now: now}
 }
 
-// InitiatePay 模拟发起第三方支付，返回包含订单号交易号的支付链接
-func (l *PayLogicImpl) InitiatePay(ctx context.Context, orderNo int64, amount, channel string) (string, error) {
-	if orderNo <= 0 {
-		return "", common.ErrInvalidParam
+// InitiatePay 发起第三方支付，通过 factory 路由到对应渠道
+func (l *PayLogicImpl) InitiatePay(ctx context.Context, orderNo int64, amount, channel string) (*adaptervo.InitiatePayOutput, error) {
+	if orderNo <= 0 || amount == "" || channel == "" {
+		return nil, common.ErrInvalidParam
 	}
-	tradeNo := strconv.FormatInt(orderNo, 10)
-	return mockPayUrlPrefix + tradeNo, nil
+	amountDec, err := common.NewFromString(amount)
+	if err != nil {
+		return nil, common.ErrInvalidParam
+	}
+	ch, err := l.factory.Get(channel)
+	if err != nil {
+		return nil, err
+	}
+	return ch.InitiatePay(ctx, &adaptervo.InitiatePayInput{OrderNo: orderNo, Amount: amountDec})
 }
 
-// PayNotify 解析交易号为订单号后通知订单流转状态，业务错误原样上抛，传输失败映射为不可用
-func (l *PayLogicImpl) PayNotify(ctx context.Context, tradeNo string) error {
-	orderNo, err := strconv.ParseInt(tradeNo, 10, 64)
-	if err != nil || orderNo <= 0 {
-		return errorx.ErrPayStatus.Format(tradeNo)
+// PayNotify 处理渠道原始回调：factory.Get → ParseNotify 验签解析 → notifier.NotifyPaid
+func (l *PayLogicImpl) PayNotify(ctx context.Context, channel string, rawBody []byte, headers http.Header) error {
+	ch, err := l.factory.Get(channel)
+	if err != nil {
+		return err
 	}
-	if err := l.notifier.NotifyPaid(ctx, orderNo); err != nil {
+	event, err := ch.ParseNotify(ctx, rawBody, headers)
+	if err != nil {
+		return err
+	}
+	if err := l.notifier.NotifyPaid(ctx, event.OrderNo); err != nil {
 		var bizErr *common.BizError
 		if errors.As(err, &bizErr) {
 			return bizErr
@@ -59,18 +62,31 @@ func (l *PayLogicImpl) PayNotify(ctx context.Context, tradeNo string) error {
 	return nil
 }
 
-// CancelPay 模拟关闭支付单，仅做入参校验，无状态直接返回成功
+// CancelPay 关闭支付单，通过 factory 路由到对应渠道的 ClosePay
 func (l *PayLogicImpl) CancelPay(ctx context.Context, orderNo int64, channel string) error {
 	if orderNo <= 0 || channel == "" {
 		return common.ErrInvalidParam
 	}
-	return nil
+	ch, err := l.factory.Get(channel)
+	if err != nil {
+		return err
+	}
+	return ch.ClosePay(ctx, &adaptervo.ClosePayInput{TradeNo: fmt.Sprintf("%d", orderNo)})
 }
 
-// RefundPay 模拟发起退款，仅做订单号与渠道校验，无状态直接返回成功
+// RefundPay 发起退款，通过 factory 路由到对应渠道的 Refund
 func (l *PayLogicImpl) RefundPay(ctx context.Context, orderNo int64, amount, channel string) error {
-	if orderNo <= 0 || channel == "" {
+	if orderNo <= 0 || amount == "" || channel == "" {
 		return common.ErrInvalidParam
 	}
-	return nil
+	amountDec, err := common.NewFromString(amount)
+	if err != nil {
+		return common.ErrInvalidParam
+	}
+	ch, err := l.factory.Get(channel)
+	if err != nil {
+		return err
+	}
+	_, err = ch.Refund(ctx, &adaptervo.RefundPayInput{OrderNo: orderNo, Amount: amountDec})
+	return err
 }

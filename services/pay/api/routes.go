@@ -11,7 +11,7 @@ func RegisterHandlers(server *rest.Server, srv HTTPServer) {
 	server.AddRoutes([]rest.Route{
 		{
 			Method:  http.MethodPost,
-			Path:    "/pay/notify",
+			Path:    "/pay/:channel/notify",
 			Handler: PayNotifyHandler(srv),
 		},
 	}, rest.WithPrefix("/api/v1"))

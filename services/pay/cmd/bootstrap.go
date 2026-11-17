@@ -13,15 +13,32 @@ import (
 	"github.com/swiftbit/ticketing-platform/services/pay/api"
 	svcconfig "github.com/swiftbit/ticketing-platform/services/pay/internal/config"
 	"github.com/swiftbit/ticketing-platform/services/pay/internal/domain/logic"
+	"github.com/swiftbit/ticketing-platform/services/pay/internal/infrastructure/port/channel"
 	"github.com/swiftbit/ticketing-platform/services/pay/internal/infrastructure/port/rpc"
 	paygrpc "github.com/swiftbit/ticketing-platform/services/pay/internal/trigger/grpc"
 	"github.com/swiftbit/ticketing-platform/services/pay/internal/trigger/handler"
 )
 
-// Build 装配 pay 服务依赖：出站连接、领域用例与 gRPC 入口；任何依赖失败都返回 error（fail-fast）
+// Build 装配 pay 服务依赖：渠道工厂、出站连接、领域用例与 gRPC 入口；任何依赖失败都返回 error（fail-fast）
 func Build(c *svcconfig.Config) (*infra.Server, error) {
 	logx.Infof("[pay] 配置加载完成")
 
+	// 构造渠道工厂并注册已启用渠道
+	factory := channel.NewPayChannelFactory()
+	if len(c.Pay.EnabledChannels) == 0 {
+		return nil, fmt.Errorf("pay 服务未配置任何启用渠道，请在 Pay.EnabledChannels 中至少添加一项")
+	}
+	for _, ch := range c.Pay.EnabledChannels {
+		switch ch {
+		case "mock":
+			factory.Register("mock", channel.NewMockPayChannel())
+		default:
+			return nil, fmt.Errorf("pay 服务未实现渠道 %q，当前仅支持 mock", ch)
+		}
+	}
+	logx.Infof("[pay] 渠道工厂注册完成: %v", c.Pay.EnabledChannels)
+
+	// 连接 order gRPC
 	if c.Grpc.OrderAddr == "" {
 		return nil, fmt.Errorf("订单服务地址未配置")
 	}
@@ -31,12 +48,11 @@ func Build(c *svcconfig.Config) (*infra.Server, error) {
 	}
 	logx.Infof("[pay] order gRPC 已连接: %s", c.Grpc.OrderAddr)
 
+	// 构造 notifier 和 payLogic
 	notifier := rpc.NewOrderNotifierClientFromConn(conn)
-	payLogic, err := logic.NewPayLogic(notifier, time.Now)
-	if err != nil {
-		return nil, fmt.Errorf("装配支付用例失败: %w", err)
-	}
+	payLogic := logic.NewPayLogic(factory, notifier, time.Now)
 
+	// 构造 handler / grpc server
 	payService := handler.NewPayService(payLogic)
 	httpSrv := infra.NewHTTPServer(c.Http, func(s *rest.Server) {
 		api.RegisterHandlers(s, payService)

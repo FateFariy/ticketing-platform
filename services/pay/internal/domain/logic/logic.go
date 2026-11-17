@@ -1,18 +1,23 @@
 package logic
 
-import "context"
+import (
+	"context"
+	"net/http"
+
+	"github.com/swiftbit/ticketing-platform/services/pay/internal/domain/model/vo"
+)
 
 // PayLogic 支付领域用例
 type PayLogic interface {
-	// InitiatePay 模拟发起第三方支付，返回支付链接与交易号
-	InitiatePay(ctx context.Context, orderNo int64, amount, channel string) (string, error)
+	// InitiatePay 发起第三方支付，返回包含 TradeNo 和 PayUrl 的 InitiatePayOutput
+	InitiatePay(ctx context.Context, orderNo int64, amount, channel string) (*vo.InitiatePayOutput, error)
 
-	// PayNotify 模拟渠道回调，通知订单流转状态
-	PayNotify(ctx context.Context, tradeNo string) error
+	// PayNotify 处理渠道回调：接收渠道标识 + 原始 payload + headers，由渠道适配器 ParseNotify 验签解析后推进订单
+	PayNotify(ctx context.Context, channel string, rawBody []byte, headers http.Header) error
 
-	// CancelPay 模拟关闭支付单，仅校验入参，不持有状态
+	// CancelPay 关闭支付单
 	CancelPay(ctx context.Context, orderNo int64, channel string) error
 
-	// RefundPay 模拟发起退款，仅校验入参，不持有状态
+	// RefundPay 发起退款
 	RefundPay(ctx context.Context, orderNo int64, amount, channel string) error
 }
