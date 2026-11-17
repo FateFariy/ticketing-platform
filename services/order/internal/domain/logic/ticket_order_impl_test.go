@@ -238,25 +238,34 @@ func (f *fakeDelay) Push(_ context.Context, _ int8, messageId string, _ any, _ t
 }
 
 type fakeIdem struct {
-	values map[string]int64
-	keys   []string // 记录每次执行使用的幂等键
+	values map[string]int64 // 存已持久化的 orderNo
+	keys   []string         // 记录每次 TryAcquire 使用的幂等键
 }
 
 var _ adapter.IdempotencyGuard = (*fakeIdem)(nil)
 
-func (f *fakeIdem) Acquire(_ context.Context, key string, _ time.Duration) (bool, error) {
+func (f *fakeIdem) TryAcquire(_ context.Context, key string, _ time.Duration,
+	result any, compute func() error) (bool, error) {
 	f.keys = append(f.keys, key)
-	_, ok := f.values[key]
-	return !ok, nil
-}
+	if orderNo, ok := f.values[key]; ok && orderNo != 0 {
+		// 命中幂等：反序列化到 result
+		if p, ok := result.(*int64); ok {
+			*p = orderNo
+		}
+		return false, nil
+	}
+	// 首次：占位
+	f.values[key] = 0
 
-func (f *fakeIdem) Save(_ context.Context, key string, orderNo int64, _ time.Duration) error {
-	f.values[key] = orderNo
-	return nil
-}
-
-func (f *fakeIdem) Load(_ context.Context, key string) (int64, error) {
-	return f.values[key], nil
+	if err := compute(); err != nil {
+		delete(f.values, key) // 业务失败清除占位
+		return true, err
+	}
+	// 模拟持久化：result 是 &int64
+	if p, ok := result.(*int64); ok {
+		f.values[key] = *p
+	}
+	return true, nil
 }
 
 type testDeps struct {
@@ -297,7 +306,7 @@ func newTestLogic(t *testing.T) *testDeps {
 
 func sampleCmd() *vo.OrderCommand {
 	return &vo.OrderCommand{
-		UserId: 12, ProgramId: 34, TicketCategoryId: 56, Type: 1,
+		UserId: 12, ProgramId: 34, TicketCategoryId: 56, Type: enum.SeatSelectSpecified,
 		SeatIds: []int64{78}, Count: 1,
 		Price: common.RequireFromString("19.90"), TicketUserIds: []int64{1},
 	}

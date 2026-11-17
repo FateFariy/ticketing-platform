@@ -2,71 +2,157 @@ package coord
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
+
+	"github.com/swiftbit/ticketing-platform/pkg/common"
 )
 
-type guardStep struct {
-	name        string
-	advance     time.Duration
-	wantAcquire bool
-	saveOrderNo int64 // 0 表示本步骤不写回订单号
-	wantLoad    int64
-}
-
-// TestIdempotencyGuard 表驱动覆盖首次放行、窗口内重复与失败后重试
+// TestIdempotencyGuard 表驱动覆盖首次成功、重复命中、pending 并发、compute 失败清除
 func TestIdempotencyGuard(t *testing.T) {
 	const ttl = 3 * time.Second
-	for _, tt := range []struct {
-		name  string
-		steps []guardStep
-	}{
-		{
-			name: "首次放行并写回订单号",
-			steps: []guardStep{
-				{name: "首次", wantAcquire: true, saveOrderNo: 1001, wantLoad: 1001},
-			},
-		},
-		{
-			name: "窗口内重复请求读取同一订单号",
-			steps: []guardStep{
-				{name: "首次", wantAcquire: true, saveOrderNo: 1001, wantLoad: 1001},
-				{name: "重复", wantAcquire: false, wantLoad: 1001},
-			},
-		},
-		{
-			name: "业务失败不写结果且过期后重试",
-			steps: []guardStep{
-				{name: "首次失败", wantAcquire: true},
-				{name: "过期重试", advance: ttl + time.Second, wantAcquire: true, saveOrderNo: 1002, wantLoad: 1002},
-			},
-		},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			rdb, mr := newTestRedis(t)
-			guard := NewIdempotencyGuard(rdb)
-			ctx := context.Background()
-			const key = "idem:create:12:abc"
+	const key = "idem:create:12:abc"
+	ctx := context.Background()
 
-			for _, step := range tt.steps {
-				t.Run(step.name, func(t *testing.T) {
-					if step.advance > 0 {
-						mr.FastForward(step.advance)
-					}
-					got, err := guard.Acquire(ctx, key, ttl)
-					if err != nil || got != step.wantAcquire {
-						t.Fatalf("放行判定 = %v，期望 %v，err=%v", got, step.wantAcquire, err)
-					}
-					if step.saveOrderNo != 0 {
-						if err := guard.Save(ctx, key, step.saveOrderNo, ttl); err != nil {
-							t.Fatalf("写回订单号失败: %v", err)
-						}
-					}
-					if got, err := guard.Load(ctx, key); err != nil || got != step.wantLoad {
-						t.Errorf("回读订单号 = %d，期望 %d，err=%v", got, step.wantLoad, err)
-					}
-				})
-			}
+	t.Run("首次成功持久化并返回", func(t *testing.T) {
+		rdb, mr := newTestRedis(t)
+		guard := NewIdempotencyGuard(rdb)
+
+		var orderNo int64
+		acquired, err := guard.TryAcquire(ctx, key, ttl, &orderNo, func() error {
+			orderNo = 1001
+			return nil
 		})
-	}
+		if err != nil {
+			t.Fatalf("首次请求不应报错: %v", err)
+		}
+		if !acquired {
+			t.Fatal("首次请求 acquired 应为 true")
+		}
+		if orderNo != 1001 {
+			t.Fatalf("orderNo 应为 1001，实际 %d", orderNo)
+		}
+		// 验证 Redis 里有值
+		if !mr.Exists(key) {
+			t.Fatal("Redis key 应存在")
+		}
+		if raw, _ := mr.Get(key); raw == "pending" {
+			t.Fatal("Redis 应持久化结果而非 pending")
+		}
+	})
+
+	t.Run("重复请求命中幂等反序列化", func(t *testing.T) {
+		rdb, _ := newTestRedis(t)
+		guard := NewIdempotencyGuard(rdb)
+
+		// 首次
+		var orderNo1 int64
+		_, err := guard.TryAcquire(ctx, key, ttl, &orderNo1, func() error {
+			orderNo1 = 1001
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		// 重复
+		var orderNo2 int64
+		acquired, err := guard.TryAcquire(ctx, key, ttl, &orderNo2, func() error {
+			t.Fatal("命中幂等时 compute 不应执行")
+			return nil
+		})
+		if err != nil {
+			t.Fatalf("重复请求不应报错: %v", err)
+		}
+		if acquired {
+			t.Fatal("重复请求 acquired 应为 false")
+		}
+		if orderNo2 != 1001 {
+			t.Fatalf("orderNo 应为 1001，实际 %d", orderNo2)
+		}
+	})
+
+	t.Run("pending 并发冲突返回 ErrConcurrent", func(t *testing.T) {
+		rdb, mr := newTestRedis(t)
+		guard := NewIdempotencyGuard(rdb)
+
+		// 先手动占位 pending，模拟首次请求还在处理
+		mr.Set(key, "pending")
+
+		var orderNo int64
+		acquired, err := guard.TryAcquire(ctx, key, ttl, &orderNo, func() error {
+			t.Fatal("pending 时 compute 不应执行")
+			return nil
+		})
+		if !errors.Is(err, common.ErrConcurrent) {
+			t.Fatalf("应返回 ErrConcurrent，实际 err=%v", err)
+		}
+		if acquired {
+			t.Fatal("pending 时 acquired 应为 false")
+		}
+	})
+
+	t.Run("compute 失败清除占位允许重试", func(t *testing.T) {
+		rdb, mr := newTestRedis(t)
+		guard := NewIdempotencyGuard(rdb)
+
+		// 首次 compute 失败
+		bizErr := errors.New("业务失败")
+		var orderNo1 int64
+		acquired, err := guard.TryAcquire(ctx, key, ttl, &orderNo1, func() error {
+			return bizErr
+		})
+		if !errors.Is(err, bizErr) {
+			t.Fatalf("应返回原始错误，实际 err=%v", err)
+		}
+		if !acquired {
+			t.Fatal("compute 失败时 acquired 应为 true")
+		}
+		// 验证 Redis 占位已清除
+		if mr.Exists(key) {
+			t.Fatal("compute 失败后 Redis key 应已清除")
+		}
+
+		// 重试应成功
+		var orderNo2 int64
+		acquired, err = guard.TryAcquire(ctx, key, ttl, &orderNo2, func() error {
+			orderNo2 = 1002
+			return nil
+		})
+		if err != nil || !acquired {
+			t.Fatalf("重试应成功: acquired=%v err=%v", acquired, err)
+		}
+		if orderNo2 != 1002 {
+			t.Fatalf("重试 orderNo 应为 1002，实际 %d", orderNo2)
+		}
+	})
+
+	t.Run("过期后允许重试", func(t *testing.T) {
+		rdb, mr := newTestRedis(t)
+		guard := NewIdempotencyGuard(rdb)
+
+		// 首次
+		var orderNo1 int64
+		_, _ = guard.TryAcquire(ctx, key, ttl, &orderNo1, func() error {
+			orderNo1 = 1001
+			return nil
+		})
+
+		// 过期
+		mr.FastForward(ttl + time.Second)
+
+		// 重试
+		var orderNo2 int64
+		acquired, err := guard.TryAcquire(ctx, key, ttl, &orderNo2, func() error {
+			orderNo2 = 1002
+			return nil
+		})
+		if err != nil || !acquired {
+			t.Fatalf("过期后重试应成功: acquired=%v err=%v", acquired, err)
+		}
+		if orderNo2 != 1002 {
+			t.Fatalf("重试 orderNo 应为 1002，实际 %d", orderNo2)
+		}
+	})
 }

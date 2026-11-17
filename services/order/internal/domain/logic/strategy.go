@@ -56,9 +56,6 @@ var _ CreateOrderStrategy = (*createStrategy)(nil)
 
 // NewCreateOrderStrategy 按名称选择策略，非法名称直接报错阻止启动
 func NewCreateOrderStrategy(name string, create CreateOrderFunc, lock adapter.OrderLocker, ttl time.Duration) (CreateOrderStrategy, error) {
-	if create == nil || lock == nil {
-		return nil, fmt.Errorf("order: 创建订单策略依赖不能为空")
-	}
 	s := &createStrategy{name: name, create: create, lock: lock, lockTTL: ttl}
 	switch name {
 	case StrategyV1Distributed:

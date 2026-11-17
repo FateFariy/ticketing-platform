@@ -8,6 +8,7 @@ import (
 	"github.com/swiftbit/ticketing-platform/services/order/api"
 	"github.com/swiftbit/ticketing-platform/services/order/internal/domain/logic"
 	"github.com/swiftbit/ticketing-platform/services/order/internal/domain/model/entity"
+	"github.com/swiftbit/ticketing-platform/services/order/internal/domain/model/enum"
 	"github.com/swiftbit/ticketing-platform/services/order/internal/domain/model/vo"
 )
 
@@ -26,9 +27,14 @@ func NewOrderService(orderLogic logic.TicketOrderLogic) *OrderService {
 // CreateOrder 创建订单
 func (s *OrderService) CreateOrder(ctx context.Context, req *api.CreateOrderReq) (*api.CreateOrderResp, error) {
 	order, err := s.orderLogic.CreateOrder(ctx, &vo.OrderCommand{
-		UserId: req.UserId, ProgramId: req.ProgramId, TicketCategoryId: req.TicketCategoryId,
-		Type: req.Type, SeatIds: req.SeatIds, Count: req.Count,
-		Price: req.Price, TicketUserIds: req.TicketUserIds,
+		UserId:           req.UserId,
+		ProgramId:        req.ProgramId,
+		TicketCategoryId: req.TicketCategoryId,
+		Type:             enum.SeatSelectType(req.Type),
+		SeatIds:          req.SeatIds,
+		Count:            req.Count,
+		Price:            req.Price,
+		TicketUserIds:    req.TicketUserIds,
 	})
 	if err != nil {
 		return nil, err
@@ -54,9 +60,11 @@ func (s *OrderService) GetOrder(ctx context.Context, req *api.GetOrderReq) (*api
 		return nil, err
 	}
 	return &api.OrderResp{
-		OrderNo: order.Order.OrderNo, Status: int32(order.Order.OrderStatus),
-		OrderPrice: order.Order.OrderPrice, CreatedAt: utils.FormatDateTime(order.Order.CreatedAt),
-		Tickets: utils.Map(order.Tickets, toOrderTicketItem),
+		OrderNo:    order.Order.OrderNo,
+		Status:     int32(order.Order.OrderStatus),
+		OrderPrice: order.Order.OrderPrice,
+		CreatedAt:  utils.FormatDateTime(order.Order.CreatedAt),
+		Tickets:    utils.Map(order.Tickets, toOrderTicketItem),
 	}, nil
 }
 
@@ -88,17 +96,22 @@ func (s *OrderService) RefundOrder(ctx context.Context, req *api.RefundOrderReq)
 // toOrderItem 把订单头转换为 HTTP 列表条目，时间格式化为字符串
 func toOrderItem(order *entity.Order) *api.OrderItem {
 	return &api.OrderItem{
-		OrderNo: order.OrderNo, ProgramId: order.ProgramId,
-		TicketCategoryId: order.TicketCategoryId, Status: int32(order.OrderStatus),
-		OrderPrice: order.OrderPrice,
-		CreatedAt:  utils.FormatDateTime(order.CreatedAt),
+		OrderNo:          order.OrderNo,
+		ProgramId:        order.ProgramId,
+		TicketCategoryId: order.TicketCategoryId,
+		Status:           int32(order.OrderStatus),
+		OrderPrice:       order.OrderPrice,
+		CreatedAt:        utils.FormatDateTime(order.CreatedAt),
 	}
 }
 
 // toOrderTicketItem 把座位明细实体转换为 HTTP 条目
 func toOrderTicketItem(u *entity.OrderTicket) *api.OrderTicketItem {
 	return &api.OrderTicketItem{
-		SeatId: u.SeatId, RowNo: u.RowNo, ColNo: u.ColNo,
-		Price: u.Price, TicketCategoryId: u.TicketCategoryId,
+		SeatId:           u.SeatId,
+		RowNo:            u.RowNo,
+		ColNo:            u.ColNo,
+		Price:            u.Price,
+		TicketCategoryId: u.TicketCategoryId,
 	}
 }

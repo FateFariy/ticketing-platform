@@ -59,14 +59,17 @@ type PayClient interface {
 	RefundPay(ctx context.Context, orderNo int64, amount, channel string) error
 }
 
-// IdempotencyGuard 创建订单短窗口幂等守卫端口
+// IdempotencyGuard 短窗口幂等守卫端口
 type IdempotencyGuard interface {
-	// Acquire 原子占位，窗口内首次请求返回 true
-	Acquire(ctx context.Context, key string, ttl time.Duration) (bool, error)
-
-	// Save 写回已生成的订单号，供窗口内重复请求复用
-	Save(ctx context.Context, key string, orderNo int64, ttl time.Duration) error
-
-	// Load 读取窗口内已生成的订单号，返回 0 表示尚未生成或首次请求仍在处理
-	Load(ctx context.Context, key string) (int64, error)
+	// TryAcquire 短窗口幂等守卫：
+	//
+	//	acquired=true: 本次占位成功，compute 已执行，result 已被闭包赋值并持久化
+	//	acquired=false, err=nil: 命中幂等，result 已从 Redis 反序列化写入
+	//	acquired=false, err!=nil: 首次请求仍在处理中（返回 common.ErrConcurrent）
+	//	acquired=true, err!=nil: compute 业务失败，Redis 占位已清除
+	//
+	// result 必须是指针（&int64 / &struct / &map），实现层用 json.Marshal/Unmarshal 编解码，
+	// 类型安全由调用方传入的指针类型保证。
+	TryAcquire(ctx context.Context, key string, ttl time.Duration,
+		result any, compute func() error) (acquired bool, err error)
 }

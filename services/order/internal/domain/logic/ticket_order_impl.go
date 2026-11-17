@@ -47,9 +47,6 @@ func NewTicketOrderLogic(repo adapter.TicketOrderRepository, inventory adapter.S
 	programs adapter.ProgramQueryClient, pay adapter.PayClient, lock adapter.OrderLocker, delay adapter.DelayQueue,
 	idempotency adapter.IdempotencyGuard, now func() time.Time,
 	payTimeout, idempotentTTL, lockTTL time.Duration, strategy string) (*TicketOrderLogicImpl, error) {
-	if repo == nil || inventory == nil || programs == nil || pay == nil || lock == nil || delay == nil || idempotency == nil || now == nil {
-		return nil, fmt.Errorf("order: 领域依赖不能为空")
-	}
 	l := &TicketOrderLogicImpl{
 		repo:          repo,
 		inventory:     inventory,
@@ -72,30 +69,26 @@ func NewTicketOrderLogic(repo adapter.TicketOrderRepository, inventory adapter.S
 
 // CreateOrder 下单入口：短窗口幂等守卫包裹创建 Saga，窗口内同一请求只执行一次
 func (l *TicketOrderLogicImpl) CreateOrder(ctx context.Context, cmd *vo.OrderCommand) (*aggregate.OrderDetail, error) {
-	key := cmd.IdempotencyKey()
-	ok, err := l.idempotency.Acquire(ctx, key, l.idempotentTTL)
-	if err != nil {
-		return nil, err
-	}
-	if !ok {
-		orderNo, err := l.idempotency.Load(ctx, key)
-		if err != nil {
-			return nil, err
-		}
-		if orderNo == 0 {
-			return nil, common.ErrConcurrent
-		}
-		return l.loadOrderDetail(ctx, orderNo)
-	}
+	var detail *aggregate.OrderDetail
+	var orderNo int64
 
-	detail, err := l.strategy.Create(ctx, cmd)
+	_, err := l.idempotency.TryAcquire(ctx, cmd.IdempotencyKey(), l.idempotentTTL,
+		&orderNo, func() error {
+			d, err := l.strategy.Create(ctx, cmd)
+			if err != nil {
+				return err
+			}
+			detail = d
+			orderNo = d.Order.OrderNo
+			return nil
+		})
 	if err != nil {
 		return nil, err
 	}
-	if err := l.idempotency.Save(ctx, key, detail.Order.OrderNo, l.idempotentTTL); err != nil {
-		return nil, err
+	if detail != nil {
+		return detail, nil
 	}
-	return detail, nil
+	return l.loadOrderDetail(ctx, orderNo)
 }
 
 // createSync 创建 Saga：读取节目限购 → 限购校验 → 基因订单号 → 锁座 → 事务落库 → 失败补偿 → 延迟投递

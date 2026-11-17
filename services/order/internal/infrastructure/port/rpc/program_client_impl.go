@@ -14,13 +14,8 @@ import (
 	"github.com/swiftbit/ticketing-platform/services/order/internal/domain/adapter"
 	"github.com/swiftbit/ticketing-platform/services/order/internal/domain/model/aggregate"
 	"github.com/swiftbit/ticketing-platform/services/order/internal/domain/model/entity"
+	"github.com/swiftbit/ticketing-platform/services/order/internal/domain/model/enum"
 	"github.com/swiftbit/ticketing-platform/services/order/internal/domain/model/vo"
-)
-
-const (
-	seatStatusRelease int32 = 2 // 取消（释放）
-	seatStatusConfirm int32 = 3 // 支付（确认）
-	seatStatusRefund  int32 = 4 // 退款回补
 )
 
 // ProgramClientImpl 通过同一个 program gRPC 连接承载节目查询与座位库存出站
@@ -63,7 +58,7 @@ func (c *ProgramClientImpl) LockSeats(ctx context.Context, sel *vo.SeatSelection
 	resp, err := c.client.LockSeats(ctx, &pb.LockSeatsReq{
 		ProgramId:        sel.ProgramId,
 		TicketCategoryId: sel.TicketCategoryId,
-		Type:             sel.Type,
+		Type:             int32(sel.Type),
 		SeatIds:          sel.SeatIds,
 		Count:            sel.Count,
 		Price:            sel.Price.StringFixed(2),
@@ -95,25 +90,25 @@ func (c *ProgramClientImpl) LockSeats(ctx context.Context, sel *vo.SeatSelection
 
 // ReleaseSeats 取消订单时释放座位
 func (c *ProgramClientImpl) ReleaseSeats(ctx context.Context, order *aggregate.OrderDetail) error {
-	return c.operate(ctx, order, seatStatusRelease)
+	return c.operate(ctx, order, enum.SeatOperateRelease)
 }
 
 // ConfirmSeats 支付成功时确认座位
 func (c *ProgramClientImpl) ConfirmSeats(ctx context.Context, order *aggregate.OrderDetail) error {
-	return c.operate(ctx, order, seatStatusConfirm)
+	return c.operate(ctx, order, enum.SeatOperateConfirm)
 }
 
 // ReclaimSeats 退款成功后回补已售座位
 func (c *ProgramClientImpl) ReclaimSeats(ctx context.Context, order *aggregate.OrderDetail) error {
-	return c.operate(ctx, order, seatStatusRefund)
+	return c.operate(ctx, order, enum.SeatOperateRefund)
 }
 
-func (c *ProgramClientImpl) operate(ctx context.Context, order *aggregate.OrderDetail, status int32) error {
+func (c *ProgramClientImpl) operate(ctx context.Context, order *aggregate.OrderDetail, status enum.SeatOperateType) error {
 	resp, err := c.client.OperateSeats(ctx, &pb.OperateSeatsReq{
 		ProgramId: order.Order.ProgramId,
 		OrderNo:   order.Order.OrderNo,
 		UserId:    order.Order.UserId,
-		Status:    status,
+		Status:    int32(status),
 		CategorySeats: []*pb.CategorySeats{{
 			TicketCategoryId: order.Order.TicketCategoryId,
 			SeatIds:          utils.Map(order.Tickets, func(u *entity.OrderTicket) int64 { return u.SeatId }),
