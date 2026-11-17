@@ -18,6 +18,9 @@ type SeatInventoryClient interface {
 
 	// ConfirmSeats 支付成功时确认座位，重复操作由下游按订单号幂等处理
 	ConfirmSeats(ctx context.Context, order *aggregate.OrderDetail) error
+
+	// ReclaimSeats 退款成功后回补已售座位，重复回补由下游幂等处理
+	ReclaimSeats(ctx context.Context, order *aggregate.OrderDetail) error
 }
 
 // OrderLock 一次成功加锁的持有凭证，释放时无需再关心 key 与内部归属值

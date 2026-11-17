@@ -20,6 +20,7 @@ import (
 const (
 	seatStatusRelease int32 = 2 // 取消（释放）
 	seatStatusConfirm int32 = 3 // 支付（确认）
+	seatStatusRefund  int32 = 4 // 退款回补
 )
 
 // ProgramClientImpl 通过同一个 program gRPC 连接承载节目查询与座位库存出站
@@ -100,6 +101,11 @@ func (c *ProgramClientImpl) ReleaseSeats(ctx context.Context, order *aggregate.O
 // ConfirmSeats 支付成功时确认座位
 func (c *ProgramClientImpl) ConfirmSeats(ctx context.Context, order *aggregate.OrderDetail) error {
 	return c.operate(ctx, order, seatStatusConfirm)
+}
+
+// ReclaimSeats 退款成功后回补已售座位
+func (c *ProgramClientImpl) ReclaimSeats(ctx context.Context, order *aggregate.OrderDetail) error {
+	return c.operate(ctx, order, seatStatusRefund)
 }
 
 func (c *ProgramClientImpl) operate(ctx context.Context, order *aggregate.OrderDetail, status int32) error {

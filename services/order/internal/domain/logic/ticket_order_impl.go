@@ -85,17 +85,17 @@ func (l *TicketOrderLogicImpl) CreateOrder(ctx context.Context, cmd *vo.OrderCom
 		if orderNo == 0 {
 			return nil, common.ErrConcurrent
 		}
-		return l.loadOrder(ctx, orderNo)
+		return l.loadOrderDetail(ctx, orderNo)
 	}
 
-	order, err := l.strategy.Create(ctx, cmd)
+	detail, err := l.strategy.Create(ctx, cmd)
 	if err != nil {
 		return nil, err
 	}
-	if err := l.idempotency.Save(ctx, key, order.Order.OrderNo, l.idempotentTTL); err != nil {
+	if err := l.idempotency.Save(ctx, key, detail.Order.OrderNo, l.idempotentTTL); err != nil {
 		return nil, err
 	}
-	return order, nil
+	return detail, nil
 }
 
 // createSync 创建 Saga：读取节目限购 → 限购校验 → 基因订单号 → 锁座 → 事务落库 → 失败补偿 → 延迟投递
@@ -129,7 +129,7 @@ func (l *TicketOrderLogicImpl) createSync(ctx context.Context, cmd *vo.OrderComm
 		return nil, err
 	}
 
-	order := &aggregate.OrderDetail{
+	detail := &aggregate.OrderDetail{
 		Order: &entity.Order{
 			OrderNo:          orderNo,
 			UserId:           cmd.UserId,
@@ -143,21 +143,21 @@ func (l *TicketOrderLogicImpl) createSync(ctx context.Context, cmd *vo.OrderComm
 	}
 
 	fn := func(txCtx context.Context) error {
-		if err := l.repo.InsertOrder(txCtx, order.Order); err != nil {
+		if err := l.repo.InsertOrder(txCtx, detail.Order); err != nil {
 			return err
 		}
-		return l.repo.InsertOrderTickets(txCtx, order.Tickets)
+		return l.repo.InsertOrderTickets(txCtx, detail.Tickets)
 	}
 	if err = l.repo.Do(ctx, fn); err != nil {
-		if relErr := l.inventory.ReleaseSeats(ctx, order); relErr != nil {
+		if relErr := l.inventory.ReleaseSeats(ctx, detail); relErr != nil {
 			logx.WithContext(ctx).Errorf("补偿释放座位失败 orderNo=%d: %v", orderNo, relErr)
 		}
 		return nil, fmt.Errorf("落库订单 %d: %w", orderNo, err)
 	}
-	if err := l.delay.Push(ctx, enum.MsgTypeDelayCancel, strconv.FormatInt(orderNo, 10), DelayCancelPayload{OrderNo: orderNo}, l.payTimeout); err != nil {
+	if err = l.delay.Push(ctx, enum.MsgTypeDelayCancel, strconv.FormatInt(orderNo, 10), DelayCancelPayload{OrderNo: orderNo}, l.payTimeout); err != nil {
 		return nil, fmt.Errorf("投递延迟取消 %d: %w", orderNo, err)
 	}
-	return order, nil
+	return detail, nil
 }
 
 // GetOrder 按订单号查询详情并校验归属，不存在或不归属均返回 4001
@@ -176,7 +176,7 @@ func (l *TicketOrderLogicImpl) GetOrder(ctx context.Context, orderNo, userId int
 	return &aggregate.OrderDetail{Order: order, Tickets: tickets}, nil
 }
 
-// ListOrders 归一化分页后按用户倒序查询订单头
+// ListOrders 按用户倒序查询订单头
 func (l *TicketOrderLogicImpl) ListOrders(ctx context.Context, userId int64, status, page, pageSize int32) ([]*entity.Order, error) {
 	return l.repo.ListOrders(ctx, userId, max(status, statusAll), page, pageSize)
 }
@@ -194,8 +194,7 @@ func (l *TicketOrderLogicImpl) PayOrder(ctx context.Context, orderNo int64, chan
 	if err != nil {
 		return "", err
 	}
-	order.PayChannel = channel
-	if err = l.repo.UpdateOrder(ctx, orderNo, order); err != nil {
+	if err = l.repo.UpdateOrder(ctx, orderNo, &entity.Order{PayChannel: channel}); err != nil {
 		return "", err
 	}
 	return payUrl, nil
@@ -203,27 +202,27 @@ func (l *TicketOrderLogicImpl) PayOrder(ctx context.Context, orderNo int64, chan
 
 // CancelOrder 待支付订单先关闭支付单再取消并释放座位，条件更新裁定并发，重复取消幂等
 func (l *TicketOrderLogicImpl) CancelOrder(ctx context.Context, orderNo int64) error {
-	order, err := l.loadOrder(ctx, orderNo)
+	detail, err := l.loadOrderDetail(ctx, orderNo)
 	if err != nil {
 		return err
 	}
-	switch order.Order.OrderStatus {
+	switch detail.Order.OrderStatus {
 	case enum.OrderStatusCancelled, enum.OrderStatusRefunded:
 		return nil
 	case enum.OrderStatusPayed:
 		return errorx.ErrOrderStatusInvalid.Format(orderNo)
 	case enum.OrderStatusNoPay:
-		if order.Order.PayChannel != "" {
-			if err = l.pay.CancelPay(ctx, orderNo, order.Order.PayChannel); err != nil {
+		if detail.Order.PayChannel != "" {
+			if err = l.pay.CancelPay(ctx, orderNo, detail.Order.PayChannel); err != nil {
 				return err
 			}
 		}
-		current, applied, err := l.transit(ctx, order.Order, enum.OrderStatusNoPay, enum.OrderStatusCancelled)
+		current, applied, err := l.transit(ctx, detail.Order, enum.OrderStatusNoPay, enum.OrderStatusCancelled)
 		if err != nil {
 			return err
 		}
 		if applied {
-			return l.inventory.ReleaseSeats(ctx, order)
+			return l.inventory.ReleaseSeats(ctx, detail)
 		}
 		switch current.OrderStatus {
 		case enum.OrderStatusCancelled, enum.OrderStatusRefunded:
@@ -238,18 +237,18 @@ func (l *TicketOrderLogicImpl) CancelOrder(ctx context.Context, orderNo int64) e
 
 // RefundOrder 主动退款：仅本人已支付订单可退，先调 pay 退款成功后再流转为已退款，不回补座位
 func (l *TicketOrderLogicImpl) RefundOrder(ctx context.Context, orderNo, userId int64) error {
-	order, err := l.loadOrder(ctx, orderNo)
+	detail, err := l.loadOrderDetail(ctx, orderNo)
 	if err != nil {
 		return err
 	}
-	if order.Order.UserId != userId {
+	if detail.Order.UserId != userId {
 		return errorx.ErrOrderNotFound.Format(orderNo)
 	}
-	switch order.Order.OrderStatus {
+	switch detail.Order.OrderStatus {
 	case enum.OrderStatusRefunded:
 		return nil
 	case enum.OrderStatusPayed:
-		return l.doRefund(ctx, order.Order, enum.OrderStatusPayed)
+		return l.doRefund(ctx, detail, enum.OrderStatusPayed)
 	default:
 		return errorx.ErrOrderStatusInvalid.Format(orderNo)
 	}
@@ -257,28 +256,28 @@ func (l *TicketOrderLogicImpl) RefundOrder(ctx context.Context, orderNo, userId 
 
 // PayNotify 支付回调：待支付推进为已支付，重复回调幂等，已取消迟到回调进入自动退款
 func (l *TicketOrderLogicImpl) PayNotify(ctx context.Context, orderNo int64) error {
-	order, err := l.loadOrder(ctx, orderNo)
+	detail, err := l.loadOrderDetail(ctx, orderNo)
 	if err != nil {
 		return err
 	}
-	switch order.Order.OrderStatus {
+	switch detail.Order.OrderStatus {
 	case enum.OrderStatusPayed, enum.OrderStatusRefunded:
 		return nil
 	case enum.OrderStatusCancelled:
-		return l.doRefund(ctx, order.Order, enum.OrderStatusCancelled)
+		return l.doRefund(ctx, detail, enum.OrderStatusCancelled)
 	case enum.OrderStatusNoPay:
-		current, applied, err := l.transit(ctx, order.Order, enum.OrderStatusNoPay, enum.OrderStatusPayed)
+		current, applied, err := l.transit(ctx, detail.Order, enum.OrderStatusNoPay, enum.OrderStatusPayed)
 		if err != nil {
 			return err
 		}
 		if applied {
-			return l.inventory.ConfirmSeats(ctx, order)
+			return l.inventory.ConfirmSeats(ctx, detail)
 		}
 		switch current.OrderStatus {
 		case enum.OrderStatusPayed, enum.OrderStatusRefunded:
 			return nil
 		case enum.OrderStatusCancelled:
-			return l.doRefund(ctx, current, enum.OrderStatusCancelled)
+			return l.doRefund(ctx, &aggregate.OrderDetail{Order: current, Tickets: detail.Tickets}, enum.OrderStatusCancelled)
 		default:
 			return errorx.ErrOrderStatusInvalid.Format(orderNo)
 		}
@@ -287,21 +286,29 @@ func (l *TicketOrderLogicImpl) PayNotify(ctx context.Context, orderNo int64) err
 	}
 }
 
-// doRefund 通用退款流程：按持久化渠道调 pay 退款（渠道为空告警跳过），再把订单从 from 流转为已退款，条件更新未命中时重读终态裁定；幂等返回 nil
-func (l *TicketOrderLogicImpl) doRefund(ctx context.Context, order *entity.Order, from enum.OrderStatus) error {
-	if order.PayChannel == "" {
-		logx.Warnf("订单 %d 未持久化支付渠道，跳过支付退款", order.OrderNo)
-	} else if err := l.pay.RefundPay(ctx, order.OrderNo, order.OrderPrice.StringFixed(2), order.PayChannel); err != nil {
+// doRefund 通用退款流程：按持久化渠道调 pay 退款（渠道为空告警跳过），
+// 再把订单从 from 流转为已退款，条件更新命中时用传入聚合回补座位，未命中时重读终态裁定；幂等返回 nil
+func (l *TicketOrderLogicImpl) doRefund(ctx context.Context, detail *aggregate.OrderDetail, from enum.OrderStatus) error {
+	if detail.Order.PayChannel == "" {
+		logx.Warnf("订单 %d 未持久化支付渠道，跳过支付退款", detail.Order.OrderNo)
+	} else if err := l.pay.RefundPay(ctx, detail.Order.OrderNo, detail.Order.OrderPrice.StringFixed(2), detail.Order.PayChannel); err != nil {
 		return err
 	}
-	current, applied, err := l.transit(ctx, order, from, enum.OrderStatusRefunded)
+	current, applied, err := l.transit(ctx, detail.Order, from, enum.OrderStatusRefunded)
 	if err != nil {
 		return err
 	}
-	if applied || current.OrderStatus == enum.OrderStatusRefunded {
+	if applied {
+		if relErr := l.inventory.ReclaimSeats(ctx, detail); relErr != nil {
+			logx.WithContext(ctx).Errorf("退款 %d 回补座位失败: %v", detail.Order.OrderNo, relErr)
+		}
 		return nil
 	}
-	return errorx.ErrOrderStatusInvalid.Format(order.OrderNo)
+	if current.OrderStatus == enum.OrderStatusRefunded {
+		// 并发对手已退款，直接幂等返回，不再回补
+		return nil
+	}
+	return errorx.ErrOrderStatusInvalid.Format(detail.Order.OrderNo)
 }
 
 // transit 经聚合根校验后条件更新状态：命中返回本次落库的订单，未命中重读并发胜出者写入的订单
@@ -323,7 +330,8 @@ func (l *TicketOrderLogicImpl) transit(ctx context.Context, order *entity.Order,
 	return fresh, false, nil
 }
 
-func (l *TicketOrderLogicImpl) loadOrder(ctx context.Context, orderNo int64) (*aggregate.OrderDetail, error) {
+// loadOrderDetail 加载订单详情：订单头与票品明细组装为聚合根
+func (l *TicketOrderLogicImpl) loadOrderDetail(ctx context.Context, orderNo int64) (*aggregate.OrderDetail, error) {
 	order, err := l.repo.SelectOrderByNo(ctx, orderNo)
 	if err != nil {
 		return nil, err

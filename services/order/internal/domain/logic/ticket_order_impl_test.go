@@ -109,10 +109,12 @@ type fakeInventory struct {
 	lockErr      error
 	releaseErr   error
 	confirmErr   error
+	reclaimErr   error
 	seats        []*vo.LockedSeat
 	lockCalls    int
 	releaseCalls int
 	confirmCalls int
+	reclaimCalls int
 }
 
 var _ adapter.SeatInventoryClient = (*fakeInventory)(nil)
@@ -137,6 +139,11 @@ func (f *fakeInventory) ReleaseSeats(_ context.Context, _ *aggregate.OrderDetail
 func (f *fakeInventory) ConfirmSeats(_ context.Context, _ *aggregate.OrderDetail) error {
 	f.confirmCalls++
 	return f.confirmErr
+}
+
+func (f *fakeInventory) ReclaimSeats(_ context.Context, _ *aggregate.OrderDetail) error {
+	f.reclaimCalls++
+	return f.reclaimErr
 }
 
 type fakePayClient struct {
@@ -653,6 +660,9 @@ func TestRefundOrder(t *testing.T) {
 		if got := d.repo.orders[orderNo].OrderStatus; got != enum.OrderStatusRefunded {
 			t.Errorf("应流转为已退款, status=%d", got)
 		}
+		if d.inventory.reclaimCalls != 1 {
+			t.Errorf("退款成功应回补座位一次, reclaim=%d", d.inventory.reclaimCalls)
+		}
 	})
 
 	t.Run("他人订单", func(t *testing.T) {
@@ -721,6 +731,9 @@ func TestRefundOrder(t *testing.T) {
 		if got := d.repo.orders[orderNo].OrderStatus; got != enum.OrderStatusRefunded {
 			t.Errorf("应保持已退款, status=%d", got)
 		}
+		if d.inventory.reclaimCalls != 1 {
+			t.Errorf("重复退款不应再回补座位, reclaim=%d", d.inventory.reclaimCalls)
+		}
 	})
 
 	t.Run("退款失败不流转", func(t *testing.T) {
@@ -749,6 +762,39 @@ func TestRefundOrder(t *testing.T) {
 		}
 		if got := d.repo.orders[orderNo].OrderStatus; got != enum.OrderStatusRefunded {
 			t.Errorf("应流转为已退款, status=%d", got)
+		}
+	})
+
+	t.Run("ReclaimSeats 失败订单仍已退款且调用方收到成功", func(t *testing.T) {
+		d := newTestLogic(t)
+		orderNo := createSample(t, d).Order.OrderNo
+		payToPayed(t, d, orderNo)
+		d.inventory.reclaimErr = errors.New("redis 不可用")
+		if err := d.logic.RefundOrder(ctx, orderNo, 12); err != nil {
+			t.Fatalf("回补失败不应返回错误, 实际 %v", err)
+		}
+		if got := d.repo.orders[orderNo].OrderStatus; got != enum.OrderStatusRefunded {
+			t.Errorf("回补失败订单仍应为已退款, status=%d", got)
+		}
+		if d.inventory.reclaimCalls != 1 {
+			t.Errorf("应尝试回补一次, reclaim=%d", d.inventory.reclaimCalls)
+		}
+	})
+
+	t.Run("并发对手已退款不回补", func(t *testing.T) {
+		d := newTestLogic(t)
+		orderNo := createSample(t, d).Order.OrderNo
+		payToPayed(t, d, orderNo)
+		d.repo.casMissOnce = true
+		d.repo.casWinner = enum.OrderStatusRefunded
+		if err := d.logic.RefundOrder(ctx, orderNo, 12); err != nil {
+			t.Fatalf("并发对手已退款应幂等返回, 实际 %v", err)
+		}
+		if d.inventory.reclaimCalls != 0 {
+			t.Errorf("并发对手已退款不应再回补, reclaim=%d", d.inventory.reclaimCalls)
+		}
+		if got := d.repo.orders[orderNo].OrderStatus; got != enum.OrderStatusRefunded {
+			t.Errorf("终态应为已退款, status=%d", got)
 		}
 	})
 }
