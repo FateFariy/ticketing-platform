@@ -24,24 +24,19 @@ type SeatTaskHandler struct {
 
 var _ Handler = (*SeatTaskHandler)(nil)
 
-// NewSeatTaskHandler 构造座位任务处理器，非法座位操作在装配期返回错误
-func NewSeatTaskHandler(inventory adapter.SeatInventoryClient, operate enum.SeatOperateType) (*SeatTaskHandler, error) {
-	messageType, ok := operate.MessageType()
-	if !ok {
-		return nil, fmt.Errorf("座位操作 %d 非法", operate)
-	}
-	var fn seatOperate
-	switch operate {
-	case enum.SeatOperateRelease:
-		fn = inventory.ReleaseSeats
-	case enum.SeatOperateConfirm:
-		fn = inventory.ConfirmSeats
-	case enum.SeatOperateRefund:
-		fn = inventory.ReclaimSeats
-	default:
-		return nil, fmt.Errorf("座位操作 %d 未绑定库存方法", operate)
-	}
-	return &SeatTaskHandler{messageType: messageType, operate: fn}, nil
+// NewSeatReleaseTaskHandler 构造释放座位任务处理器
+func NewSeatReleaseTaskHandler(inventory adapter.SeatInventoryClient) *SeatTaskHandler {
+	return &SeatTaskHandler{messageType: enum.MsgTypeSeatRelease, operate: inventory.ReleaseSeats}
+}
+
+// NewSeatConfirmTaskHandler 构造确认座位任务处理器
+func NewSeatConfirmTaskHandler(inventory adapter.SeatInventoryClient) *SeatTaskHandler {
+	return &SeatTaskHandler{messageType: enum.MsgTypeSeatConfirm, operate: inventory.ConfirmSeats}
+}
+
+// NewSeatReclaimTaskHandler 构造回补座位任务处理器
+func NewSeatReclaimTaskHandler(inventory adapter.SeatInventoryClient) *SeatTaskHandler {
+	return &SeatTaskHandler{messageType: enum.MsgTypeSeatReclaim, operate: inventory.ReclaimSeats}
 }
 
 // MessageType 返回本处理器负责的座位任务消息类型

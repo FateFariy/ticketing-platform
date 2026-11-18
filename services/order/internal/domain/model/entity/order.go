@@ -18,7 +18,7 @@ type Order struct {
 	TicketCategoryId int64            `gorm:"column:program_ticket_category_id"` // 票档 ID
 	OrderStatus      enum.OrderStatus `gorm:"column:order_status"`               // 订单状态
 	OrderPrice       common.Decimal   `gorm:"column:order_price"`                // 订单总价（元）
-	PayChannel       string           `gorm:"column:pay_channel"`                // 最近一次发起支付的渠道
+	PayChannel       string           `gorm:"column:pay_channel"`                // 最近一次选择或尝试支付的渠道
 	CreatedAt        time.Time        `gorm:"column:created_at"`                 // 创建时间
 }
 
@@ -32,4 +32,17 @@ func (o *Order) TransitTo(to enum.OrderStatus) error {
 	}
 	o.OrderStatus = to
 	return nil
+}
+
+// PayCancelMessage 构造支付取消消息，未持久化渠道时返回 nil
+func (o *Order) PayCancelMessage() *OutboxMessage {
+	if o.PayChannel == "" {
+		return nil
+	}
+	return NewPayCancelMessage(o.OrderNo, o.PayChannel)
+}
+
+// PayRefundMessage 构造支付退款消息，渠道由写入端保证非空
+func (o *Order) PayRefundMessage() *OutboxMessage {
+	return NewPayRefundMessage(o.OrderNo, o.OrderPrice, o.PayChannel)
 }

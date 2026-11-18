@@ -22,12 +22,12 @@ type TicketOrderLogic interface {
 	// PayOrder 调 pay 发起支付并返回支付链接，成功后覆盖持久化渠道，本步骤不流转订单状态
 	PayOrder(ctx context.Context, orderNo int64, channel string) (string, error)
 
+	// PayNotify 支付回调幂等推进，已取消迟到回调进入自动退款
+	PayNotify(ctx context.Context, orderNo int64) error
+
 	// CancelOrder 待支付订单先关闭支付单再取消并释放座位，重复取消幂等
 	CancelOrder(ctx context.Context, orderNo int64) error
 
 	// RefundOrder 主动退款：仅本人已支付订单可退，退款成功后流转为已退款，不回补座位
 	RefundOrder(ctx context.Context, orderNo, userId int64) error
-
-	// PayNotify 支付回调幂等推进，已取消迟到回调进入自动退款
-	PayNotify(ctx context.Context, orderNo int64) error
 }

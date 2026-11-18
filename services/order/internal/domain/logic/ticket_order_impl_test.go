@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/swiftbit/ticketing-platform/pkg/common"
+	"github.com/swiftbit/ticketing-platform/pkg/logx"
 	"github.com/swiftbit/ticketing-platform/services/order/internal/domain/adapter"
 	outboxlogic "github.com/swiftbit/ticketing-platform/services/order/internal/domain/logic/outbox"
 	"github.com/swiftbit/ticketing-platform/services/order/internal/domain/model/aggregate"
@@ -37,6 +39,7 @@ type fakeRepo struct {
 	targetSeen   enum.OrderStatus
 	channelCalls int    // 渠道覆盖写入次数
 	lastChannel  string // 最近一次写入的渠道
+	inTx         bool   // 当前是否处于 Do 事务回调内，供 fake 观测事务边界
 }
 
 var _ adapter.TicketOrderRepository = (*fakeRepo)(nil)
@@ -48,7 +51,10 @@ func (r *fakeRepo) Do(ctx context.Context, fn func(context.Context) error) error
 		copied := *order
 		snapshot[orderNo] = &copied
 	}
-	if err := fn(ctx); err != nil {
+	r.inTx = true
+	err := fn(ctx)
+	r.inTx = false
+	if err != nil {
 		r.orders = snapshot
 		for orderNo, status := range r.external {
 			if order, ok := r.orders[orderNo]; ok {
@@ -311,6 +317,7 @@ type testDeps struct {
 	delay     *fakeDelay
 	idem      *fakeIdem
 	relay     *outboxlogic.Relay
+	sleeps    []time.Duration
 }
 
 func newTestLogic(t *testing.T) *testDeps {
@@ -322,21 +329,20 @@ func newTestLogic(t *testing.T) *testDeps {
 		users:  map[int64][]*entity.OrderTicket{},
 	}
 	outbox := newFakeOutbox(clock)
+	outbox.txActive = func() bool { return repo.inTx }
 	inventory := &fakeInventory{}
 	programs := &fakePrograms{limit: 6}
 	pay := &fakePayClient{payUrl: "https://mock.pay.local/pay/1001"}
 	lock := &fakeLock{}
 	delay := &fakeDelay{}
 	idem := &fakeIdem{values: map[string]int64{}}
-	handlers := []outboxlogic.Handler{outboxlogic.NewDelayCancelHandler(delay, clock)}
-	for _, operate := range []enum.SeatOperateType{
-		enum.SeatOperateRelease, enum.SeatOperateConfirm, enum.SeatOperateRefund,
-	} {
-		handler, err := outboxlogic.NewSeatTaskHandler(inventory, operate)
-		if err != nil {
-			t.Fatalf("构造座位处理器失败: %v", err)
-		}
-		handlers = append(handlers, handler)
+	handlers := []outboxlogic.Handler{
+		outboxlogic.NewDelayCancelHandler(delay, clock),
+		outboxlogic.NewPayCancelHandler(pay),
+		outboxlogic.NewPayRefundHandler(pay),
+		outboxlogic.NewSeatReleaseTaskHandler(inventory),
+		outboxlogic.NewSeatConfirmTaskHandler(inventory),
+		outboxlogic.NewSeatReclaimTaskHandler(inventory),
 	}
 	relay, err := outboxlogic.NewRelay(outbox, handlers, outboxlogic.RelayOptions{
 		Interval:    time.Second,
@@ -349,16 +355,19 @@ func newTestLogic(t *testing.T) *testDeps {
 	if err != nil {
 		t.Fatalf("构造中继失败: %v", err)
 	}
+	d := &testDeps{repo: repo, outbox: outbox, inventory: inventory, programs: programs,
+		pay: pay, lock: lock, delay: delay, idem: idem, relay: relay}
 	l, err := NewTicketOrderLogic(
 		repo, outbox, inventory, programs, pay, lock, idem, relay,
-		clock, 15*time.Minute, 3*time.Second, 3*time.Second,
+		clock,
+		15*time.Minute, 3*time.Second, 3*time.Second, 5*time.Minute,
 		StrategyV3Local,
 	)
 	if err != nil {
 		t.Fatalf("构造订单用例失败: %v", err)
 	}
-	return &testDeps{logic: l, repo: repo, outbox: outbox, inventory: inventory, programs: programs,
-		pay: pay, lock: lock, delay: delay, idem: idem, relay: relay}
+	d.logic = l
+	return d
 }
 
 func sampleCmd() *vo.OrderCommand {
@@ -461,19 +470,22 @@ func TestCreateOrderProgramQueryFailed(t *testing.T) {
 	}
 }
 
-// TestCreateOrderLockSeatsFailed 锁座失败不落库
+// TestCreateOrderLockSeatsFailed 锁座失败不落库，守卫消息已写入并保持待中继兜底
 func TestCreateOrderLockSeatsFailed(t *testing.T) {
 	d := newTestLogic(t)
 	d.inventory.lockErr = errors.New("座位已占用")
 	if _, err := d.logic.CreateOrder(context.Background(), sampleCmd()); err == nil {
 		t.Fatal("锁座失败应返回错误")
 	}
-	if len(d.repo.orders) != 0 || len(d.outbox.messages) != 0 {
-		t.Errorf("锁座失败不应落库或写消息，orders=%d messages=%d", len(d.repo.orders), len(d.outbox.messages))
+	if len(d.repo.orders) != 0 {
+		t.Errorf("锁座失败不应落库，orders=%d", len(d.repo.orders))
+	}
+	if countOutboxType(d, enum.MsgTypeSeatRelease) != 1 {
+		t.Errorf("锁座失败应保留 1 条守卫消息(MsgTypeSeatRelease)，实际 %d", countOutboxType(d, enum.MsgTypeSeatRelease))
 	}
 }
 
-// TestCreateOrderInsertFailedReleasesSeats 落库失败时订单回滚并写入释放任务，座位由中继释放
+// TestCreateOrderInsertFailedReleasesSeats 落库失败时订单回滚并在返回错误前同步释放座位
 func TestCreateOrderInsertFailedReleasesSeats(t *testing.T) {
 	cases := []struct {
 		name  string
@@ -494,15 +506,44 @@ func TestCreateOrderInsertFailedReleasesSeats(t *testing.T) {
 				t.Errorf("事务回滚后不应残留订单，实际 %d 条", len(d.repo.orders))
 			}
 			if d.inventory.releaseCalls != 1 {
-				t.Errorf("落库失败应释放座位一次，实际 %d", d.inventory.releaseCalls)
+				t.Errorf("落库失败应在返回前同步释放座位一次，实际 %d", d.inventory.releaseCalls)
 			}
-			if countOutboxType(d, enum.MsgTypeSeatRelease) != 1 {
-				t.Errorf("落库失败应写入释放任务，实际 %d 条", countOutboxType(d, enum.MsgTypeSeatRelease))
+			// 守卫消息(MsgTypeSeatRelease, message_id <orderNo>:guard)始终写入，
+			// 但不应出现取消释放任务(message_id 以 ":2" 结尾)
+			for id := range d.outbox.messages {
+				if strings.HasSuffix(id, ":2") {
+					t.Errorf("同步释放成功后不应写取消释放任务, 但存在 %s", id)
+					break
+				}
 			}
 			if countOutboxType(d, enum.MsgTypeDelayCancel) != 0 {
 				t.Errorf("落库失败不应写入延迟取消消息")
 			}
 		})
+	}
+}
+
+// TestCompensateReleaseFallback 同步释放失败后写入释放任务兜底，写入连续失败仅告警
+func TestCompensateReleaseFallback(t *testing.T) {
+	var logs strings.Builder
+	logx.SetWriter(logx.NewWriter(&logs))
+	defer logx.Reset()
+
+	d := newTestLogic(t)
+	d.repo.insertErr = errors.New("唯一键冲突")
+	d.inventory.releaseErr = errors.New("program 不可用")
+
+	if _, err := d.logic.CreateOrder(context.Background(), sampleCmd()); err == nil {
+		t.Fatal("落库失败应返回错误")
+	}
+	if d.inventory.releaseCalls != 1 {
+		t.Errorf("同步释放应尝试一次，实际 %d", d.inventory.releaseCalls)
+	}
+	if !strings.Contains(logs.String(), "同步释放座位失败") {
+		t.Errorf("应输出同步释放失败告警日志，实际 %q", logs.String())
+	}
+	if !strings.Contains(logs.String(), "守卫将继续兜底") {
+		t.Errorf("应输出守卫兜底日志，实际 %q", logs.String())
 	}
 }
 
@@ -624,15 +665,15 @@ func TestPayOrder(t *testing.T) {
 		}
 	})
 
-	t.Run("支付失败不写渠道", func(t *testing.T) {
+	t.Run("支付失败仍写渠道", func(t *testing.T) {
 		d := newTestLogic(t)
 		orderNo := createSample(t, d).Order.OrderNo
 		d.pay.err = errors.New("unreachable")
 		if _, err := d.logic.PayOrder(ctx, orderNo, "mock"); err == nil {
 			t.Error("支付服务不可达应返回错误")
 		}
-		if d.repo.channelCalls != 0 || d.repo.orders[orderNo].PayChannel != "" {
-			t.Errorf("支付失败不应写渠道, calls=%d channel=%q", d.repo.channelCalls, d.repo.orders[orderNo].PayChannel)
+		if d.repo.channelCalls != 1 || d.repo.orders[orderNo].PayChannel != "mock" {
+			t.Errorf("渠道应先于发起支付写入, calls=%d channel=%q", d.repo.channelCalls, d.repo.orders[orderNo].PayChannel)
 		}
 		if got := d.repo.orders[orderNo].OrderStatus; got != enum.OrderStatusNoPay {
 			t.Errorf("支付失败不应流转状态, status=%d", got)
@@ -681,11 +722,11 @@ func payToPayed(t *testing.T, d *testDeps, orderNo int64) {
 	}
 }
 
-// TestCancelOrderClosesPay 覆盖关单顺序、关单失败不流转不释放、渠道为空跳过与重复取消不再调用
+// TestCancelOrderClosesPay 覆盖支付取消任务与状态同事务落库、关单失败不影响取消、渠道为空不写任务
 func TestCancelOrderClosesPay(t *testing.T) {
 	ctx := context.Background()
 
-	t.Run("渠道非空先关单再取消", func(t *testing.T) {
+	t.Run("渠道非空写入支付取消任务", func(t *testing.T) {
 		d := newTestLogic(t)
 		orderNo := createSample(t, d).Order.OrderNo
 		if _, err := d.logic.PayOrder(ctx, orderNo, "mock"); err != nil {
@@ -694,8 +735,11 @@ func TestCancelOrderClosesPay(t *testing.T) {
 		if err := d.logic.CancelOrder(ctx, orderNo); err != nil {
 			t.Fatalf("取消失败: %v", err)
 		}
+		if countOutboxType(d, enum.MsgTypePayCancel) != 1 {
+			t.Errorf("应写入支付取消任务一条，实际 %d", countOutboxType(d, enum.MsgTypePayCancel))
+		}
 		if d.pay.cancelCalls != 1 || d.pay.lastCancelChannel != "mock" || d.pay.lastCancelOrderNo != orderNo {
-			t.Errorf("应携带渠道关单一次, calls=%d orderNo=%d channel=%q",
+			t.Errorf("应由中继携带渠道关单一次, calls=%d orderNo=%d channel=%q",
 				d.pay.cancelCalls, d.pay.lastCancelOrderNo, d.pay.lastCancelChannel)
 		}
 		if got := d.repo.orders[orderNo].OrderStatus; got != enum.OrderStatusCancelled {
@@ -712,25 +756,29 @@ func TestCancelOrderClosesPay(t *testing.T) {
 		}
 	})
 
-	t.Run("关单失败不流转不释放", func(t *testing.T) {
+	t.Run("关单失败不影响取消", func(t *testing.T) {
 		d := newTestLogic(t)
 		orderNo := createSample(t, d).Order.OrderNo
 		if _, err := d.logic.PayOrder(ctx, orderNo, "mock"); err != nil {
 			t.Fatalf("发起支付失败: %v", err)
 		}
 		d.pay.cancelErr = errors.New("pay 不可用")
-		if err := d.logic.CancelOrder(ctx, orderNo); err == nil {
-			t.Fatal("关单失败应返回错误")
+		if err := d.logic.CancelOrder(ctx, orderNo); err != nil {
+			t.Fatalf("关单失败不应影响取消结果，实际 %v", err)
 		}
-		if got := d.repo.orders[orderNo].OrderStatus; got != enum.OrderStatusNoPay {
-			t.Errorf("关单失败应保持待支付, status=%d", got)
+		if got := d.repo.orders[orderNo].OrderStatus; got != enum.OrderStatusCancelled {
+			t.Errorf("应正常流转为已取消, status=%d", got)
 		}
-		if d.repo.casCalls != 0 || d.inventory.releaseCalls != 0 {
-			t.Errorf("关单失败不应流转或释放座位, cas=%d release=%d", d.repo.casCalls, d.inventory.releaseCalls)
+		message := d.outbox.messages[outboxMessageId(orderNo, int(enum.MsgTypePayCancel))]
+		if message == nil || message.Status != enum.MsgStatusFailed || message.RetryCount != 1 {
+			t.Errorf("支付取消任务应进入失败待重试，实际 %+v", message)
+		}
+		if d.inventory.releaseCalls != 1 {
+			t.Errorf("应释放座位一次, release=%d", d.inventory.releaseCalls)
 		}
 	})
 
-	t.Run("渠道为空跳过关单", func(t *testing.T) {
+	t.Run("渠道为空不写支付取消任务", func(t *testing.T) {
 		d := newTestLogic(t)
 		orderNo := createSample(t, d).Order.OrderNo
 		if err := d.logic.CancelOrder(ctx, orderNo); err != nil {
@@ -738,6 +786,9 @@ func TestCancelOrderClosesPay(t *testing.T) {
 		}
 		if d.pay.cancelCalls != 0 {
 			t.Errorf("渠道为空不应调用关单, calls=%d", d.pay.cancelCalls)
+		}
+		if countOutboxType(d, enum.MsgTypePayCancel) != 0 {
+			t.Errorf("渠道为空不应写入支付取消任务")
 		}
 		if got := d.repo.orders[orderNo].OrderStatus; got != enum.OrderStatusCancelled {
 			t.Errorf("应正常取消, status=%d", got)
@@ -756,9 +807,12 @@ func TestRefundOrder(t *testing.T) {
 		if err := d.logic.RefundOrder(ctx, orderNo, 12); err != nil {
 			t.Fatalf("退款失败: %v", err)
 		}
+		if countOutboxType(d, enum.MsgTypePayRefund) != 1 {
+			t.Errorf("应写入支付退款任务一条，实际 %d", countOutboxType(d, enum.MsgTypePayRefund))
+		}
 		if d.pay.refundCalls != 1 || d.pay.lastRefundOrderNo != orderNo ||
 			d.pay.lastRefundAmount != "19.90" || d.pay.lastRefundChannel != "mock" {
-			t.Errorf("应调用退款一次并携带金额与渠道, calls=%d orderNo=%d amount=%q channel=%q",
+			t.Errorf("应由中继调用退款一次并携带金额与渠道, calls=%d orderNo=%d amount=%q channel=%q",
 				d.pay.refundCalls, d.pay.lastRefundOrderNo, d.pay.lastRefundAmount, d.pay.lastRefundChannel)
 		}
 		if got := d.repo.orders[orderNo].OrderStatus; got != enum.OrderStatusRefunded {
@@ -832,6 +886,9 @@ func TestRefundOrder(t *testing.T) {
 		if d.pay.refundCalls != 1 {
 			t.Errorf("重复退款不应再调用 pay, calls=%d", d.pay.refundCalls)
 		}
+		if countOutboxType(d, enum.MsgTypePayRefund) != 1 {
+			t.Errorf("重复退款应复用已有支付退款任务，实际 %d 条", countOutboxType(d, enum.MsgTypePayRefund))
+		}
 		if got := d.repo.orders[orderNo].OrderStatus; got != enum.OrderStatusRefunded {
 			t.Errorf("应保持已退款, status=%d", got)
 		}
@@ -840,29 +897,33 @@ func TestRefundOrder(t *testing.T) {
 		}
 	})
 
-	t.Run("退款失败不流转", func(t *testing.T) {
+	t.Run("退款失败仍流转并保留任务重试", func(t *testing.T) {
 		d := newTestLogic(t)
 		orderNo := createSample(t, d).Order.OrderNo
 		payToPayed(t, d, orderNo)
 		d.pay.refundErr = errors.New("pay 不可用")
-		if err := d.logic.RefundOrder(ctx, orderNo, 12); err == nil {
-			t.Fatal("退款失败应返回错误")
+		if err := d.logic.RefundOrder(ctx, orderNo, 12); err != nil {
+			t.Fatalf("支付退款失败不应影响退款结果，实际 %v", err)
 		}
-		if got := d.repo.orders[orderNo].OrderStatus; got != enum.OrderStatusPayed {
-			t.Errorf("退款失败应保持已支付, status=%d", got)
+		if got := d.repo.orders[orderNo].OrderStatus; got != enum.OrderStatusRefunded {
+			t.Errorf("应流转为已退款, status=%d", got)
+		}
+		message := d.outbox.messages[outboxMessageId(orderNo, int(enum.MsgTypePayRefund))]
+		if message == nil || message.Status != enum.MsgStatusFailed || message.RetryCount != 1 {
+			t.Errorf("支付退款任务应进入失败待重试，实际 %+v", message)
 		}
 	})
 
-	t.Run("渠道为空跳过支付退款", func(t *testing.T) {
+	t.Run("渠道缺失仍发起退款", func(t *testing.T) {
 		d := newTestLogic(t)
 		orderNo := createSample(t, d).Order.OrderNo
 		payToPayed(t, d, orderNo)
 		d.repo.orders[orderNo].PayChannel = ""
 		if err := d.logic.RefundOrder(ctx, orderNo, 12); err != nil {
-			t.Fatalf("渠道为空应跳过支付退款并完成退款, 实际 %v", err)
+			t.Fatalf("渠道非空由写入端保证，退款不应失败, 实际 %v", err)
 		}
-		if d.pay.refundCalls != 0 {
-			t.Errorf("渠道为空不应调用 pay, calls=%d", d.pay.refundCalls)
+		if countOutboxType(d, enum.MsgTypePayRefund) != 1 {
+			t.Errorf("应写入支付退款任务")
 		}
 		if got := d.repo.orders[orderNo].OrderStatus; got != enum.OrderStatusRefunded {
 			t.Errorf("应流转为已退款, status=%d", got)
@@ -897,6 +958,12 @@ func TestRefundOrder(t *testing.T) {
 		if countOutboxType(d, enum.MsgTypeSeatReclaim) != 1 {
 			t.Errorf("终态请求应补齐回补任务，实际 %d 条", countOutboxType(d, enum.MsgTypeSeatReclaim))
 		}
+		if countOutboxType(d, enum.MsgTypePayRefund) != 1 {
+			t.Errorf("终态请求应补齐支付退款任务，实际 %d 条", countOutboxType(d, enum.MsgTypePayRefund))
+		}
+		if d.pay.refundCalls != 1 {
+			t.Errorf("补齐的支付退款任务应被投递一次，实际 %d", d.pay.refundCalls)
+		}
 		if d.inventory.reclaimCalls != 1 {
 			t.Errorf("补齐的回补任务应被投递一次，实际 %d", d.inventory.reclaimCalls)
 		}
@@ -906,11 +973,11 @@ func TestRefundOrder(t *testing.T) {
 	})
 }
 
-// TestRefundCancelled 覆盖迟到回调先退款后流转、退款失败保持已取消、渠道为空跳过支付退款
+// TestRefundCancelled 覆盖迟到回调写入退款任务并流转、退款失败仍流转、渠道为空跳过支付退款
 func TestRefundCancelled(t *testing.T) {
 	ctx := context.Background()
 
-	t.Run("渠道非空先退款再流转", func(t *testing.T) {
+	t.Run("渠道非空写入退款任务再流转", func(t *testing.T) {
 		d := newTestLogic(t)
 		orderNo := createSample(t, d).Order.OrderNo
 		if _, err := d.logic.PayOrder(ctx, orderNo, "mock"); err != nil {
@@ -922,16 +989,19 @@ func TestRefundCancelled(t *testing.T) {
 		if err := d.logic.PayNotify(ctx, orderNo); err != nil {
 			t.Fatalf("迟到回调应退款成功，实际 %v", err)
 		}
+		if countOutboxType(d, enum.MsgTypePayRefund) != 1 {
+			t.Errorf("应写入支付退款任务一条，实际 %d", countOutboxType(d, enum.MsgTypePayRefund))
+		}
 		if d.pay.refundCalls != 1 || d.pay.lastRefundAmount != "19.90" || d.pay.lastRefundChannel != "mock" {
-			t.Errorf("应调用退款一次并携带金额与渠道, calls=%d amount=%q channel=%q",
+			t.Errorf("应由中继调用退款一次并携带金额与渠道, calls=%d amount=%q channel=%q",
 				d.pay.refundCalls, d.pay.lastRefundAmount, d.pay.lastRefundChannel)
 		}
 		if got := d.repo.orders[orderNo].OrderStatus; got != enum.OrderStatusRefunded {
-			t.Errorf("退款成功后应流转为已退款, status=%d", got)
+			t.Errorf("退款任务落库后应流转为已退款, status=%d", got)
 		}
 	})
 
-	t.Run("退款失败保持已取消", func(t *testing.T) {
+	t.Run("退款失败仍流转并保留任务重试", func(t *testing.T) {
 		d := newTestLogic(t)
 		orderNo := createSample(t, d).Order.OrderNo
 		if _, err := d.logic.PayOrder(ctx, orderNo, "mock"); err != nil {
@@ -941,28 +1011,32 @@ func TestRefundCancelled(t *testing.T) {
 			t.Fatalf("取消失败: %v", err)
 		}
 		d.pay.refundErr = errors.New("pay 不可用")
-		if err := d.logic.PayNotify(ctx, orderNo); err == nil {
-			t.Fatal("退款失败应返回错误")
+		if err := d.logic.PayNotify(ctx, orderNo); err != nil {
+			t.Fatalf("支付退款失败不应影响已退款结果，实际 %v", err)
 		}
-		if got := d.repo.orders[orderNo].OrderStatus; got != enum.OrderStatusCancelled {
-			t.Errorf("退款失败应保持已取消, status=%d", got)
+		if got := d.repo.orders[orderNo].OrderStatus; got != enum.OrderStatusRefunded {
+			t.Errorf("应流转为已退款, status=%d", got)
+		}
+		message := d.outbox.messages[outboxMessageId(orderNo, int(enum.MsgTypePayRefund))]
+		if message == nil || message.Status != enum.MsgStatusFailed || message.RetryCount != 1 {
+			t.Errorf("支付退款任务应进入失败待重试，实际 %+v", message)
 		}
 	})
 
-	t.Run("渠道为空跳过退款", func(t *testing.T) {
+	t.Run("渠道缺失仍发起退款", func(t *testing.T) {
 		d := newTestLogic(t)
 		orderNo := createSample(t, d).Order.OrderNo
 		if err := d.logic.CancelOrder(ctx, orderNo); err != nil {
 			t.Fatalf("取消失败: %v", err)
 		}
 		if err := d.logic.PayNotify(ctx, orderNo); err != nil {
-			t.Fatalf("渠道为空应跳过退款并成功，实际 %v", err)
+			t.Fatalf("渠道非空由写入端保证，迟到回调退款不应失败, 实际 %v", err)
 		}
-		if d.pay.refundCalls != 0 {
-			t.Errorf("渠道为空不应调用退款, calls=%d", d.pay.refundCalls)
+		if countOutboxType(d, enum.MsgTypePayRefund) != 1 {
+			t.Errorf("应写入支付退款任务")
 		}
 		if got := d.repo.orders[orderNo].OrderStatus; got != enum.OrderStatusRefunded {
-			t.Errorf("应直接流转为已退款, status=%d", got)
+			t.Errorf("应流转为已退款, status=%d", got)
 		}
 	})
 }
@@ -989,6 +1063,9 @@ func TestPayNotify(t *testing.T) {
 
 	d2 := newTestLogic(t)
 	order2 := createSample(t, d2)
+	if _, err := d2.logic.PayOrder(ctx, order2.Order.OrderNo, "mock"); err != nil {
+		t.Fatalf("发起支付失败: %v", err)
+	}
 	if err := d2.logic.CancelOrder(ctx, order2.Order.OrderNo); err != nil {
 		t.Fatalf("取消失败: %v", err)
 	}
@@ -1046,6 +1123,9 @@ func TestPayNotifyCancelRace(t *testing.T) {
 	t.Run("取消先落库", func(t *testing.T) {
 		d := newTestLogic(t)
 		orderNo := createSample(t, d).Order.OrderNo
+		if _, err := d.logic.PayOrder(ctx, orderNo, "mock"); err != nil {
+			t.Fatalf("发起支付失败: %v", err)
+		}
 		if err := d.logic.CancelOrder(ctx, orderNo); err != nil {
 			t.Fatalf("取消失败: %v", err)
 		}
@@ -1080,6 +1160,9 @@ func TestPayNotifyCancelRace(t *testing.T) {
 	t.Run("回调未命中且取消胜出", func(t *testing.T) {
 		d := newTestLogic(t)
 		orderNo := createSample(t, d).Order.OrderNo
+		if _, err := d.logic.PayOrder(ctx, orderNo, "mock"); err != nil {
+			t.Fatalf("发起支付失败: %v", err)
+		}
 		d.repo.casMissOnce = true
 		d.repo.casWinner = enum.OrderStatusCancelled
 		if err := d.logic.PayNotify(ctx, orderNo); err != nil {

@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/swiftbit/ticketing-platform/pkg/common"
 	"github.com/swiftbit/ticketing-platform/services/order/internal/domain/model/entity"
 	"github.com/swiftbit/ticketing-platform/services/order/internal/domain/model/enum"
 	"github.com/swiftbit/ticketing-platform/services/order/internal/domain/model/vo"
@@ -16,6 +17,7 @@ type relayDeps struct {
 	relay     *Relay
 	outbox    *fakeOutbox
 	inventory *fakeInventory
+	pay       *fakePay
 	delay     *fakeDelay
 	advance   func(time.Duration)
 	now       func() time.Time
@@ -27,16 +29,15 @@ func newRelayDeps(t *testing.T, maxRetry int8) *relayDeps {
 	clock := func() time.Time { return now }
 	outbox := newFakeOutbox(clock)
 	inventory := &fakeInventory{}
+	pay := &fakePay{}
 	delay := &fakeDelay{}
-	handlers := []Handler{NewDelayCancelHandler(delay, clock)}
-	for _, operate := range []enum.SeatOperateType{
-		enum.SeatOperateRelease, enum.SeatOperateConfirm, enum.SeatOperateRefund,
-	} {
-		handler, err := NewSeatTaskHandler(inventory, operate)
-		if err != nil {
-			t.Fatalf("构造座位处理器失败: %v", err)
-		}
-		handlers = append(handlers, handler)
+	handlers := []Handler{
+		NewDelayCancelHandler(delay, clock),
+		NewPayCancelHandler(pay),
+		NewPayRefundHandler(pay),
+		NewSeatReleaseTaskHandler(inventory),
+		NewSeatConfirmTaskHandler(inventory),
+		NewSeatReclaimTaskHandler(inventory),
 	}
 	relay, err := NewRelay(outbox, handlers, RelayOptions{
 		Interval:    time.Second,
@@ -50,7 +51,7 @@ func newRelayDeps(t *testing.T, maxRetry int8) *relayDeps {
 		t.Fatalf("构造中继失败: %v", err)
 	}
 	return &relayDeps{
-		relay: relay, outbox: outbox, inventory: inventory, delay: delay,
+		relay: relay, outbox: outbox, inventory: inventory, pay: pay, delay: delay,
 		now:     clock,
 		advance: func(d time.Duration) { now = now.Add(d) },
 	}
@@ -91,6 +92,43 @@ func TestRelayDispatchSeatTask(t *testing.T) {
 	}
 	if got := d.outbox.messages["1001:2"].Status; got != enum.MsgStatusConsumed {
 		t.Errorf("投递成功应置为已消费，实际 %d", got)
+	}
+}
+
+// TestRelayDispatchPayTask 支付取消与退款任务按 payload 调用支付服务后置为已消费
+func TestRelayDispatchPayTask(t *testing.T) {
+	d := newRelayDeps(t, 10)
+	ctx := context.Background()
+	if err := d.outbox.InsertMessage(ctx, entity.NewPayCancelMessage(1001, "mock")); err != nil {
+		t.Fatalf("写入支付取消消息失败: %v", err)
+	}
+	if err := d.outbox.InsertMessage(ctx,
+		entity.NewPayRefundMessage(1002, common.RequireFromString("19.90"), "mock")); err != nil {
+		t.Fatalf("写入支付退款消息失败: %v", err)
+	}
+
+	result, err := d.relay.RunOnce(ctx)
+	if err != nil {
+		t.Fatalf("中继执行失败: %v", err)
+	}
+	if result.Dispatched != 2 || result.Failed != 0 {
+		t.Errorf("投递结果错误: %+v", result)
+	}
+	if d.pay.cancelCalls != 1 || d.pay.lastChannel != "mock" {
+		t.Errorf("应调用关单一次并携带渠道, calls=%d channel=%q", d.pay.cancelCalls, d.pay.lastChannel)
+	}
+	if d.pay.refundCalls != 1 || d.pay.lastOrderNo != 1002 ||
+		d.pay.lastAmount != "19.90" || d.pay.lastChannel != "mock" {
+		t.Errorf("应调用退款一次并携带金额与渠道, calls=%d orderNo=%d amount=%q channel=%q",
+			d.pay.refundCalls, d.pay.lastOrderNo, d.pay.lastAmount, d.pay.lastChannel)
+	}
+	for _, messageId := range []string{
+		entity.NewPayCancelMessage(1001, "mock").MessageId,
+		entity.NewPayRefundMessage(1002, common.RequireFromString("19.90"), "mock").MessageId,
+	} {
+		if got := d.outbox.messages[messageId].Status; got != enum.MsgStatusConsumed {
+			t.Errorf("消息 %s 应置为已消费，实际 %d", messageId, got)
+		}
 	}
 }
 

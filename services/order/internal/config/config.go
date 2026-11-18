@@ -19,11 +19,12 @@ type Config struct {
 
 // OrderConf 订单专属配置块
 type OrderConf struct {
-	Strategy      string        `json:",default=v3_local"` // 下单策略
-	PayTimeout    time.Duration `json:",default=15m"`      // 支付超时，也是延迟取消到期时间
-	IdempotentTTL time.Duration `json:",default=3s"`       // 下单幂等窗口
-	LockTTL       time.Duration `json:",default=3s"`       // 订单号维度锁 TTL
-	Outbox        OutboxConf    // outbox 中继配置
+	Strategy         string        `json:",default=v3_local"` // 下单策略
+	PayTimeout       time.Duration `json:",default=15m"`      // 支付超时，也是延迟取消到期时间
+	IdempotentTTL    time.Duration `json:",default=3s"`       // 下单幂等窗口
+	LockTTL          time.Duration `json:",default=3s"`       // 订单号维度锁 TTL
+	GuardGracePeriod time.Duration `json:",default=5m"`       // 锁座守卫宽限期：守卫到期后中继才介入释放
+	Outbox           OutboxConf    // outbox 中继配置
 }
 
 // OutboxConf outbox 中继配置，全部有默认封顶

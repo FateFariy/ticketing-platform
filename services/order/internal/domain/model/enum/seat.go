@@ -1,6 +1,10 @@
 // Package enum 定义 order 域的取值枚举
 package enum
 
+import (
+	"strconv"
+)
+
 // SeatSelectType 锁座方式，与 program 侧枚举值对齐
 type SeatSelectType int32
 
@@ -28,26 +32,16 @@ const (
 	SeatOperateRefund  SeatOperateType = 4 // 退款回补已售座位
 )
 
-// IsValid 判断是否为合法座位操作
-func (t SeatOperateType) IsValid() bool {
-	switch t {
-	case SeatOperateRelease, SeatOperateConfirm, SeatOperateRefund:
-		return true
-	default:
-		return false
-	}
-}
-
-// MessageType 把座位操作映射为 outbox 消息类型，非法操作返回 false
-func (t SeatOperateType) MessageType() (MsgType, bool) {
+// MessageType 把座位操作映射为 outbox 消息类型
+func (t SeatOperateType) MessageType() MsgType {
 	switch t {
 	case SeatOperateRelease:
-		return MsgTypeSeatRelease, true
+		return MsgTypeSeatRelease
 	case SeatOperateConfirm:
-		return MsgTypeSeatConfirm, true
+		return MsgTypeSeatConfirm
 	case SeatOperateRefund:
-		return MsgTypeSeatReclaim, true
+		return MsgTypeSeatReclaim
 	default:
-		return 0, false
+		panic("未知的 SeatOperateType: " + strconv.Itoa(int(t)))
 	}
 }

@@ -52,6 +52,9 @@ func TestOrderLifecycle(t *testing.T) {
 	if _, err := d.logic.GetOrder(ctx, orderB.Order.OrderNo, cmdB.UserId); err != nil {
 		t.Fatalf("查询订单 B 失败: %v", err)
 	}
+	if _, err := d.logic.PayOrder(ctx, orderB.Order.OrderNo, "mock"); err != nil {
+		t.Fatalf("订单 B 发起支付失败: %v", err)
+	}
 	if err := d.logic.CancelOrder(ctx, orderB.Order.OrderNo); err != nil {
 		t.Fatalf("取消订单 B 失败: %v", err)
 	}

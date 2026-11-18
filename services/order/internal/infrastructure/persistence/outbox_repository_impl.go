@@ -128,3 +128,14 @@ func (r *OutboxRepositoryImpl) UpdateMessageReclaimed(ctx context.Context, deadl
 	}
 	return result.RowsAffected, nil
 }
+
+// UpdateMessageSuperseded 仅当消息仍为待投递时置为已消费，返回受影响行数
+func (r *OutboxRepositoryImpl) UpdateMessageSuperseded(ctx context.Context, messageId string) (int64, error) {
+	result := r.DBWithContext(ctx).Model(&model.OutboxMessage{}).
+		Where("message_id = ? AND status = ?", messageId, enum.MsgStatusPending).
+		Update("status", enum.MsgStatusConsumed)
+	if result.Error != nil {
+		return 0, fmt.Errorf("抢占本地消息 %s: %w", messageId, result.Error)
+	}
+	return result.RowsAffected, nil
+}

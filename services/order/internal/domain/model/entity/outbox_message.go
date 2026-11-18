@@ -33,17 +33,53 @@ func NewDelayCancelMessage(payload *vo.DelayCancelPayload) *OutboxMessage {
 	}
 }
 
-// NewSeatTaskMessage 构造座位任务消息，座位集合在写入时固化
-func NewSeatTaskMessage(payload *vo.SeatTaskPayload, operate enum.SeatOperateType) (*OutboxMessage, error) {
-	messageType, ok := operate.MessageType()
-	if !ok {
-		return nil, fmt.Errorf("座位任务动作 %d 非法", operate)
+// NewPayCancelMessage 构造支付取消消息，支付渠道在写入时固化
+func NewPayCancelMessage(orderNo int64, channel string) *OutboxMessage {
+	raw, _ := json.Marshal(&vo.PayTaskPayload{OrderNo: orderNo, Channel: channel})
+	return &OutboxMessage{
+		MessageId:   fmt.Sprintf("%d:%d", orderNo, enum.MsgTypePayCancel),
+		MessageType: enum.MsgTypePayCancel,
+		Payload:     raw,
+		Status:      enum.MsgStatusPending,
 	}
+}
+
+// NewPayRefundMessage 构造支付退款消息，退款金额与渠道在写入时固化
+func NewPayRefundMessage(orderNo int64, amount common.Decimal, channel string) *OutboxMessage {
+	raw, _ := json.Marshal(&vo.PayTaskPayload{OrderNo: orderNo, Amount: amount, Channel: channel})
+	return &OutboxMessage{
+		MessageId:   fmt.Sprintf("%d:%d", orderNo, enum.MsgTypePayRefund),
+		MessageType: enum.MsgTypePayRefund,
+		Payload:     raw,
+		Status:      enum.MsgStatusPending,
+	}
+}
+
+// NewSeatTaskMessage 构造座位任务消息，座位集合在写入时固化
+func NewSeatTaskMessage(payload *vo.SeatTaskPayload, operate enum.SeatOperateType) *OutboxMessage {
 	raw, _ := json.Marshal(payload)
 	return &OutboxMessage{
 		MessageId:   fmt.Sprintf("%d:%d", payload.OrderNo, operate),
-		MessageType: messageType,
+		MessageType: operate.MessageType(),
 		Payload:     raw,
 		Status:      enum.MsgStatusPending,
-	}, nil
+	}
+}
+
+// NewSeatLockGuardMessage 构造锁座守卫消息，使用 MsgTypeSeatRelease 与 SeatTaskPayload，
+// 通过特殊 message_id "<orderNo>:guard" 与取消订单释放任务区分
+func NewSeatLockGuardMessage(orderNo, userId, programId, ticketCategoryId int64, nextRetryAt *time.Time) *OutboxMessage {
+	raw, _ := json.Marshal(&vo.SeatTaskPayload{
+		OrderNo:          orderNo,
+		UserId:           userId,
+		ProgramId:        programId,
+		TicketCategoryId: ticketCategoryId,
+	})
+	return &OutboxMessage{
+		MessageId:   fmt.Sprintf("%d:guard", orderNo),
+		MessageType: enum.MsgTypeSeatRelease,
+		Payload:     raw,
+		Status:      enum.MsgStatusPending,
+		NextRetryAt: nextRetryAt,
+	}
 }

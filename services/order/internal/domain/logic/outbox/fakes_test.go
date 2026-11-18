@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/swiftbit/ticketing-platform/pkg/common"
 	"github.com/swiftbit/ticketing-platform/services/order/internal/domain/adapter"
 	"github.com/swiftbit/ticketing-platform/services/order/internal/domain/model/aggregate"
 	"github.com/swiftbit/ticketing-platform/services/order/internal/domain/model/entity"
@@ -123,6 +124,15 @@ func (f *fakeOutbox) UpdateMessageReclaimed(_ context.Context, deadline, nextRet
 	return reclaimed, nil
 }
 
+func (f *fakeOutbox) UpdateMessageSuperseded(_ context.Context, messageId string) (int64, error) {
+	message, ok := f.messages[messageId]
+	if !ok || message.Status != enum.MsgStatusPending {
+		return 0, nil
+	}
+	message.Status = enum.MsgStatusConsumed
+	return 1, nil
+}
+
 func (f *fakeOutbox) sortedMessages() []*entity.OutboxMessage {
 	messages := make([]*entity.OutboxMessage, 0, len(f.messages))
 	for _, message := range f.messages {
@@ -191,4 +201,33 @@ func (f *fakeInventory) ConfirmSeats(_ context.Context, _ *aggregate.OrderDetail
 func (f *fakeInventory) ReclaimSeats(_ context.Context, _ *aggregate.OrderDetail) error {
 	f.reclaimCalls++
 	return f.reclaimErr
+}
+
+// fakePay 内存版支付客户端，记录关单与退款的调用参数
+type fakePay struct {
+	cancelErr   error
+	refundErr   error
+	cancelCalls int
+	refundCalls int
+	lastOrderNo int64
+	lastAmount  string
+	lastChannel string
+}
+
+var _ adapter.PayClient = (*fakePay)(nil)
+
+func (f *fakePay) InitiatePay(_ context.Context, _ int64, _ common.Decimal, _ string) (string, error) {
+	return "", nil
+}
+
+func (f *fakePay) CancelPay(_ context.Context, orderNo int64, channel string) error {
+	f.cancelCalls++
+	f.lastOrderNo, f.lastChannel = orderNo, channel
+	return f.cancelErr
+}
+
+func (f *fakePay) RefundPay(_ context.Context, orderNo int64, amount common.Decimal, channel string) error {
+	f.refundCalls++
+	f.lastOrderNo, f.lastAmount, f.lastChannel = orderNo, amount.StringFixed(2), channel
+	return f.refundErr
 }

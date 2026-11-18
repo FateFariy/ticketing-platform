@@ -15,7 +15,6 @@ import (
 	"github.com/swiftbit/ticketing-platform/services/order/internal/config"
 	"github.com/swiftbit/ticketing-platform/services/order/internal/domain/logic"
 	"github.com/swiftbit/ticketing-platform/services/order/internal/domain/logic/outbox"
-	"github.com/swiftbit/ticketing-platform/services/order/internal/domain/model/enum"
 	"github.com/swiftbit/ticketing-platform/services/order/internal/infrastructure/persistence"
 	"github.com/swiftbit/ticketing-platform/services/order/internal/infrastructure/port/coord"
 	"github.com/swiftbit/ticketing-platform/services/order/internal/infrastructure/port/rpc"
@@ -73,15 +72,13 @@ func Build(c *config.Config) (*infra.Server, error) {
 		dispatcher logic.OutboxDispatcher
 	)
 	if c.Order.Outbox.Enabled {
-		handlers := []outbox.Handler{outbox.NewDelayCancelHandler(delay, time.Now)}
-		for _, operate := range []enum.SeatOperateType{
-			enum.SeatOperateRelease, enum.SeatOperateConfirm, enum.SeatOperateRefund,
-		} {
-			handler, err := outbox.NewSeatTaskHandler(inventory, operate)
-			if err != nil {
-				return nil, fmt.Errorf("装配座位消息处理器失败: %w", err)
-			}
-			handlers = append(handlers, handler)
+		handlers := []outbox.Handler{
+			outbox.NewDelayCancelHandler(delay, time.Now),
+			outbox.NewPayCancelHandler(pay),
+			outbox.NewPayRefundHandler(pay),
+			outbox.NewSeatReleaseTaskHandler(inventory),
+			outbox.NewSeatConfirmTaskHandler(inventory),
+			outbox.NewSeatReclaimTaskHandler(inventory),
 		}
 		relay, err = outbox.NewRelay(outboxRepo, handlers,
 			c.Order.Outbox.RelayOptions(), time.Now)
@@ -94,7 +91,7 @@ func Build(c *config.Config) (*infra.Server, error) {
 	}
 
 	orderLogic, err := logic.NewTicketOrderLogic(repo, outboxRepo, inventory, programs, pay, lock, createGuard, dispatcher,
-		time.Now, c.Order.PayTimeout, c.Order.IdempotentTTL, c.Order.LockTTL, c.Order.Strategy,
+		time.Now, c.Order.PayTimeout, c.Order.IdempotentTTL, c.Order.LockTTL, c.Order.GuardGracePeriod, c.Order.Strategy,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("装配订单用例失败: %w", err)
