@@ -21,7 +21,7 @@ import (
 var (
 	programColumns = []string{
 		"id", "title", "city", "venue", "genres", "artists",
-		"listed", "sale_start_time", "limit_per_user",
+		"listed", "sale_start_time", "limit_per_user", "image_url", "min_price", "max_price",
 	}
 )
 
@@ -33,13 +33,13 @@ type ProgramRepositoryImpl struct {
 var _ adapter.ProgramRepository = (*ProgramRepositoryImpl)(nil)
 
 // NewProgramRepository 构造节目仓储
-func NewProgramRepository(db *gorm.DB) *ProgramRepositoryImpl {
-	return &ProgramRepositoryImpl{TxManager: infra.NewTxManager(db)}
+func NewProgramRepository(tx *infra.TxManager) *ProgramRepositoryImpl {
+	return &ProgramRepositoryImpl{TxManager: tx}
 }
 
 // SearchPrograms 按检索条件与分页取已上架节目，并返回命中总数
 func (r *ProgramRepositoryImpl) SearchPrograms(ctx context.Context, q *vo.ProgramQuery) ([]*entity.Program, int64, error) {
-	applyFilters := func(db *gorm.DB, showIds, priceIds []int64) *gorm.DB {
+	applyFilters := func(db *gorm.DB, showIds []int64) *gorm.DB {
 		db = db.Where("listed = 1")
 		if q.Keyword != "" {
 			db = db.Where("title LIKE ? OR description LIKE ?", likePattern(q.Keyword), likePattern(q.Keyword))
@@ -65,8 +65,11 @@ func (r *ProgramRepositoryImpl) SearchPrograms(ctx context.Context, q *vo.Progra
 		if len(showIds) > 0 {
 			db = db.Where("id IN ?", showIds)
 		}
-		if len(priceIds) > 0 {
-			db = db.Where("id IN ?", priceIds)
+		if q.PriceMin != nil {
+			db = db.Where("min_price >= ?", *q.PriceMin)
+		}
+		if q.PriceMax != nil {
+			db = db.Where("max_price <= ?", *q.PriceMax)
 		}
 		return db
 	}
@@ -78,23 +81,16 @@ func (r *ProgramRepositoryImpl) SearchPrograms(ctx context.Context, q *vo.Progra
 	if (!q.DateFrom.IsZero() || !q.DateTo.IsZero()) && len(showIds) == 0 {
 		return []*entity.Program{}, 0, nil
 	}
-	priceIds, err := r.matchProgramIdsByPrice(ctx, q)
-	if err != nil {
-		return nil, 0, err
-	}
-	if (q.PriceMin != nil || q.PriceMax != nil) && len(priceIds) == 0 {
-		return []*entity.Program{}, 0, nil
-	}
 
 	var total int64
-	if err = applyFilters(r.DBWithContext(ctx).Model(&model.Program{}), showIds, priceIds).
+	if err = applyFilters(r.DBWithContext(ctx).Model(&model.Program{}), showIds).
 		Count(&total).Error; err != nil {
 		return nil, 0, fmt.Errorf("统计节目总数: %w", err)
 	}
 
 	var programs []*entity.Program
 	if err = applyFilters(r.DBWithContext(ctx).Model(&model.Program{}).
-		Select(programColumns), showIds, priceIds).
+		Select(programColumns), showIds).
 		Order("sale_start_time DESC, id DESC").
 		Scopes(utils.Paginate(q.Page, q.PageSize)).
 		Find(&programs).Error; err != nil {
@@ -118,25 +114,6 @@ func (r *ProgramRepositoryImpl) matchProgramIdsByShow(ctx context.Context, q *vo
 	var ids []int64
 	if err := sub.Distinct("program_id").Pluck("program_id", &ids).Error; err != nil {
 		return nil, fmt.Errorf("按演出时间筛选节目: %w", err)
-	}
-	return ids, nil
-}
-
-// matchProgramIdsByPrice 按价格区间筛选存在票档的节目 ID（去重，自动带软删）
-func (r *ProgramRepositoryImpl) matchProgramIdsByPrice(ctx context.Context, q *vo.ProgramQuery) ([]int64, error) {
-	if q.PriceMin == nil && q.PriceMax == nil {
-		return nil, nil
-	}
-	sub := r.DBWithContext(ctx).Model(&model.TicketCategory{})
-	if q.PriceMin != nil {
-		sub = sub.Where("price >= ?", *q.PriceMin)
-	}
-	if q.PriceMax != nil {
-		sub = sub.Where("price <= ?", *q.PriceMax)
-	}
-	var ids []int64
-	if err := sub.Distinct("program_id").Pluck("program_id", &ids).Error; err != nil {
-		return nil, fmt.Errorf("按价格区间筛选节目: %w", err)
 	}
 	return ids, nil
 }
@@ -201,6 +178,17 @@ func (r *ProgramRepositoryImpl) ListCategoriesByProgramIds(ctx context.Context, 
 	return utils.GroupBy(categories, func(c *entity.TicketCategory) (int64, *entity.TicketCategory) {
 		return c.ProgramId, c
 	}), nil
+}
+
+// ListSeatsByProgramId 返回节目下全部未删除座位，供库存初始化使用
+func (r *ProgramRepositoryImpl) ListSeatsByProgramId(ctx context.Context, programId int64) ([]*entity.Seat, error) {
+	var seats []*entity.Seat
+	if err := r.DBWithContext(ctx).Model(&model.Seat{}).
+		Where("program_id = ?", programId).
+		Find(&seats).Error; err != nil {
+		return nil, fmt.Errorf("查询节目 %d 座位: %w", programId, err)
+	}
+	return seats, nil
 }
 
 // likePattern 生成包含匹配的 LIKE 参数

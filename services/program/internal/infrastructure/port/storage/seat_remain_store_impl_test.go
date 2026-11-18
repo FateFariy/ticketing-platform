@@ -16,12 +16,10 @@ func newTestStore(t *testing.T) (*SeatRemainStoreImpl, *miniredis.Miniredis) {
 	return NewSeatRemainStore(rdb), mr
 }
 
-// TestRemain_Hit 验证 Key 存在时返回整数余量
+// TestRemain_Hit 验证 Hash 字段存在时返回整数余量
 func TestRemain_Hit(t *testing.T) {
 	store, mr := newTestStore(t)
-	if err := mr.Set(SeatRemainKey(1001, 3001), "7"); err != nil {
-		t.Fatalf("注入余量失败: %v", err)
-	}
+	mr.HSet(seatKeys{ProgramId: 1001}.Remain(), "3001", "7")
 
 	got, err := store.Remain(context.Background(), 1001, 3001)
 	if err != nil || got != 7 {
@@ -29,28 +27,53 @@ func TestRemain_Hit(t *testing.T) {
 	}
 }
 
-// TestRemain_KeyMissing 验证 Key 缺失返回 -1
-func TestRemain_KeyMissing(t *testing.T) {
-	store, _ := newTestStore(t)
+// TestRemain_Missing 验证 Hash 或字段缺失返回 -1
+func TestRemain_Missing(t *testing.T) {
+	store, mr := newTestStore(t)
+	mr.HSet(seatKeys{ProgramId: 1001}.Remain(), "3001", "7")
 
-	got, err := store.Remain(context.Background(), 1001, 3009)
-	if err != nil || got != remainUninitialized {
-		t.Fatalf("期望 -1，实际 %d, %v", got, err)
+	tests := []struct {
+		name             string
+		programId        int64
+		ticketCategoryId int64
+	}{
+		{name: "Hash 不存在", programId: 1002, ticketCategoryId: 3001},
+		{name: "字段缺失", programId: 1001, ticketCategoryId: 3009},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := store.Remain(context.Background(), tt.programId, tt.ticketCategoryId)
+			if err != nil || got != remainUninitialized {
+				t.Fatalf("期望 -1，实际 %d, %v", got, err)
+			}
+		})
 	}
 }
 
-// TestRemainBatch_WithMissing 验证批量读取中缺失项返回 -1
+// TestRemainBatch_WithMissing 验证批量读取混合命中与字段缺失
 func TestRemainBatch_WithMissing(t *testing.T) {
 	store, mr := newTestStore(t)
-	if err := mr.Set(SeatRemainKey(1001, 3001), "3"); err != nil {
-		t.Fatalf("注入余量失败: %v", err)
-	}
+	mr.HSet(seatKeys{ProgramId: 1001}.Remain(), "3001", "3")
+	mr.HSet(seatKeys{ProgramId: 1001}.Remain(), "3003", "0")
 
-	got, err := store.RemainBatch(context.Background(), 1001, []int64{3001, 3002})
+	got, err := store.RemainBatch(context.Background(), 1001, []int64{3001, 3002, 3003})
 	if err != nil {
 		t.Fatalf("批量读取失败: %v", err)
 	}
-	if got[3001] != 3 || got[3002] != remainUninitialized || len(got) != 2 {
+	if got[3001] != 3 || got[3002] != remainUninitialized || got[3003] != 0 || len(got) != 3 {
+		t.Fatalf("批量结果不符合预期: %+v", got)
+	}
+}
+
+// TestRemainBatch_KeyMissing 验证整个 Hash 缺失时全部字段返回 -1
+func TestRemainBatch_KeyMissing(t *testing.T) {
+	store, _ := newTestStore(t)
+
+	got, err := store.RemainBatch(context.Background(), 1002, []int64{3001, 3002})
+	if err != nil {
+		t.Fatalf("批量读取失败: %v", err)
+	}
+	if got[3001] != remainUninitialized || got[3002] != remainUninitialized || len(got) != 2 {
 		t.Fatalf("批量结果不符合预期: %+v", got)
 	}
 }

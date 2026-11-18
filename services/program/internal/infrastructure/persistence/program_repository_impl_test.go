@@ -14,6 +14,7 @@ import (
 	"gorm.io/gorm/schema"
 
 	"github.com/swiftbit/ticketing-platform/pkg/common"
+	"github.com/swiftbit/ticketing-platform/pkg/infra"
 	"github.com/swiftbit/ticketing-platform/services/program/internal/domain/model/vo"
 	errorx "github.com/swiftbit/ticketing-platform/services/program/internal/error"
 )
@@ -51,27 +52,29 @@ func newTestDB(t *testing.T) (*gorm.DB, sqlmock.Sqlmock) {
 func programRows() *sqlmock.Rows {
 	return sqlmock.NewRows([]string{
 		"id", "title", "city", "venue", "genres", "artists",
-		"listed", "sale_start_time", "limit_per_user",
+		"listed", "sale_start_time", "limit_per_user", "image_url", "min_price", "max_price",
 	}).AddRow(
 		int64(1001), "春日音乐剧", "上海", "上海大剧院", `["话剧"]`, `["周深"]`,
 		int32(1), time.Date(2026, 3, 1, 10, 0, 0, 0, time.UTC), int32(2),
+		"https://cdn.example.com/programs/1001.jpg", 380.00, 1280.00,
 	)
 }
 
 func detailRows() *sqlmock.Rows {
 	return sqlmock.NewRows([]string{
 		"id", "title", "city", "venue", "genres", "artists",
-		"listed", "sale_start_time", "limit_per_user", "description",
+		"listed", "sale_start_time", "limit_per_user", "image_url", "min_price", "max_price", "description",
 	}).AddRow(
 		int64(1001), "春日音乐剧", "上海", "上海大剧院", `["话剧"]`, `["周深"]`,
-		int32(0), time.Date(2026, 3, 1, 10, 0, 0, 0, time.UTC), int32(2), "简介",
+		int32(0), time.Date(2026, 3, 1, 10, 0, 0, 0, time.UTC), int32(2),
+		"https://cdn.example.com/programs/1001.jpg", 380.00, 1280.00, "简介",
 	)
 }
 
 func emptyDetailRows() *sqlmock.Rows {
 	return sqlmock.NewRows([]string{
 		"id", "title", "city", "venue", "genres", "artists",
-		"listed", "sale_start_time", "limit_per_user", "description",
+		"listed", "sale_start_time", "limit_per_user", "image_url", "min_price", "max_price", "description",
 	})
 }
 
@@ -94,7 +97,7 @@ func expectMet(t *testing.T, mock sqlmock.Sqlmock) {
 // TestSearchPrograms_EmptyCondition 验证空条件只带 listed / deleted 与固定排序上限
 func TestSearchPrograms_EmptyCondition(t *testing.T) {
 	db, mock := newTestDB(t)
-	repo := NewProgramRepository(db)
+	repo := NewProgramRepository(infra.NewTxManager(db))
 
 	mock.ExpectQuery(".*").WillReturnRows(sqlmock.NewRows([]string{"count(*)"}).AddRow(int64(1)))
 	mock.ExpectQuery(".*").WillReturnRows(programRows())
@@ -120,7 +123,7 @@ func TestSearchPrograms_EmptyCondition(t *testing.T) {
 // TestSearchPrograms_MultiValueOr 验证类型元素级匹配、场馆与艺人包含匹配的多值 OR 展开
 func TestSearchPrograms_MultiValueOr(t *testing.T) {
 	db, mock := newTestDB(t)
-	repo := NewProgramRepository(db)
+	repo := NewProgramRepository(infra.NewTxManager(db))
 
 	mock.ExpectQuery(".*").WillReturnRows(sqlmock.NewRows([]string{"count(*)"}).AddRow(int64(1)))
 	mock.ExpectQuery(".*").WillReturnRows(programRows())
@@ -143,7 +146,7 @@ func TestSearchPrograms_MultiValueOr(t *testing.T) {
 // TestSearchPrograms_DateWindow 验证演出时间窗改为独立反查节目 ID，主查询以 id IN 收敛
 func TestSearchPrograms_DateWindow(t *testing.T) {
 	db, mock := newTestDB(t)
-	repo := NewProgramRepository(db)
+	repo := NewProgramRepository(infra.NewTxManager(db))
 	from := time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC)
 	to := time.Date(2026, 7, 31, 23, 59, 59, 0, time.UTC)
 
@@ -167,16 +170,13 @@ func TestSearchPrograms_DateWindow(t *testing.T) {
 	expectMet(t, mock)
 }
 
-// TestSearchPrograms_PriceRange 验证价格区间改为独立反查节目 ID，主查询以 id IN 收敛且金额走 Decimal
+// TestSearchPrograms_PriceRange 验证价格区间在主查询直接过滤且金额走 Decimal
 func TestSearchPrograms_PriceRange(t *testing.T) {
 	db, mock := newTestDB(t)
-	repo := NewProgramRepository(db)
+	repo := NewProgramRepository(infra.NewTxManager(db))
 	minPrice := common.RequireFromString("100.00")
 	maxPrice := common.RequireFromString("500.00")
 
-	// 1. 票档维度反查节目 ID（去重，自动带软删）
-	mock.ExpectQuery(".*").WillReturnRows(sqlmock.NewRows([]string{"program_id"}).AddRow(int64(1001)))
-	// 2. 命中总数；3. 分页明细
 	mock.ExpectQuery(".*").WillReturnRows(sqlmock.NewRows([]string{"count(*)"}).AddRow(int64(1)))
 	mock.ExpectQuery(".*").WillReturnRows(programRows())
 
@@ -187,7 +187,7 @@ func TestSearchPrograms_PriceRange(t *testing.T) {
 	if total != 1 {
 		t.Fatalf("期望 total=1，实际 %d", total)
 	}
-	assertSQL(t, "FROM `program`", "id IN (", "`program`.`deleted` = ?", "LIMIT ?")
+	assertSQL(t, "FROM `program`", "min_price >=", "max_price <=", "`program`.`deleted` = ?", "LIMIT ?")
 	if strings.Contains(lastSQL, "EXISTS") {
 		t.Fatalf("不应再出现 EXISTS 子查询: %s", lastSQL)
 	}
@@ -197,7 +197,7 @@ func TestSearchPrograms_PriceRange(t *testing.T) {
 // TestListProgramsByIds_NoListedFilter 验证批量取回不带 listed 条件且显式过滤软删
 func TestListProgramsByIds_NoListedFilter(t *testing.T) {
 	db, mock := newTestDB(t)
-	repo := NewProgramRepository(db)
+	repo := NewProgramRepository(infra.NewTxManager(db))
 
 	mock.ExpectQuery(".*").WithArgs(int64(3), int64(1), 0).WillReturnRows(programRows())
 
@@ -218,7 +218,7 @@ func TestListProgramsByIds_NoListedFilter(t *testing.T) {
 // TestListProgramsByIds_Empty 验证空入参不发 SQL
 func TestListProgramsByIds_Empty(t *testing.T) {
 	db, mock := newTestDB(t)
-	repo := NewProgramRepository(db)
+	repo := NewProgramRepository(infra.NewTxManager(db))
 
 	got, err := repo.ListProgramsByIds(context.Background(), nil)
 	if err != nil || len(got) != 0 {
@@ -230,7 +230,7 @@ func TestListProgramsByIds_Empty(t *testing.T) {
 // TestSelectProgramById 验证详情查询显式过滤软删并扫描 description
 func TestSelectProgramById(t *testing.T) {
 	db, mock := newTestDB(t)
-	repo := NewProgramRepository(db)
+	repo := NewProgramRepository(infra.NewTxManager(db))
 
 	mock.ExpectQuery(".*").WithArgs(int64(1001), 0, 1).WillReturnRows(detailRows())
 
@@ -248,7 +248,7 @@ func TestSelectProgramById(t *testing.T) {
 // TestSelectProgramById_NotFound 验证不存在返回 3001
 func TestSelectProgramById_NotFound(t *testing.T) {
 	db, mock := newTestDB(t)
-	repo := NewProgramRepository(db)
+	repo := NewProgramRepository(infra.NewTxManager(db))
 
 	mock.ExpectQuery(".*").WithArgs(int64(9999), 0, 1).WillReturnRows(emptyDetailRows())
 
@@ -262,7 +262,7 @@ func TestSelectProgramById_NotFound(t *testing.T) {
 // TestListShowTimesByProgramIds 验证场次按节目分组且空入参不发 SQL
 func TestListShowTimesByProgramIds(t *testing.T) {
 	db, mock := newTestDB(t)
-	repo := NewProgramRepository(db)
+	repo := NewProgramRepository(infra.NewTxManager(db))
 
 	if got, err := repo.ListShowTimesByProgramIds(context.Background(), nil); err != nil || len(got) != 0 {
 		t.Fatalf("空入参应返回空分组，实际 %+v, %v", got, err)
@@ -288,7 +288,7 @@ func TestListShowTimesByProgramIds(t *testing.T) {
 // TestListCategoriesByProgramIds 验证票档金额扫描与按节目分组
 func TestListCategoriesByProgramIds(t *testing.T) {
 	db, mock := newTestDB(t)
-	repo := NewProgramRepository(db)
+	repo := NewProgramRepository(infra.NewTxManager(db))
 
 	if got, err := repo.ListCategoriesByProgramIds(context.Background(), nil); err != nil || len(got) != 0 {
 		t.Fatalf("空入参应返回空分组，实际 %+v, %v", got, err)
@@ -308,5 +308,26 @@ func TestListCategoriesByProgramIds(t *testing.T) {
 		t.Fatalf("票档扫描不符合预期: %+v", categories)
 	}
 	assertSQL(t, "FROM `ticket_category`", "`deleted` = ?", "program_id IN (?)")
+	expectMet(t, mock)
+}
+
+// TestListSeatsByProgramId 验证座位静态属性扫描与软删过滤
+func TestListSeatsByProgramId(t *testing.T) {
+	db, mock := newTestDB(t)
+	repo := NewProgramRepository(infra.NewTxManager(db))
+
+	mock.ExpectQuery(".*").WithArgs(int64(1001), 0).
+		WillReturnRows(sqlmock.NewRows([]string{
+			"id", "program_id", "ticket_category_id", "row_no", "col_no",
+		}).AddRow(int64(3001001), int64(1001), int64(3001), int32(1), int32(1)))
+
+	got, err := repo.ListSeatsByProgramId(context.Background(), 1001)
+	if err != nil {
+		t.Fatalf("查询座位失败: %v", err)
+	}
+	if len(got) != 1 || got[0].ID != 3001001 || got[0].TicketCategoryId != 3001 || got[0].RowNo != 1 || got[0].ColNo != 1 {
+		t.Fatalf("座位扫描不符合预期: %+v", got)
+	}
+	assertSQL(t, "FROM `seat`", "`deleted` = ?", "program_id = ?")
 	expectMet(t, mock)
 }
