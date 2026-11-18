@@ -48,7 +48,9 @@ type ProgramSummaryItem struct {
 	SaleStartTime string                 `json:"saleStartTime"`
 	LimitPerUser  int32                  `json:"limitPerUser"`
 	ShowTime      string                 `json:"showTime"`
+	ImageUrl      string                 `json:"imageUrl"` // 节目海报图 URL
 	MinPrice      common.Decimal         `json:"minPrice"` // 十进制字符串
+	MaxPrice      common.Decimal         `json:"maxPrice"` // 十进制字符串
 	ShowTimes     []*ShowTimeItem        `json:"showTimes"`
 	Categories    []*ProgramCategoryItem `json:"categories"`
 }

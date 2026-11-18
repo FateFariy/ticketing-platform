@@ -11,7 +11,7 @@ import (
 
 func main() {
 	var cfg svcconfig.Config
-	// -f 覆盖默认路径；YAML 非法或缺失时 MustLoad 直接终止进程。
+	// -f 覆盖默认路径；YAML 非法或缺失时 LoadConfig 直接终止进程
 	pkgconfig.LoadConfig(&cfg, "etc/program.yaml")
 
 	server, err := Build(&cfg)

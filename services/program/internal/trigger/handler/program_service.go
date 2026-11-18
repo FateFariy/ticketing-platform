@@ -74,9 +74,6 @@ func (s *ProgramService) Remain(ctx context.Context, req *api.RemainReq) (*api.R
 
 // toSummaryItem 把领域聚合转换为 HTTP DTO，字符串格式化在此处完成
 func toSummaryItem(agg *aggregate.Program) *api.ProgramSummaryItem {
-	if agg == nil || agg.Program == nil {
-		return nil
-	}
 	categories := utils.Map(agg.Categories, func(item *entity.TicketCategory) *api.ProgramCategoryItem {
 		return &api.ProgramCategoryItem{
 			TicketCategoryId: item.ID,
@@ -102,13 +99,15 @@ func toSummaryItem(agg *aggregate.Program) *api.ProgramSummaryItem {
 		Title:         agg.Program.Title,
 		City:          agg.Program.City,
 		Venue:         agg.Program.Venue,
-		Artists:       utils.CloneNonNil(agg.Program.Artists),
-		Genres:        utils.CloneNonNil(agg.Program.Genres),
+		Artists:       agg.Program.Artists,
+		Genres:        agg.Program.Genres,
 		Listed:        agg.Program.Listed,
 		SaleStartTime: utils.FormatDateTime(agg.Program.SaleStartTime),
 		LimitPerUser:  agg.Program.LimitPerUser,
 		ShowTime:      showTime,
-		MinPrice:      agg.MinPrice,
+		ImageUrl:      agg.Program.ImageUrl,
+		MinPrice:      agg.Program.MinPrice,
+		MaxPrice:      agg.Program.MaxPrice,
 		ShowTimes:     showTimeItems,
 		Categories:    categories,
 	}

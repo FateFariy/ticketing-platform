@@ -9,21 +9,25 @@ import (
 	"github.com/swiftbit/ticketing-platform/pkg/utils"
 	"github.com/swiftbit/ticketing-platform/services/program/internal/domain/logic"
 	"github.com/swiftbit/ticketing-platform/services/program/internal/domain/model/aggregate"
+	"github.com/swiftbit/ticketing-platform/services/program/internal/domain/model/enum"
 	"github.com/swiftbit/ticketing-platform/services/program/internal/domain/model/vo"
 )
 
-// ProgramRpcServer 实现 pb.ProgramServer 的四个只读方法
+// ProgramRpcServer 实现 pb.ProgramServer：只读查询与座位库存写能力
 type ProgramRpcServer struct {
 	pb.UnimplementedProgramServer
 
-	programLogic logic.ProgramLogic
+	programLogic  logic.ProgramLogic       // 节目能力
+	seatLogic     logic.SeatInventoryLogic // 座位库存写能力
+	tagNormalizer logic.TagNormalizer      // 标签归一能力
 }
 
 var _ pb.ProgramServer = (*ProgramRpcServer)(nil)
 
 // NewProgramRpcServer 构造 gRPC handler
-func NewProgramRpcServer(programLogic logic.ProgramLogic) *ProgramRpcServer {
-	return &ProgramRpcServer{programLogic: programLogic}
+func NewProgramRpcServer(programLogic logic.ProgramLogic, seatLogic logic.SeatInventoryLogic,
+	tagNormalizer logic.TagNormalizer) *ProgramRpcServer {
+	return &ProgramRpcServer{programLogic: programLogic, seatLogic: seatLogic, tagNormalizer: tagNormalizer}
 }
 
 // SearchPrograms 多条件检索已上架节目
@@ -49,13 +53,7 @@ func (s *ProgramRpcServer) SearchPrograms(ctx context.Context, req *pb.SearchPro
 	if err != nil {
 		return searchError(err), nil
 	}
-	programs := make([]*pb.ProgramSummary, 0, len(summaries))
-	for _, agg := range summaries {
-		if agg != nil {
-			programs = append(programs, toPbSummary(agg))
-		}
-	}
-	return &pb.SearchProgramsResp{Code: 0, Msg: "ok", Programs: programs, Total: total}, nil
+	return &pb.SearchProgramsResp{Code: 0, Msg: "ok", Programs: utils.Map(summaries, toPbSummary), Total: total}, nil
 }
 
 // ListPrograms 按 ID 批量取回节目
@@ -66,9 +64,10 @@ func (s *ProgramRpcServer) ListPrograms(ctx context.Context, req *pb.ListProgram
 	}
 	programs := make([]*pb.ProgramSummary, 0, len(summaries))
 	for _, agg := range summaries {
-		if agg != nil {
-			programs = append(programs, toPbSummary(agg))
-		}
+		summary := toPbSummary(agg)
+		// 批量取回只服务收藏与历史补齐，不搬运简介大文本
+		summary.Description = ""
+		programs = append(programs, summary)
 	}
 	return &pb.ListProgramsResp{Code: 0, Msg: "ok", Programs: programs}, nil
 }
@@ -85,6 +84,32 @@ func (s *ProgramRpcServer) GetProgramDetail(ctx context.Context, req *pb.GetProg
 	return &pb.GetProgramDetailResp{Code: 0, Msg: "ok", Program: toPbDetail(detail)}, nil
 }
 
+// NormalizeTags 批量按维度把请求取值归一到目录规范候选，逐值返回且与入参等长
+func (s *ProgramRpcServer) NormalizeTags(ctx context.Context,
+	req *pb.NormalizeTagsReq) (*pb.NormalizeTagsResp, error) {
+	dimension, ok := tagDimensions[req.GetDimension()]
+	if !ok {
+		return normalizeTagsError(common.ErrInvalidParam), nil
+	}
+	normalized, err := s.tagNormalizer.NormalizeTags(ctx, dimension, req.GetValues())
+	if err != nil {
+		return normalizeTagsError(err), nil
+	}
+	items := make([]*pb.NormalizeTagCandidates, 0, len(normalized))
+	for _, candidates := range normalized {
+		items = append(items, &pb.NormalizeTagCandidates{Candidates: utils.CloneNonNil(candidates)})
+	}
+	return &pb.NormalizeTagsResp{Code: 0, Msg: "ok", Items: items}, nil
+}
+
+// tagDimensions pb 标签维度到领域维度的映射
+var tagDimensions = map[pb.TagDimension]enum.TagDimension{
+	pb.TagDimension_TAG_DIMENSION_GENRE:  enum.TagDimensionGenre,
+	pb.TagDimension_TAG_DIMENSION_VENUE:  enum.TagDimensionVenue,
+	pb.TagDimension_TAG_DIMENSION_ARTIST: enum.TagDimensionArtist,
+	pb.TagDimension_TAG_DIMENSION_CITY:   enum.TagDimensionCity,
+}
+
 // Remain 查询票档实时余量
 func (s *ProgramRpcServer) Remain(ctx context.Context, req *pb.RemainReq) (*pb.RemainResp, error) {
 	if req.GetProgramId() <= 0 || req.GetTicketCategoryId() <= 0 {
@@ -97,30 +122,30 @@ func (s *ProgramRpcServer) Remain(ctx context.Context, req *pb.RemainReq) (*pb.R
 	return &pb.RemainResp{Code: 0, Msg: "ok", Remain: remain}, nil
 }
 
-// biz 把领域错误归一为响应码与文案
-func biz(err error) (int32, string) {
-	be := common.AsBizError(err)
-	return int32(be.Code), be.Msg
-}
-
+// searchError 把领域错误归一为检索响应
 func searchError(err error) *pb.SearchProgramsResp {
-	code, msg := biz(err)
-	return &pb.SearchProgramsResp{Code: code, Msg: msg, Programs: []*pb.ProgramSummary{}}
+	code, msg := common.CodeMsg(err)
+	return &pb.SearchProgramsResp{Code: code, Msg: msg}
 }
 
 func listError(err error) *pb.ListProgramsResp {
-	code, msg := biz(err)
-	return &pb.ListProgramsResp{Code: code, Msg: msg, Programs: []*pb.ProgramSummary{}}
+	code, msg := common.CodeMsg(err)
+	return &pb.ListProgramsResp{Code: code, Msg: msg}
 }
 
 func detailError(err error) *pb.GetProgramDetailResp {
-	code, msg := biz(err)
+	code, msg := common.CodeMsg(err)
 	return &pb.GetProgramDetailResp{Code: code, Msg: msg}
 }
 
 func remainError(err error) *pb.RemainResp {
-	code, msg := biz(err)
+	code, msg := common.CodeMsg(err)
 	return &pb.RemainResp{Code: code, Msg: msg}
+}
+
+func normalizeTagsError(err error) *pb.NormalizeTagsResp {
+	code, msg := common.CodeMsg(err)
+	return &pb.NormalizeTagsResp{Code: code, Msg: msg}
 }
 
 // toPbSummary 把领域聚合转换为 pb.ProgramSummary，字符串格式化在此处完成
@@ -150,15 +175,18 @@ func toPbSummary(agg *aggregate.Program) *pb.ProgramSummary {
 	return &pb.ProgramSummary{
 		ProgramId:     agg.Program.ID,
 		Title:         agg.Program.Title,
+		Description:   agg.Program.Description,
 		City:          agg.Program.City,
 		Venue:         agg.Program.Venue,
-		ArtistNames:   utils.CloneNonNil(agg.Program.Artists),
+		Artists:       utils.CloneNonNil(agg.Program.Artists),
 		Genres:        utils.CloneNonNil(agg.Program.Genres),
 		Listed:        agg.Program.Listed,
 		SaleStartTime: utils.FormatDateTime(agg.Program.SaleStartTime),
 		LimitPerUser:  agg.Program.LimitPerUser,
 		ShowTime:      showTime,
-		MinPrice:      agg.MinPrice.StringFixed(2),
+		ImageUrl:      agg.Program.ImageUrl,
+		MinPrice:      agg.Program.MinPrice.StringFixed(2),
+		MaxPrice:      agg.Program.MaxPrice.StringFixed(2),
 		ShowTimes:     showTimes,
 		Categories:    categories,
 	}
@@ -166,23 +194,22 @@ func toPbSummary(agg *aggregate.Program) *pb.ProgramSummary {
 
 // toPbDetail 把领域聚合转换为 pb.ProgramDetail
 func toPbDetail(agg *aggregate.Program) *pb.ProgramDetail {
-	if agg == nil || agg.Program == nil {
-		return nil
-	}
 	pbSummary := toPbSummary(agg)
 	return &pb.ProgramDetail{
 		ProgramId:     pbSummary.ProgramId,
 		Title:         pbSummary.Title,
-		Description:   agg.Program.Description,
+		Description:   pbSummary.Description,
 		City:          pbSummary.City,
 		Venue:         pbSummary.Venue,
-		ArtistNames:   pbSummary.ArtistNames,
+		Artists:       pbSummary.Artists,
 		Genres:        pbSummary.Genres,
 		Listed:        pbSummary.Listed,
 		SaleStartTime: pbSummary.SaleStartTime,
 		LimitPerUser:  pbSummary.LimitPerUser,
 		ShowTime:      pbSummary.ShowTime,
+		ImageUrl:      pbSummary.ImageUrl,
 		MinPrice:      pbSummary.MinPrice,
+		MaxPrice:      pbSummary.MaxPrice,
 		ShowTimes:     pbSummary.ShowTimes,
 		Categories:    pbSummary.Categories,
 	}

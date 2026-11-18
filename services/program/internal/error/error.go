@@ -14,4 +14,5 @@ var (
 	ErrTicketCategoryNotFound = common.NewBizError(3008, "票档不存在")
 	ErrRestoreInProgress      = common.NewBizError(3009, "库存恢复中，请稍后重试")
 	ErrStockRecordNotFound    = common.NewBizError(3010, "库存流水不存在")
+	ErrStockInitMismatch      = common.NewBizError(3011, "库存初始化数据不一致")
 )
