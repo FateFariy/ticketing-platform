@@ -12,15 +12,8 @@ import (
 	"github.com/swiftbit/ticketing-platform/pkg/infra"
 	"github.com/swiftbit/ticketing-platform/pkg/rediskey"
 	"github.com/swiftbit/ticketing-platform/services/order/internal/domain/adapter"
+	"github.com/swiftbit/ticketing-platform/services/order/internal/domain/model/enum"
 	"github.com/swiftbit/ticketing-platform/services/order/internal/infrastructure/persistence/model"
-)
-
-// 消息状态常量
-const (
-	MsgStatusPending    int8 = 0 // 已入库待消费
-	MsgStatusDispatched int8 = 1 // 已分发给消费者
-	MsgStatusConsumed   int8 = 2 // 消费成功
-	MsgStatusFailed     int8 = 3 // 消费失败待重试
 )
 
 // DelayQueueImpl 先落投递记录再写延迟 ZSet，重复 message_id 由唯一键幂等
@@ -38,16 +31,16 @@ func NewDelayQueue(tx *infra.TxManager, rdb *redis.Client, now func() time.Time)
 }
 
 // Push 序列化 payload 后投递到本地消息表并写延迟 ZSet，重复 message_id 由唯一键幂等
-func (q *DelayQueueImpl) Push(ctx context.Context, messageType int8, messageId string, payload any, delay time.Duration) error {
+func (q *DelayQueueImpl) Push(ctx context.Context, messageType enum.MsgType, messageId string, payload any, delay time.Duration) error {
 	data, err := json.Marshal(payload)
 	if err != nil {
 		return fmt.Errorf("序列化延迟消息 %s: %w", messageId, err)
 	}
-	message := &model.LocalMessage{
+	message := &model.OutboxMessage{
 		MessageId:   messageId,
 		MessageType: messageType,
 		Payload:     data,
-		Status:      MsgStatusPending,
+		Status:      enum.MsgStatusPending,
 	}
 	if err := q.tx.DBWithContext(ctx).Clauses(clause.OnConflict{
 		Columns:   []clause.Column{{Name: "message_id"}},

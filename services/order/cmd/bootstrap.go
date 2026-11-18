@@ -14,6 +14,8 @@ import (
 	"github.com/swiftbit/ticketing-platform/services/order/api"
 	"github.com/swiftbit/ticketing-platform/services/order/internal/config"
 	"github.com/swiftbit/ticketing-platform/services/order/internal/domain/logic"
+	"github.com/swiftbit/ticketing-platform/services/order/internal/domain/logic/outbox"
+	"github.com/swiftbit/ticketing-platform/services/order/internal/domain/model/enum"
 	"github.com/swiftbit/ticketing-platform/services/order/internal/infrastructure/persistence"
 	"github.com/swiftbit/ticketing-platform/services/order/internal/infrastructure/port/coord"
 	"github.com/swiftbit/ticketing-platform/services/order/internal/infrastructure/port/rpc"
@@ -57,6 +59,7 @@ func Build(c *config.Config) (*infra.Server, error) {
 
 	tx := infra.NewTxManager(db)
 	repo := persistence.NewTicketOrderRepository(tx)
+	outboxRepo := persistence.NewOutboxRepository(tx)
 	programs := rpc.NewProgramClientFromConn(conn)
 	inventory := programs
 	pay := rpc.NewPayClientFromConn(payConn)
@@ -64,7 +67,33 @@ func Build(c *config.Config) (*infra.Server, error) {
 	delay := coord.NewDelayQueue(tx, rdb, time.Now)
 	createGuard := coord.NewIdempotencyGuard(rdb) // 仅创建订单使用短窗口守卫；支付与取消以订单状态裁定
 
-	orderLogic, err := logic.NewTicketOrderLogic(repo, inventory, programs, pay, lock, delay, createGuard,
+	// outbox 中继：关闭时消息只落库不投递，快路径也随之关闭
+	var (
+		relay      *outbox.Relay
+		dispatcher logic.OutboxDispatcher
+	)
+	if c.Order.Outbox.Enabled {
+		handlers := []outbox.Handler{outbox.NewDelayCancelHandler(delay, time.Now)}
+		for _, operate := range []enum.SeatOperateType{
+			enum.SeatOperateRelease, enum.SeatOperateConfirm, enum.SeatOperateRefund,
+		} {
+			handler, err := outbox.NewSeatTaskHandler(inventory, operate)
+			if err != nil {
+				return nil, fmt.Errorf("装配座位消息处理器失败: %w", err)
+			}
+			handlers = append(handlers, handler)
+		}
+		relay, err = outbox.NewRelay(outboxRepo, handlers,
+			c.Order.Outbox.RelayOptions(), time.Now)
+		if err != nil {
+			return nil, fmt.Errorf("装配 outbox 中继失败: %w", err)
+		}
+		dispatcher = relay
+	} else {
+		logx.Infof("[order] outbox 中继已关闭，消息仅落库不投递")
+	}
+
+	orderLogic, err := logic.NewTicketOrderLogic(repo, outboxRepo, inventory, programs, pay, lock, createGuard, dispatcher,
 		time.Now, c.Order.PayTimeout, c.Order.IdempotentTTL, c.Order.LockTTL, c.Order.Strategy,
 	)
 	if err != nil {
@@ -82,7 +111,14 @@ func Build(c *config.Config) (*infra.Server, error) {
 	logx.Infof("[order] gRPC 监听地址: %s", c.Rpc.ListenOn)
 
 	// 聚合生命周期组件：进程退出时按逆序关闭各组件
-	server := infra.NewServer(httpSrv, rpcSrv, infra.CloserComponent(rdb), infra.CloserComponent(conn), infra.CloserComponent(payConn), infra.SqlCloser(db))
+	components := []infra.LifecycleComponent{
+		infra.CloserComponent(rdb),
+		infra.CloserComponent(conn),
+		infra.CloserComponent(payConn),
+		infra.SqlCloser(db),
+		relay,
+	}
+	server := infra.NewServer(httpSrv, rpcSrv, components...)
 
 	return server, nil
 }

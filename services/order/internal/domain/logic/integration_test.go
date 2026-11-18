@@ -66,9 +66,9 @@ func TestOrderLifecycle(t *testing.T) {
 		t.Errorf("订单 B 应流转为已退款: detail=%+v err=%v", detailB, err)
 	}
 
-	// 全链路只锁座两次、投递两次、落库两单
-	if d.inventory.lockCalls != 2 || len(d.delay.pushed) != 2 || len(d.repo.orders) != 2 {
+	// 全链路只锁座两次、落库两单，延迟取消消息随下单事务各写一条
+	if d.inventory.lockCalls != 2 || countOutboxType(d, enum.MsgTypeDelayCancel) != 2 || len(d.repo.orders) != 2 {
 		t.Errorf("链路副作用次数错误: lock=%d delay=%d orders=%d",
-			d.inventory.lockCalls, len(d.delay.pushed), len(d.repo.orders))
+			d.inventory.lockCalls, countOutboxType(d, enum.MsgTypeDelayCancel), len(d.repo.orders))
 	}
 }

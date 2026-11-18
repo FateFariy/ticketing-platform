@@ -3,6 +3,7 @@ package adapter
 
 import (
 	"context"
+	"time"
 
 	"github.com/swiftbit/ticketing-platform/services/order/internal/domain/model/entity"
 	"github.com/swiftbit/ticketing-platform/services/order/internal/domain/model/enum"
@@ -36,4 +37,28 @@ type TicketOrderRepository interface {
 
 	// CountAccountOrders 统计用户在同一节目下未取消、未退款的订单数，供限购判定
 	CountAccountOrders(ctx context.Context, userId, programId int64) (int64, error)
+}
+
+// OutboxRepository 本地消息 outbox 端口，一次投递生命周期内的读写均在此声明
+type OutboxRepository interface {
+	// InsertMessage 按 message_id 幂等写入消息，已存在时不覆盖
+	InsertMessage(ctx context.Context, message *entity.OutboxMessage) error
+
+	// SelectMessageByMessageId 按 message_id 查询消息，不存在返回 ErrMessageNotFound
+	SelectMessageByMessageId(ctx context.Context, messageId string) (*entity.OutboxMessage, error)
+
+	// ListDueMessages 扫描到期可投递消息：待投递或失败、重试次数未达上限、next_retry_at 为空或不晚于 now
+	ListDueMessages(ctx context.Context, now time.Time, maxRetry int8, limit int) ([]*entity.OutboxMessage, error)
+
+	// UpdateMessageClaim 条件抢占：待投递或失败置为已分发，返回受影响行数，0 表示被其他实例抢占
+	UpdateMessageClaim(ctx context.Context, messageId string) (int64, error)
+
+	// UpdateMessageConsumed 投递成功置为已消费
+	UpdateMessageConsumed(ctx context.Context, messageId string) error
+
+	// UpdateMessageFailed 投递失败置为失败并记录重试次数与下次重试时间
+	UpdateMessageFailed(ctx context.Context, messageId string, retryCount int8, nextRetryAt time.Time) error
+
+	// UpdateMessageReclaimed 把超过租约仍未推进的消息重置为失败，返回回收行数
+	UpdateMessageReclaimed(ctx context.Context, deadline, nextRetryAt time.Time) (int64, error)
 }

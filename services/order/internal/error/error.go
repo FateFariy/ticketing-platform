@@ -11,4 +11,5 @@ var (
 	ErrPayPriceNotEqual      = common.NewBizError(4005, "支付金额不符")
 	ErrPurchaseLimitExceeded = common.NewBizError(4006, "超出限购数量")
 	ErrOrderPriceMismatch    = common.NewBizError(4007, "下单价格不符")
+	ErrMessageNotFound       = common.NewBizError(4008, "本地消息不存在：%s")
 )
