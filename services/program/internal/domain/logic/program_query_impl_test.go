@@ -18,6 +18,8 @@ type fakeProgramRepo struct {
 	listPrograms   []*entity.Program
 	shows          map[int64][]*entity.ShowTime
 	categories     map[int64][]*entity.TicketCategory
+	seats          []*entity.Seat
+	seatsErr       error
 	detail         *entity.Program
 	detailErr      error
 	searchErr      error
@@ -51,11 +53,16 @@ func (f *fakeProgramRepo) ListCategoriesByProgramIds(_ context.Context, _ []int6
 	return f.categories, nil
 }
 
+func (f *fakeProgramRepo) ListSeatsByProgramId(_ context.Context, _ int64) ([]*entity.Seat, error) {
+	return f.seats, f.seatsErr
+}
+
 type fakeRemainStore struct {
-	batch      map[int64]int64
-	batchErr   error
-	single     int64
-	batchCalls int
+	batch           map[int64]map[int64]int64 // programId -> categoryId -> 余量
+	batchErr        error
+	single          int64
+	batchCalls      int
+	batchProgramIds []int64
 }
 
 var _ adapter.SeatRemainStore = (*fakeRemainStore)(nil)
@@ -64,12 +71,13 @@ func (f *fakeRemainStore) Remain(_ context.Context, _, _ int64) (int64, error) {
 	return f.single, nil
 }
 
-func (f *fakeRemainStore) RemainBatch(_ context.Context, _ int64, _ []int64) (map[int64]int64, error) {
+func (f *fakeRemainStore) RemainBatch(_ context.Context, programId int64, _ []int64) (map[int64]int64, error) {
 	f.batchCalls++
+	f.batchProgramIds = append(f.batchProgramIds, programId)
 	if f.batchErr != nil {
 		return nil, f.batchErr
 	}
-	return f.batch, nil
+	return f.batch[programId], nil
 }
 
 func sampleProgram(id int64, listed int32) *entity.Program {
@@ -100,7 +108,7 @@ func sampleCategories() map[int64][]*entity.TicketCategory {
 	}
 }
 
-// TestSearchPrograms_Pagination 验证分页参数透传、不访问余量存储、total 透传
+// TestSearchPrograms_Pagination 验证分页参数透传与 total 透传
 func TestSearchPrograms_Pagination(t *testing.T) {
 	ctx := context.Background()
 	repo := &fakeProgramRepo{
@@ -108,8 +116,7 @@ func TestSearchPrograms_Pagination(t *testing.T) {
 		shows:      map[int64][]*entity.ShowTime{1001: {sampleShow(2001, 1001, time.Date(2026, 7, 1, 19, 30, 0, 0, time.UTC))}, 1002: {sampleShow(2002, 1002, time.Date(2026, 7, 2, 19, 30, 0, 0, time.UTC))}},
 		categories: sampleCategories(),
 	}
-	store := &fakeRemainStore{}
-	instance := NewProgramQueryImpl(repo, store)
+	instance := NewProgramQueryImpl(repo, &fakeRemainStore{})
 
 	got, total, err := instance.SearchPrograms(ctx, &vo.ProgramQuery{Page: 2, PageSize: 20})
 	if err != nil {
@@ -124,8 +131,58 @@ func TestSearchPrograms_Pagination(t *testing.T) {
 	if repo.searchPage != 2 || repo.searchPageSize != 20 {
 		t.Fatalf("分页参数未透传: page=%d pageSize=%d", repo.searchPage, repo.searchPageSize)
 	}
-	if store.batchCalls != 0 {
-		t.Fatalf("分页检索不应访问余量存储，实际调用 %d 次", store.batchCalls)
+}
+
+// TestSearchPrograms_RemainSnapshot 验证按节目回填余量快照、未初始化票档为 0 且空票档节目不读余量
+func TestSearchPrograms_RemainSnapshot(t *testing.T) {
+	ctx := context.Background()
+	repo := &fakeProgramRepo{
+		programs: []*entity.Program{sampleProgram(1001, 1), sampleProgram(1002, 1)},
+		categories: map[int64][]*entity.TicketCategory{
+			1001: {
+				sampleCategory(3002, 1001, 2001, "380.00"),
+				sampleCategory(3003, 1001, 2001, "1280.00"),
+			},
+		},
+	}
+	store := &fakeRemainStore{batch: map[int64]map[int64]int64{1001: {3002: 5}}}
+	instance := NewProgramQueryImpl(repo, store)
+
+	got, _, err := instance.SearchPrograms(ctx, &vo.ProgramQuery{Page: 1, PageSize: 10})
+	if err != nil {
+		t.Fatalf("检索失败: %v", err)
+	}
+	if len(got) != 2 {
+		t.Fatalf("期望 2 条，实际 %d 条", len(got))
+	}
+	if len(got[0].Categories) != 2 || got[0].Categories[0].ID != 3002 {
+		t.Fatalf("票档未按价格升序组装: %+v", got[0].Categories)
+	}
+	if got[0].Remains[3002] != 5 {
+		t.Fatalf("票档 3002 余量未透传: %+v", got[0].Remains)
+	}
+	if got[0].Remains[3003] != 0 {
+		t.Fatalf("未初始化票档应为 0，实际 %d", got[0].Remains[3003])
+	}
+	if len(got[1].Remains) != 0 {
+		t.Fatalf("空票档节目不应回填余量: %+v", got[1].Remains)
+	}
+	if store.batchCalls != 1 || len(store.batchProgramIds) != 1 || store.batchProgramIds[0] != 1001 {
+		t.Fatalf("余量存储调用不符合预期: %d 次 %v", store.batchCalls, store.batchProgramIds)
+	}
+}
+
+// TestSearchPrograms_RemainError 验证余量读取失败时检索返回错误而非按 0 兜底
+func TestSearchPrograms_RemainError(t *testing.T) {
+	repo := &fakeProgramRepo{
+		programs:   []*entity.Program{sampleProgram(1001, 1)},
+		categories: sampleCategories(),
+	}
+	remainErr := errors.New("余量存储不可用")
+	instance := NewProgramQueryImpl(repo, &fakeRemainStore{batchErr: remainErr})
+
+	if _, _, err := instance.SearchPrograms(context.Background(), &vo.ProgramQuery{Page: 1, PageSize: 10}); !errors.Is(err, remainErr) {
+		t.Fatalf("期望返回余量错误，实际: %v", err)
 	}
 }
 
@@ -171,7 +228,9 @@ func TestGetProgramDetail_Assemble(t *testing.T) {
 			},
 		},
 	}
-	instance := NewProgramQueryImpl(repo, &fakeRemainStore{batch: map[int64]int64{3002: 5}})
+	repo.detail.MinPrice = common.RequireFromString("380.00")
+	repo.detail.MaxPrice = common.RequireFromString("1280.00")
+	instance := NewProgramQueryImpl(repo, &fakeRemainStore{batch: map[int64]map[int64]int64{1001: {3002: 5}}})
 
 	got, err := instance.GetProgramDetail(context.Background(), 1001)
 	if err != nil {
@@ -187,8 +246,9 @@ func TestGetProgramDetail_Assemble(t *testing.T) {
 		got.Categories[1].ID != 3003 || got.Categories[2].ID != 3001 {
 		t.Fatalf("票档未按价格与 ID 升序: %+v", got.Categories)
 	}
-	if got.MinPrice.StringFixed(2) != "380.00" || got.Remains[3002] != 5 || got.Categories[0].ShowTimeId != 2001 {
-		t.Fatalf("最低价或余量快照不符合预期: %+v", got)
+	if got.Program.MinPrice.StringFixed(2) != "380.00" || got.Program.MaxPrice.StringFixed(2) != "1280.00" ||
+		got.Remains[3002] != 5 || got.Categories[0].ShowTimeId != 2001 {
+		t.Fatalf("价格区间或余量快照不符合预期: %+v", got)
 	}
 }
 
@@ -212,7 +272,8 @@ func TestGetProgramDetail_Branches(t *testing.T) {
 	if err != nil {
 		t.Fatalf("空集合详情失败: %v", err)
 	}
-	if len(got.ShowTimes) != 0 || len(got.Categories) != 0 || got.MinPrice.StringFixed(2) != "0.00" {
+	if len(got.ShowTimes) != 0 || len(got.Categories) != 0 ||
+		got.Program.MinPrice.StringFixed(2) != "0.00" || got.Program.MaxPrice.StringFixed(2) != "0.00" {
 		t.Fatalf("空集合应返回 [] 与 0.00，实际 %+v", got)
 	}
 }
@@ -231,7 +292,7 @@ func TestRemain(t *testing.T) {
 	}{
 		{"已初始化", 3001, 5, 5, nil},
 		{"未初始化", 3001, -1, 0, nil},
-		{"票档不属于节目", 9999, 5, 0, errorx.ErrProgramNotFound},
+		{"票档不属于节目", 9999, 5, 0, errorx.ErrTicketCategoryNotFound},
 	}
 
 	for _, tc := range cases {

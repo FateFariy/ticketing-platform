@@ -24,4 +24,7 @@ type ProgramRepository interface {
 
 	// ListCategoriesByProgramIds 按节目 ID 分组返回票档
 	ListCategoriesByProgramIds(ctx context.Context, programIds []int64) (map[int64][]*entity.TicketCategory, error)
+
+	// ListSeatsByProgramId 返回节目下全部座位静态属性，供库存初始化使用
+	ListSeatsByProgramId(ctx context.Context, programId int64) ([]*entity.Seat, error)
 }

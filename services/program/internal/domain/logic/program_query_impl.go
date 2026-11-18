@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/swiftbit/ticketing-platform/pkg/common"
 	"github.com/swiftbit/ticketing-platform/pkg/logx"
 	"github.com/swiftbit/ticketing-platform/pkg/utils"
 	"github.com/swiftbit/ticketing-platform/services/program/internal/domain/adapter"
@@ -15,8 +14,6 @@ import (
 	"github.com/swiftbit/ticketing-platform/services/program/internal/domain/model/vo"
 	errorx "github.com/swiftbit/ticketing-platform/services/program/internal/error"
 )
-
-var zeroPrice = common.RequireFromString("0.00") // 无票档时的最低价
 
 // ProgramQueryImpl 编排检索过滤、详情组装与余量透传
 type ProgramQueryImpl struct {
@@ -31,7 +28,7 @@ func NewProgramQueryImpl(repo adapter.ProgramRepository, remainStore adapter.Sea
 	return &ProgramQueryImpl{repo: repo, remainStore: remainStore}
 }
 
-// SearchPrograms 按检索条件与分页取已上架节目
+// SearchPrograms 按检索条件与分页取已上架节目，并按节目回填票档余量快照
 func (s *ProgramQueryImpl) SearchPrograms(ctx context.Context, q *vo.ProgramQuery) ([]*aggregate.Program, int64, error) {
 	programs, total, err := s.repo.SearchPrograms(ctx, q)
 	if err != nil {
@@ -48,14 +45,22 @@ func (s *ProgramQueryImpl) SearchPrograms(ctx context.Context, q *vo.ProgramQuer
 
 	result := make([]*aggregate.Program, 0, len(programs))
 	for _, program := range programs {
-		result = append(result, s.toAggregate(program, shows[program.ID], categories[program.ID], nil))
+		programCategories := categories[program.ID]
+		var remains map[int64]int64
+		if len(programCategories) > 0 {
+			remains, err = s.remainSnapshot(ctx, program.ID, programCategories)
+			if err != nil {
+				return nil, 0, fmt.Errorf("读取节目 %d 余量快照: %w", program.ID, err)
+			}
+		}
+		result = append(result, s.toAggregate(program, shows[program.ID], programCategories, remains))
 	}
 	return result, total, nil
 }
 
 // ListPrograms 入参去重、上限校验后按入参顺序返回未删除节目
 func (s *ProgramQueryImpl) ListPrograms(ctx context.Context, programIds []int64) ([]*aggregate.Program, error) {
-	ids := utils.Distinct(programIds, func(id int64) int64 { return id })
+	ids := utils.Distinct(programIds)
 	if len(ids) == 0 {
 		return []*aggregate.Program{}, nil
 	}
@@ -85,10 +90,6 @@ func (s *ProgramQueryImpl) GetProgramDetail(ctx context.Context, programId int64
 	if err != nil {
 		return nil, err
 	}
-	if program == nil {
-		return nil, errorx.ErrProgramNotFound
-	}
-
 	shows, categories, err := s.loadProjections(ctx, []*entity.Program{program})
 	if err != nil {
 		return nil, err
@@ -145,7 +146,7 @@ func (s *ProgramQueryImpl) remainSnapshot(ctx context.Context, programId int64,
 	return s.remainStore.RemainBatch(ctx, programId, ids)
 }
 
-// toAggregate 排序场次与票档、计算最低价并附余量快照，组装节目聚合
+// toAggregate 排序场次与票档、附余量快照与价格区间，组装节目聚合
 func (s *ProgramQueryImpl) toAggregate(program *entity.Program, rawShows []*entity.ShowTime,
 	rawCategories []*entity.TicketCategory, remains map[int64]int64) *aggregate.Program {
 	shows := slices.Clone(rawShows)
@@ -159,15 +160,10 @@ func (s *ProgramQueryImpl) toAggregate(program *entity.Program, rawShows []*enti
 		return cmp.Compare(a.ID, b.ID)
 	})
 
-	minPrice := zeroPrice
-	if len(categories) > 0 {
-		minPrice = categories[0].Price
-	}
 	return &aggregate.Program{
 		Program:    program,
 		ShowTimes:  shows,
 		Categories: categories,
 		Remains:    remains,
-		MinPrice:   minPrice,
 	}
 }
