@@ -1,0 +1,186 @@
+syntax = "proto3";
+package program;
+option go_package = "github.com/swiftbit/ticketing-platform/pkg/grpc/gen/program;program";
+
+// 语义相同的字段与领域实体（ProgramShow / ShowTime / TicketCategory / Seat）同名。
+message SeatInfo {
+  int64 seatId = 1;
+  int32 rowNo = 2;
+  int32 colNo = 3;
+  string price = 4;
+}
+
+message LockSeatsReq {
+  int64 programId = 1;
+  int64 ticketCategoryId = 2;
+  int32 type = 3;                 // 锁座方式：1 指定座位，2 随机分配（count 固定 1）
+  repeated int64 seatIds = 4;
+  int64 count = 5;
+  string price = 6;
+  int64 userId = 7;
+  string identifier = 8;
+}
+
+message LockSeatsResp {
+  int32 code = 1;                 // 0 成功；非 0 为业务错误码
+  string msg = 2;
+  repeated SeatInfo seats = 3;
+  int64 ticketCategoryId = 4;     // 票档 ID
+}
+
+message CategorySeats {
+  int64 ticketCategoryId = 1;
+  repeated int64 seatIds = 2;
+}
+
+message OperateSeatsReq {
+  int64 programId = 1;
+  int64 orderNo = 2;
+  int64 userId = 3;
+  int32 status = 4;
+  repeated CategorySeats categorySeats = 5;
+}
+
+message OperateSeatsResp {
+  int32 code = 1;
+  string msg = 2;
+}
+
+message RemainReq {
+  int64 programId = 1;
+  int64 ticketCategoryId = 2;
+}
+
+message RemainResp {
+  int32 code = 1;
+  string msg = 2;
+  int64 remain = 3;
+}
+
+message ShowTimeInfo {
+  int64 showTimeId = 1;
+  string showTime = 2;
+}
+
+message ProgramCategorySummary {
+  int64 ticketCategoryId = 1;
+  string name = 2;               // 票档名
+  string price = 3;              // 单价（元，十进制字符串）
+  int64 total = 4;
+  int64 remain = 5;
+  int64 showTimeId = 7;          // 所属场次
+}
+
+message ProgramSummary {
+  int64 programId = 1;
+  string title = 2;
+  string description = 3;       // 节目简介
+  string city = 4;
+  string venue = 5;
+  repeated string artists = 6;
+  repeated string genres = 7;
+  int32 listed = 8;              // 0 下架 1 上架
+  string saleStartTime = 9;      // 开售时间（UTC+8 字符串）
+  int32 limitPerUser = 10;        // 节目级限购阈值，0 不限
+  string showTime = 11;          // 最近一场演出时间（UTC+8 字符串）
+  string minPrice = 12;          // 最低价（元，十进制字符串）
+  string maxPrice = 13;          // 最高价（元，十进制字符串）
+  repeated ShowTimeInfo showTimes = 14; // 场次集合
+  repeated ProgramCategorySummary categories = 15;
+  string imageUrl = 16;          // 节目海报图 URL
+}
+
+message SearchProgramsReq {
+  string keyword = 1;            // 标题子串检索
+  string city = 2;               // 城市（包含匹配）
+  repeated string genres = 3;    // 类型，多值 OR
+  repeated string venues = 4;    // 场馆，多值 OR，包含匹配
+  repeated string artists = 5;   // 艺人，多值 OR，包含匹配
+  string dateFrom = 6;           // 演出时间下界，YYYY-MM-DD，UTC+8
+  string dateTo = 7;             // 演出时间上界，YYYY-MM-DD，UTC+8
+  string priceMin = 8;           // 价格下限（元，十进制字符串）
+  string priceMax = 9;           // 价格上限（元，十进制字符串）
+  reserved 10, 11;               // 历史字段：count（按购票数过滤库存）、limit（返回上限）
+  int32 page = 12;               // 页码，从 1 起，默认 1
+  int32 pageSize = 13;           // 每页条数，默认 20，最大 50
+}
+
+message SearchProgramsResp {
+  int32 code = 1;
+  string msg = 2;
+  repeated ProgramSummary programs = 3;
+  int64 total = 4;               // 满足过滤条件（不含分页）的命中总数
+}
+
+message ListProgramsReq {
+  repeated int64 programIds = 1; // 按 ID 批量取回，上限 100，按入参顺序返回
+}
+
+message ListProgramsResp {
+  int32 code = 1;
+  string msg = 2;
+  repeated ProgramSummary programs = 3;
+}
+
+message ProgramDetail {
+  int64 programId = 1;
+  string title = 2;
+  string description = 3;        // 节目简介
+  string city = 4;
+  string venue = 5;
+  repeated string artists = 6;
+  repeated string genres = 7;
+  int32 listed = 8;              // 0 下架 1 上架
+  string saleStartTime = 9;      // 开售时间（UTC+8 字符串）
+  int32 limitPerUser = 10;       // 节目级限购阈值，0 不限
+  string showTime = 11;          // 最近一场演出时间（UTC+8 字符串）
+  string minPrice = 12;          // 最低价（元，十进制字符串）
+  repeated ShowTimeInfo showTimes = 13;
+  repeated ProgramCategorySummary categories = 14;
+  string maxPrice = 15;          // 最高价（元，十进制字符串）
+  string imageUrl = 16;          // 节目海报图 URL
+}
+
+message GetProgramDetailReq {
+  int64 programId = 1;
+}
+
+message GetProgramDetailResp {
+  int32 code = 1;
+  string msg = 2;
+  ProgramDetail program = 3;
+}
+
+// TagDimension 标签归一维度
+enum TagDimension {
+  TAG_DIMENSION_UNSPECIFIED = 0;  // 未指定，非法
+  TAG_DIMENSION_GENRE = 1;        // 类型
+  TAG_DIMENSION_VENUE = 2;        // 场馆
+  TAG_DIMENSION_ARTIST = 3;       // 艺人
+  TAG_DIMENSION_CITY = 4;         // 城市
+}
+
+message NormalizeTagsReq {
+  TagDimension dimension = 1;     // 标签维度
+  repeated string values = 2;     // 同一维度的多个取值
+}
+
+message NormalizeTagCandidates {
+  repeated string candidates = 1; // 单个取值的规范候选，按相似度从高到低，最多 3 个
+}
+
+message NormalizeTagsResp {
+  int32 code = 1;
+  string msg = 2;
+  repeated NormalizeTagCandidates items = 3; // 与 values 等长，逐值返回候选
+}
+
+service Program {
+  rpc LockSeats(LockSeatsReq) returns (LockSeatsResp);
+  rpc OperateSeats(OperateSeatsReq) returns (OperateSeatsResp);
+  rpc Remain(RemainReq) returns (RemainResp);
+  rpc SearchPrograms(SearchProgramsReq) returns (SearchProgramsResp);
+  rpc ListPrograms(ListProgramsReq) returns (ListProgramsResp);
+  rpc GetProgramDetail(GetProgramDetailReq) returns (GetProgramDetailResp);
+  rpc NormalizeTags(NormalizeTagsReq) returns (NormalizeTagsResp);
+}

@@ -1,0 +1,57 @@
+syntax = "proto3";
+package order;
+option go_package = "github.com/swiftbit/ticketing-platform/pkg/grpc/gen/order;order";
+
+message OrderIdentityReq {
+  int64 orderNo = 1;
+  int64 userId = 2;
+}
+
+// OrderTicket 订单座位明细，金额为十进制字符串（元）
+message OrderTicket {
+  int64 seatId = 1;
+  int32 rowNo = 2;
+  int32 colNo = 3;
+  string price = 4;
+  int64 ticketCategoryId = 5;
+}
+
+message OrderResp {
+  int32 code = 1;
+  string msg = 2;
+  int64 orderNo = 3;
+  int32 status = 4;
+  string orderPrice = 5; // 订单总价（元），十进制字符串
+  string createdAt = 6; // 创建时间（UTC+8 字符串）
+  repeated OrderTicket tickets = 7;
+}
+
+// ListOrdersReq 订单列表入参：userId 必填，status 省略或 -1 表示全部；页码式分页。
+message ListOrdersReq {
+  int64 userId = 1;
+  optional int32 status = 2; // 省略或 -1 表示全部状态
+  int32 pageSize = 3; // 每页条数，默认 20，上限 50
+  int32 page = 4;     // 页码，从 1 开始，默认 1
+}
+
+// OrderItem 订单列表条目。
+message OrderItem {
+  int64 orderNo = 1;
+  int64 programId = 2;
+  int64 ticketCategoryId = 3;
+  int32 status = 4;
+  string price = 5; // 订单总价（元）
+  string createdAt = 6; // 创建时间（UTC+8 字符串）
+}
+
+message ListOrdersResp {
+  int32 code = 1;
+  string msg = 2;
+  repeated OrderItem orders = 3;
+}
+
+service Order {
+  rpc CancelOrder(OrderIdentityReq) returns (OrderResp);
+  rpc PayNotify(OrderIdentityReq) returns (OrderResp);
+  rpc ListOrders(ListOrdersReq) returns (ListOrdersResp);
+}

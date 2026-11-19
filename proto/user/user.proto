@@ -1,0 +1,30 @@
+syntax = "proto3";
+package user;
+option go_package = "github.com/swiftbit/ticketing-platform/pkg/grpc/gen/user;user";
+
+message VerifyTicketUserReq {
+  int64 userId = 1;
+  repeated int64 ticketUserIds = 2;
+}
+
+message VerifyTicketUserResp {
+  int32 code = 1;
+  string msg = 2;
+}
+
+// 只读收藏清单：响应只含 programId
+message ListWishlistReq {
+  int64 userId = 1;
+  int32 limit = 2;
+}
+
+message ListWishlistResp {
+  int32 code = 1;
+  string msg = 2;
+  repeated int64 programIds = 3;
+}
+
+service User {
+  rpc VerifyTicketUser(VerifyTicketUserReq) returns (VerifyTicketUserResp);
+  rpc ListWishlist(ListWishlistReq) returns (ListWishlistResp);
+}

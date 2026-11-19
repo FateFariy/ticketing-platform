@@ -1,0 +1,43 @@
+syntax = "proto3";
+package pay;
+option go_package = "github.com/swiftbit/ticketing-platform/pkg/grpc/gen/pay;pay";
+
+message InitiatePayReq {
+  int64 orderNo = 1;
+  string amount = 2;
+  string channel = 3;
+}
+
+message InitiatePayResp {
+  int32 code = 1;
+  string msg = 2;
+  string payUrl = 3;
+  string tradeNo = 4;
+}
+
+message CancelPayReq {
+  int64 orderNo = 1;
+  string channel = 2;
+}
+
+message CancelPayResp {
+  int32 code = 1;
+  string msg = 2;
+}
+
+message RefundPayReq {
+  int64 orderNo = 1;
+  string amount = 2;
+  string channel = 3;
+}
+
+message RefundPayResp {
+  int32 code = 1;
+  string msg = 2;
+}
+
+service Pay {
+  rpc InitiatePay(InitiatePayReq) returns (InitiatePayResp);
+  rpc CancelPay(CancelPayReq) returns (CancelPayResp);
+  rpc RefundPay(RefundPayReq) returns (RefundPayResp);
+}
