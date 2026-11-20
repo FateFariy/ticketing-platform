@@ -237,28 +237,6 @@ func (f *fakePrograms) LimitPerUser(_ context.Context, _ int64) (int64, error) {
 	return f.limit, nil
 }
 
-type fakeLock struct {
-	fail     bool
-	tryCalls int
-}
-
-var (
-	_ adapter.OrderLocker = (*fakeLock)(nil)
-	_ adapter.OrderLock   = (*fakeLock)(nil)
-)
-
-func (f *fakeLock) TryLock(_ context.Context, _ string, _ time.Duration) (adapter.OrderLock, bool, error) {
-	f.tryCalls++
-	if f.fail {
-		return nil, false, nil
-	}
-	return f, true, nil
-}
-
-func (f *fakeLock) Unlock(_ context.Context) error {
-	return nil
-}
-
 type fakeDelay struct {
 	pushed []int64
 	delays []time.Duration
@@ -313,7 +291,6 @@ type testDeps struct {
 	inventory *fakeInventory
 	programs  *fakePrograms
 	pay       *fakePayClient
-	lock      *fakeLock
 	delay     *fakeDelay
 	idem      *fakeIdem
 	relay     *outboxlogic.Relay
@@ -333,7 +310,6 @@ func newTestLogic(t *testing.T) *testDeps {
 	inventory := &fakeInventory{}
 	programs := &fakePrograms{limit: 6}
 	pay := &fakePayClient{payUrl: "https://mock.pay.local/pay/1001"}
-	lock := &fakeLock{}
 	delay := &fakeDelay{}
 	idem := &fakeIdem{values: map[string]int64{}}
 	handlers := []outboxlogic.Handler{
@@ -356,17 +332,12 @@ func newTestLogic(t *testing.T) *testDeps {
 		t.Fatalf("构造中继失败: %v", err)
 	}
 	d := &testDeps{repo: repo, outbox: outbox, inventory: inventory, programs: programs,
-		pay: pay, lock: lock, delay: delay, idem: idem, relay: relay}
-	l, err := NewTicketOrderLogic(
-		repo, outbox, inventory, programs, pay, lock, idem, relay,
+		pay: pay, delay: delay, idem: idem, relay: relay}
+	d.logic = NewTicketOrderLogic(
+		repo, outbox, inventory, programs, pay, idem, relay,
 		clock,
-		15*time.Minute, 3*time.Second, 3*time.Second, 5*time.Minute,
-		StrategyV3Local,
+		15*time.Minute, 3*time.Second, 5*time.Minute,
 	)
-	if err != nil {
-		t.Fatalf("构造订单用例失败: %v", err)
-	}
-	d.logic = l
 	return d
 }
 
@@ -387,14 +358,14 @@ func createSample(t *testing.T, d *testDeps) *aggregate.OrderDetail {
 	return order
 }
 
-// TestCreateOrderSuccess 验证基因订单号、金额、明细与延迟投递
+// TestCreateOrderSuccess 验证普通雪花订单号、金额、明细与延迟投递
 func TestCreateOrderSuccess(t *testing.T) {
 	d := newTestLogic(t)
 	order := createSample(t, d)
 	ctx := context.Background()
 
-	if order.Order.OrderNo&63 != 12&63 {
-		t.Errorf("订单号低 6 位应等于 userId 低 6 位，实际 %d", order.Order.OrderNo&63)
+	if order.Order.OrderNo <= 0 {
+		t.Errorf("订单号应为正数普通雪花 ID，实际 %d", order.Order.OrderNo)
 	}
 	if !order.Order.OrderPrice.Equal(common.RequireFromString("19.90")) {
 		t.Errorf("订单金额 = %s，期望 19.90", order.Order.OrderPrice.StringFixed(2))

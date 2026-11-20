@@ -27,7 +27,7 @@ type OrderCommand struct {
 	TicketUserIds    []int64
 }
 
-// IdempotencyKey 生成创建订单幂等键：指定座位取排序去重后的座位 ID 集合，自动连座取购买数量
+// IdempotencyKey 生成创建订单幂等键：指定座位取排序去重后的座位 ID 集合，随机分配取购买数量（固定 1）
 func (c *OrderCommand) IdempotencyKey() string {
 	parts := []string{
 		strconv.FormatInt(c.UserId, 10),
@@ -39,7 +39,7 @@ func (c *OrderCommand) IdempotencyKey() string {
 }
 
 func (c *OrderCommand) seatSignature() []string {
-	if c.Type == enum.SeatSelectAdjacent {
+	if c.Type == enum.SeatSelectRandom {
 		return []string{"count", strconv.FormatInt(c.Count, 10)}
 	}
 	seats := slices.Clone(c.SeatIds)

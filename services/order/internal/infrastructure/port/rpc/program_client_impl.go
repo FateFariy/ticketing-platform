@@ -3,6 +3,7 @@ package rpc
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 
@@ -38,6 +39,9 @@ func NewProgramClientFromConn(conn *grpc.ClientConn) *ProgramClientImpl {
 	return NewProgramClient(pb.NewProgramClient(conn))
 }
 
+// errProgramDetailEmpty 下游返回成功但节目详情为空，视同节目不存在，供缓存层写负缓存
+var errProgramDetailEmpty = errors.New("节目详情为空")
+
 // LimitPerUser 读取节目级限购阈值，节目不存在时透传下游业务错误
 func (c *ProgramClientImpl) LimitPerUser(ctx context.Context, programId int64) (int64, error) {
 	resp, err := c.client.GetProgramDetail(ctx, &pb.GetProgramDetailReq{ProgramId: programId})
@@ -48,7 +52,7 @@ func (c *ProgramClientImpl) LimitPerUser(ctx context.Context, programId int64) (
 		return 0, common.NewBizError(int(resp.GetCode()), resp.GetMsg())
 	}
 	if resp.GetProgram() == nil {
-		return 0, fmt.Errorf("节目 %d 详情为空", programId)
+		return 0, fmt.Errorf("%w: 节目 %d", errProgramDetailEmpty, programId)
 	}
 	return int64(resp.GetProgram().GetLimitPerUser()), nil
 }

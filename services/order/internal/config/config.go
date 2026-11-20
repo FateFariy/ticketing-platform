@@ -3,28 +3,50 @@ package config
 
 import (
 	"fmt"
-	"slices"
 	"time"
 
 	pkgconfig "github.com/swiftbit/ticketing-platform/pkg/config"
-	"github.com/swiftbit/ticketing-platform/services/order/internal/domain/logic"
 	"github.com/swiftbit/ticketing-platform/services/order/internal/domain/logic/outbox"
 )
+
+const maxProgramLimitCacheTTL = time.Hour // 节目限购阈值缓存过期时间上限
 
 // Config order 服务的运行时配置
 type Config struct {
 	pkgconfig.BaseConfig
-	Order OrderConf `json:",optional"`
+	PayTimeout        time.Duration         `json:",default=15m"` // 支付超时，也是延迟取消到期时间
+	IdempotentTTL     time.Duration         `json:",default=3s"`  // 下单幂等窗口
+	GuardGracePeriod  time.Duration         `json:",default=5m"`  // 锁座守卫宽限期：守卫到期后中继才介入释放
+	ProgramLimitCache ProgramLimitCacheConf // 节目限购阈值缓存配置
+	Outbox            OutboxConf            // outbox 中继配置
 }
 
-// OrderConf 订单专属配置块
-type OrderConf struct {
-	Strategy         string        `json:",default=v3_local"` // 下单策略
-	PayTimeout       time.Duration `json:",default=15m"`      // 支付超时，也是延迟取消到期时间
-	IdempotentTTL    time.Duration `json:",default=3s"`       // 下单幂等窗口
-	LockTTL          time.Duration `json:",default=3s"`       // 订单号维度锁 TTL
-	GuardGracePeriod time.Duration `json:",default=5m"`       // 锁座守卫宽限期：守卫到期后中继才介入释放
-	Outbox           OutboxConf    // outbox 中继配置
+// Validate 聚合订单服务专属配置校验
+func (c Config) Validate() error {
+	if c.PayTimeout <= 0 || c.IdempotentTTL <= 0 {
+		return fmt.Errorf("支付超时与幂等窗口必须为正数")
+	}
+	if err := c.ProgramLimitCache.validate(); err != nil {
+		return err
+	}
+	return c.Outbox.validate()
+}
+
+// ProgramLimitCacheConf 节目限购阈值缓存配置
+type ProgramLimitCacheConf struct {
+	TTL         time.Duration `json:",default=5m"` // 命中值过期时间，上限 1h
+	NotFoundTTL time.Duration `json:",default=1m"` // 节目不存在负缓存过期时间，上限 1h
+}
+
+// validate 校验缓存过期时间：必须大于 0 且不超过上限
+func (c ProgramLimitCacheConf) validate() error {
+	if c.TTL <= 0 || c.TTL > maxProgramLimitCacheTTL {
+		return fmt.Errorf("order 配置非法: ProgramLimitCache.TTL 必须在 0~%s 之间", maxProgramLimitCacheTTL)
+	}
+	if c.NotFoundTTL <= 0 || c.NotFoundTTL > maxProgramLimitCacheTTL {
+		return fmt.Errorf("order 配置非法: ProgramLimitCache.NotFoundTTL 必须在 0~%s 之间", maxProgramLimitCacheTTL)
+	}
+	return nil
 }
 
 // OutboxConf outbox 中继配置，全部有默认封顶
@@ -38,23 +60,16 @@ type OutboxConf struct {
 	BackoffMax  time.Duration `json:",default=1m"`   // 退避上限
 }
 
-// Validate 校验订单配置，非法策略或非正时长直接拒绝启动
-func (c OrderConf) Validate() error {
-	if !slices.Contains(logic.StrategyNames, c.Strategy) {
-		return fmt.Errorf("下单策略 %q 非法，可选值：%v", c.Strategy, logic.StrategyNames)
-	}
-	if c.PayTimeout <= 0 || c.IdempotentTTL <= 0 || c.LockTTL <= 0 {
-		return fmt.Errorf("支付超时、幂等窗口与锁 TTL 必须为正数")
-	}
-	if !c.Outbox.Enabled {
+// validate 校验 outbox 配置，关闭时跳过；非正时长或退避倒挂直接拒绝启动
+func (c OutboxConf) validate() error {
+	if !c.Enabled {
 		return nil
 	}
-	if c.Outbox.Interval <= 0 || c.Outbox.BatchSize <= 0 || c.Outbox.Lease <= 0 ||
-		c.Outbox.MaxRetry <= 0 || c.Outbox.BackoffBase <= 0 ||
-		c.Outbox.BackoffMax < c.Outbox.BackoffBase {
+	if c.Interval <= 0 || c.BatchSize <= 0 || c.Lease <= 0 ||
+		c.MaxRetry <= 0 || c.BackoffBase <= 0 ||
+		c.BackoffMax < c.BackoffBase {
 		return fmt.Errorf("outbox 配置非法: interval=%s batch=%d lease=%s maxRetry=%d backoff=%s~%s",
-			c.Outbox.Interval, c.Outbox.BatchSize, c.Outbox.Lease,
-			c.Outbox.MaxRetry, c.Outbox.BackoffBase, c.Outbox.BackoffMax)
+			c.Interval, c.BatchSize, c.Lease, c.MaxRetry, c.BackoffBase, c.BackoffMax)
 	}
 	return nil
 }

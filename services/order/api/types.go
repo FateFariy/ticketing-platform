@@ -8,7 +8,7 @@ type CreateOrderReq struct {
 	UserId           int64          `json:"userId"`
 	ProgramId        int64          `json:"programId"`
 	TicketCategoryId int64          `json:"ticketCategoryId"`
-	Type             int32          `json:"type"` // 1 指定座位 2 自动连座
+	Type             int32          `json:"type"` // 1 指定座位 2 随机分配（count 固定 1）
 	SeatIds          []int64        `json:"seatIds"`
 	Count            int64          `json:"count"`
 	Price            common.Decimal `json:"price"` // 座位单价（元），十进制字符串

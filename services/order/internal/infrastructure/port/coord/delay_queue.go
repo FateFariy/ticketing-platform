@@ -10,11 +10,13 @@ import (
 	"gorm.io/gorm/clause"
 
 	"github.com/swiftbit/ticketing-platform/pkg/infra"
-	"github.com/swiftbit/ticketing-platform/pkg/rediskey"
 	"github.com/swiftbit/ticketing-platform/services/order/internal/domain/adapter"
 	"github.com/swiftbit/ticketing-platform/services/order/internal/domain/model/enum"
 	"github.com/swiftbit/ticketing-platform/services/order/internal/infrastructure/persistence/model"
 )
+
+// delayTaskKey 延迟任务 ZSet 键
+const delayTaskKey = "order:delay:task"
 
 // DelayQueueImpl 先落投递记录再写延迟 ZSet，重复 message_id 由唯一键幂等
 type DelayQueueImpl struct {
@@ -48,7 +50,7 @@ func (q *DelayQueueImpl) Push(ctx context.Context, messageType enum.MsgType, mes
 	}).Create(message).Error; err != nil {
 		return fmt.Errorf("写入本地消息记录 %s: %w", messageId, err)
 	}
-	if err := q.rdb.ZAdd(ctx, rediskey.DelayTask, redis.Z{
+	if err := q.rdb.ZAdd(ctx, delayTaskKey, redis.Z{
 		Score:  float64(q.now().Add(delay).UnixMilli()),
 		Member: messageId,
 	}).Err(); err != nil {

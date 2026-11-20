@@ -8,13 +8,23 @@ import (
 	"time"
 
 	"github.com/DATA-DOG/go-sqlmock"
+	"github.com/alicebob/miniredis/v2"
+	"github.com/redis/go-redis/v9"
 	"gorm.io/driver/mysql"
 	"gorm.io/gorm"
 
 	"github.com/swiftbit/ticketing-platform/pkg/infra"
-	"github.com/swiftbit/ticketing-platform/pkg/rediskey"
 	"github.com/swiftbit/ticketing-platform/services/order/internal/domain/model/enum"
 )
+
+// newTestRedis 构造基于 miniredis 的测试客户端，供同包用例共用
+func newTestRedis(t *testing.T) (*redis.Client, *miniredis.Miniredis) {
+	t.Helper()
+	mr := miniredis.RunT(t)
+	rdb := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+	t.Cleanup(func() { _ = rdb.Close() })
+	return rdb, mr
+}
 
 var errRecordWrite = errors.New("投递记录写入失败")
 
@@ -58,7 +68,7 @@ func TestDelayQueuePush(t *testing.T) {
 			t.Fatalf("投递延迟任务失败: %v", err)
 		}
 	}
-	members, err := rdb.ZRangeWithScores(ctx, rediskey.DelayTask, 0, -1).Result()
+	members, err := rdb.ZRangeWithScores(ctx, delayTaskKey, 0, -1).Result()
 	if err != nil {
 		t.Fatalf("读取延迟队列失败: %v", err)
 	}
@@ -86,7 +96,7 @@ func TestDelayQueuePushRecordFails(t *testing.T) {
 	if err := queue.Push(ctx, enum.MsgTypeDelayCancel, messageId, delayPayload{OrderNo: 2002}, time.Minute); err == nil {
 		t.Fatal("投递记录写失败应返回错误")
 	}
-	if got := rdb.ZCard(ctx, rediskey.DelayTask).Val(); got != 0 {
+	if got := rdb.ZCard(ctx, delayTaskKey).Val(); got != 0 {
 		t.Errorf("投递记录失败时不应写 ZSet，实际成员数 %d", got)
 	}
 }

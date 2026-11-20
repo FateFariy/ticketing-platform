@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"sync"
 	"time"
 
 	"github.com/swiftbit/ticketing-platform/pkg/logx"
@@ -12,9 +11,6 @@ import (
 	"github.com/swiftbit/ticketing-platform/services/order/internal/domain/model/entity"
 	"github.com/swiftbit/ticketing-platform/services/order/internal/domain/model/enum"
 )
-
-// outboxTaskTimeout 单轮中继执行时长上限，避免下游异常时长期占用调度 goroutine
-const outboxTaskTimeout = 30 * time.Second
 
 // RelayOptions outbox 中继配置，全部有界
 type RelayOptions struct {
@@ -40,11 +36,6 @@ type Relay struct {
 	handlers map[enum.MsgType]Handler
 	opts     RelayOptions
 	now      func() time.Time
-
-	startOnce sync.Once
-	stopOnce  sync.Once
-	cancel    context.CancelFunc
-	wg        sync.WaitGroup
 }
 
 // NewRelay 构造中继并按消息类型注册处理器，空集合或重复类型拒绝装配
@@ -62,45 +53,6 @@ func NewRelay(outbox adapter.OutboxRepository, handlers []Handler,
 		registered[messageType] = handler
 	}
 	return &Relay{outbox: outbox, handlers: registered, opts: opts, now: now}, nil
-}
-
-// Start 启动周期扫描，随服务生命周期关闭
-func (r *Relay) Start() {
-	r.startOnce.Do(func() {
-		ctx, cancel := context.WithCancel(context.Background())
-		r.cancel = cancel
-		r.wg.Add(1)
-		go func() {
-			defer r.wg.Done()
-			ticker := time.NewTicker(r.opts.Interval)
-			defer ticker.Stop()
-			for {
-				select {
-				case <-ctx.Done():
-					return
-				case <-ticker.C:
-					runCtx, runCancel := context.WithTimeout(ctx, outboxTaskTimeout)
-					if _, err := r.RunOnce(runCtx); err != nil {
-						logx.WithContext(runCtx).Errorf("[order] outbox 中继执行失败: %v", err)
-					}
-					runCancel()
-				}
-			}
-		}()
-		logx.Infof("[order] outbox 中继已启动: interval=%s batch=%d lease=%s maxRetry=%d",
-			r.opts.Interval, r.opts.BatchSize, r.opts.Lease, r.opts.MaxRetry)
-	})
-}
-
-// Stop 取消周期扫描并等待退出，可重复调用
-func (r *Relay) Stop() {
-	r.stopOnce.Do(func() {
-		if r.cancel != nil {
-			r.cancel()
-		}
-		r.wg.Wait()
-		logx.Infof("[order] outbox 中继已停止")
-	})
 }
 
 // RunOnce 执行一轮：先回收超租约的滞留消息，再扫描到期消息并逐条抢占投递

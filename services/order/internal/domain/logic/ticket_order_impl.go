@@ -32,31 +32,27 @@ type TicketOrderLogicImpl struct {
 	inventory        adapter.SeatInventoryClient   // 座位库存端口
 	programs         adapter.ProgramQueryClient    // 节目查询端口，读取限购阈值
 	pay              adapter.PayClient             // 支付出站端口，发起支付
-	lock             adapter.OrderLocker           // 下单策略锁端口
 	idempotency      adapter.IdempotencyGuard      // 创建订单短窗口幂等守卫，支付回调不使用
 	dispatcher       OutboxDispatcher              // 提交后快路径派发端口，nil 表示关闭
 	now              func() time.Time              // 时钟注入
 	payTimeout       time.Duration                 // 支付超时
 	idempotentTTL    time.Duration                 // 下单幂等窗口
 	guardGracePeriod time.Duration                 // 锁座守卫宽限期，到期后中继介入释放
-	strategy         CreateOrderStrategy           // 下单策略
 }
 
 var _ TicketOrderLogic = (*TicketOrderLogicImpl)(nil)
 
-// NewTicketOrderLogic 构造订单用例，非法策略返回错误由装配层拒绝启动
+// NewTicketOrderLogic 构造订单用例
 func NewTicketOrderLogic(repo adapter.TicketOrderRepository, outbox adapter.OutboxRepository,
 	inventory adapter.SeatInventoryClient, programs adapter.ProgramQueryClient, pay adapter.PayClient,
-	lock adapter.OrderLocker, idempotency adapter.IdempotencyGuard, dispatcher OutboxDispatcher,
-	now func() time.Time, payTimeout, idempotentTTL, lockTTL, guardGracePeriod time.Duration,
-	strategy string) (*TicketOrderLogicImpl, error) {
-	l := &TicketOrderLogicImpl{
+	idempotency adapter.IdempotencyGuard, dispatcher OutboxDispatcher,
+	now func() time.Time, payTimeout, idempotentTTL, guardGracePeriod time.Duration) *TicketOrderLogicImpl {
+	return &TicketOrderLogicImpl{
 		repo:             repo,
 		outbox:           outbox,
 		inventory:        inventory,
 		programs:         programs,
 		pay:              pay,
-		lock:             lock,
 		idempotency:      idempotency,
 		dispatcher:       dispatcher,
 		now:              now,
@@ -64,12 +60,6 @@ func NewTicketOrderLogic(repo adapter.TicketOrderRepository, outbox adapter.Outb
 		idempotentTTL:    idempotentTTL,
 		guardGracePeriod: guardGracePeriod,
 	}
-	strategyImpl, err := NewCreateOrderStrategy(strategy, l.createSync, lock, lockTTL)
-	if err != nil {
-		return nil, err
-	}
-	l.strategy = strategyImpl
-	return l, nil
 }
 
 // CreateOrder 下单入口：短窗口幂等守卫包裹创建 Saga，窗口内同一请求只执行一次
@@ -79,7 +69,7 @@ func (l *TicketOrderLogicImpl) CreateOrder(ctx context.Context, cmd *vo.OrderCom
 
 	_, err := l.idempotency.TryAcquire(ctx, cmd.IdempotencyKey(), l.idempotentTTL,
 		&orderNo, func() error {
-			d, err := l.strategy.Create(ctx, cmd)
+			d, err := l.create(ctx, cmd)
 			if err != nil {
 				return err
 			}
@@ -96,8 +86,8 @@ func (l *TicketOrderLogicImpl) CreateOrder(ctx context.Context, cmd *vo.OrderCom
 	return l.loadOrderDetail(ctx, orderNo)
 }
 
-// createSync 创建 Saga：读取节目限购 → 限购校验 → 基因订单号 → 守卫先落库 → 锁座 → 事务落库并以守卫作互斥令牌
-func (l *TicketOrderLogicImpl) createSync(ctx context.Context, cmd *vo.OrderCommand) (*aggregate.OrderDetail, error) {
+// create 创建 Saga：读取节目限购 → 限购校验 → 普通雪花订单号 → 守卫先落库 → 锁座 → 事务落库并以守卫作互斥令牌
+func (l *TicketOrderLogicImpl) create(ctx context.Context, cmd *vo.OrderCommand) (*aggregate.OrderDetail, error) {
 	limit, err := l.programs.LimitPerUser(ctx, cmd.ProgramId)
 	if err != nil {
 		return nil, err
@@ -112,7 +102,7 @@ func (l *TicketOrderLogicImpl) createSync(ctx context.Context, cmd *vo.OrderComm
 		}
 	}
 
-	orderNo := utils.GetSnowflakeNextIDWithGene(cmd.UserId)
+	orderNo := utils.GetSnowflakeNextID()
 	// 锁座前独立事务写入守卫：进程崩溃或锁座 RPC 超时但服务端已锁成功时，
 	// 守卫用 MsgTypeSeatRelease + 特殊 message_id <orderNo>:guard，中继按订单标识兜底释放
 	p := utils.Pointer(l.now().Add(l.guardGracePeriod))
