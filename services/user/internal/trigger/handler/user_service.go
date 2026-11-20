@@ -90,9 +90,6 @@ func (s *UserService) ListTicketUser(ctx context.Context, req *api.ListTicketUse
 	}
 	items := make([]*api.TicketUserItem, 0, len(list))
 	for _, ticketUser := range list {
-		if ticketUser == nil {
-			continue
-		}
 		items = append(items, &api.TicketUserItem{
 			ID:       ticketUser.ID,
 			UserId:   ticketUser.UserId,
@@ -121,10 +118,6 @@ func (s *UserService) DeleteWishlist(ctx context.Context, req *api.DeleteWishlis
 
 // ListWishlist 查询收藏节目清单，只返回 programId
 func (s *UserService) ListWishlist(ctx context.Context, req *api.ListWishlistReq) (*api.ListWishlistResp, error) {
-	if req.Limit <= 0 {
-		req.Limit = 20
-	}
-	req.Limit = min(req.Limit, 50)
 	list, err := s.userLogic.ListWishlist(ctx, req.UserId, req.Limit)
 	if err != nil {
 		return nil, err

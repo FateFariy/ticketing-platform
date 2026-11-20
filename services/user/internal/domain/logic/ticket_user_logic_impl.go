@@ -56,7 +56,7 @@ func (l *TicketUserLogicImpl) Delete(ctx context.Context, TicketUserId int64) er
 // VerifyTicketUser 校验购票人集合全部归属于该用户且有效；任一无效返回 ErrTicketUserNotFound
 // 调用方可能重复传入同一 ID，先去重再与仓储统计数量比较，避免误判
 func (l *TicketUserLogicImpl) VerifyTicketUser(ctx context.Context, UserId int64, TicketUserIds []int64) error {
-	ids := utils.Distinct(TicketUserIds, func(t int64) int64 { return t })
+	ids := utils.Distinct(TicketUserIds)
 	count, err := l.repo.CountValidTicketUserByIds(ctx, UserId, ids)
 	if err != nil {
 		return fmt.Errorf("校验购票人归属（用户 %d）: %w", UserId, err)
