@@ -25,20 +25,20 @@ var (
 	}
 )
 
-// ProgramRepositoryImpl 基于 GORM 的 ProgramRepository 实现
-type ProgramRepositoryImpl struct {
+// programRepositoryImpl 基于 GORM 的 ProgramRepository 实现
+type programRepositoryImpl struct {
 	*infra.TxManager
 }
 
-var _ adapter.ProgramRepository = (*ProgramRepositoryImpl)(nil)
+var _ adapter.ProgramRepository = (*programRepositoryImpl)(nil)
 
-// NewProgramRepository 构造节目仓储
-func NewProgramRepository(tx *infra.TxManager) *ProgramRepositoryImpl {
-	return &ProgramRepositoryImpl{TxManager: tx}
+// newProgramRepository 构造基于 GORM 的节目仓储
+func newProgramRepository(tx *infra.TxManager) *programRepositoryImpl {
+	return &programRepositoryImpl{TxManager: tx}
 }
 
 // SearchPrograms 按检索条件与分页取已上架节目，并返回命中总数
-func (r *ProgramRepositoryImpl) SearchPrograms(ctx context.Context, q *vo.ProgramQuery) ([]*entity.Program, int64, error) {
+func (r *programRepositoryImpl) SearchPrograms(ctx context.Context, q *vo.ProgramQuery) ([]*entity.Program, int64, error) {
 	applyFilters := func(db *gorm.DB, showIds []int64) *gorm.DB {
 		db = db.Where("listed = 1")
 		if q.Keyword != "" {
@@ -100,7 +100,7 @@ func (r *ProgramRepositoryImpl) SearchPrograms(ctx context.Context, q *vo.Progra
 }
 
 // matchProgramIdsByShow 按演出时间窗筛选存在场次的节目 ID
-func (r *ProgramRepositoryImpl) matchProgramIdsByShow(ctx context.Context, q *vo.ProgramQuery) ([]int64, error) {
+func (r *programRepositoryImpl) matchProgramIdsByShow(ctx context.Context, q *vo.ProgramQuery) ([]int64, error) {
 	if q.DateFrom.IsZero() && q.DateTo.IsZero() {
 		return nil, nil
 	}
@@ -119,7 +119,7 @@ func (r *ProgramRepositoryImpl) matchProgramIdsByShow(ctx context.Context, q *vo
 }
 
 // ListProgramsByIds 按 ID 批量取回；空入参不发 SQL，且不按 listed 过滤
-func (r *ProgramRepositoryImpl) ListProgramsByIds(ctx context.Context, programIds []int64) ([]*entity.Program, error) {
+func (r *programRepositoryImpl) ListProgramsByIds(ctx context.Context, programIds []int64) ([]*entity.Program, error) {
 	if len(programIds) == 0 {
 		return []*entity.Program{}, nil
 	}
@@ -134,7 +134,7 @@ func (r *ProgramRepositoryImpl) ListProgramsByIds(ctx context.Context, programId
 }
 
 // SelectProgramById 取单个节目；不存在返回 ErrProgramNotFound
-func (r *ProgramRepositoryImpl) SelectProgramById(ctx context.Context, programId int64) (*entity.Program, error) {
+func (r *programRepositoryImpl) SelectProgramById(ctx context.Context, programId int64) (*entity.Program, error) {
 	var program *entity.Program
 	err := r.DBWithContext(ctx).Model(&model.Program{}).
 		Where("id = ?", programId).
@@ -149,7 +149,7 @@ func (r *ProgramRepositoryImpl) SelectProgramById(ctx context.Context, programId
 }
 
 // ListShowTimesByProgramIds 按节目 ID 分组返回场次
-func (r *ProgramRepositoryImpl) ListShowTimesByProgramIds(ctx context.Context, programIds []int64) (map[int64][]*entity.ShowTime, error) {
+func (r *programRepositoryImpl) ListShowTimesByProgramIds(ctx context.Context, programIds []int64) (map[int64][]*entity.ShowTime, error) {
 	if len(programIds) == 0 {
 		return map[int64][]*entity.ShowTime{}, nil
 	}
@@ -165,7 +165,7 @@ func (r *ProgramRepositoryImpl) ListShowTimesByProgramIds(ctx context.Context, p
 }
 
 // ListCategoriesByProgramIds 按节目 ID 分组返回票档
-func (r *ProgramRepositoryImpl) ListCategoriesByProgramIds(ctx context.Context, programIds []int64) (map[int64][]*entity.TicketCategory, error) {
+func (r *programRepositoryImpl) ListCategoriesByProgramIds(ctx context.Context, programIds []int64) (map[int64][]*entity.TicketCategory, error) {
 	if len(programIds) == 0 {
 		return map[int64][]*entity.TicketCategory{}, nil
 	}
@@ -181,7 +181,7 @@ func (r *ProgramRepositoryImpl) ListCategoriesByProgramIds(ctx context.Context, 
 }
 
 // ListSeatsByProgramId 返回节目下全部未删除座位，供库存初始化使用
-func (r *ProgramRepositoryImpl) ListSeatsByProgramId(ctx context.Context, programId int64) ([]*entity.Seat, error) {
+func (r *programRepositoryImpl) ListSeatsByProgramId(ctx context.Context, programId int64) ([]*entity.Seat, error) {
 	var seats []*entity.Seat
 	if err := r.DBWithContext(ctx).Model(&model.Seat{}).
 		Where("program_id = ?", programId).

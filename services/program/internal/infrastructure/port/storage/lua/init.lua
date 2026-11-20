@@ -40,7 +40,7 @@ end
 
 -- 座位数与票档总量不一致时拒绝写入
 if #parsed ~= total then
-  return {3011}
+  return {3008}
 end
 
 for _, seat in ipairs(parsed) do

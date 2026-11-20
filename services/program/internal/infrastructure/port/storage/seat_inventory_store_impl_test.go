@@ -91,10 +91,10 @@ func TestSeatInventoryStore_Flow(t *testing.T) {
 		Count: 1, Price: price, Identifier: "2",
 	})
 	if err != nil {
-		t.Fatalf("自动连座失败: %v", err)
+		t.Fatalf("随机分配失败: %v", err)
 	}
 	if len(adjacent.Seats) != 1 || adjacent.Seats[0].SeatId != 2 || adjacent.AfterRemain != 0 {
-		t.Fatalf("自动连座结果不符合预期: %+v", adjacent)
+		t.Fatalf("随机分配结果不符合预期: %+v", adjacent)
 	}
 
 	released, err := store.ReleaseSeats(ctx, &vo.OperateSeatsInput{
@@ -163,8 +163,8 @@ func TestSeatInventoryStore_InitMismatch(t *testing.T) {
 			}},
 		},
 	})
-	if common.AsBizError(err).Code != 3011 {
-		t.Fatalf("应返回 3011 数据不一致，实际 %v", err)
+	if common.AsBizError(err).Code != 3008 {
+		t.Fatalf("应返回 3008 数据不一致，实际 %v", err)
 	}
 	k := seatKeys{ProgramId: 1001, TicketCategoryId: 3001}
 	if got := rdb.Exists(ctx, k.NoSold()).Val(); got != 0 {

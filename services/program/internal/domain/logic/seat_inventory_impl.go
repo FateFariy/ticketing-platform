@@ -17,7 +17,7 @@ type SeatInventoryLogic interface {
 	// InitProgram 初始化节目库存
 	InitProgram(ctx context.Context, programId int64) error
 
-	// LockSeats 锁定指定座位或自动连座
+	// LockSeats 锁定指定座位或随机分配
 	LockSeats(ctx context.Context, in *vo.LockSeatsInput) (*vo.LockSeatsOutput, error)
 
 	// OperateSeats 释放或确认座位
@@ -90,7 +90,10 @@ func (s *SeatInventoryImpl) LockSeats(ctx context.Context, in *vo.LockSeatsInput
 			return nil, common.ErrInvalidParam
 		}
 		in.SeatIds = seatIds
-	case enum.SeatSelectAdjacent:
+	case enum.SeatSelectRandom:
+		if in.Count != 1 {
+			return nil, common.ErrInvalidParam
+		}
 		in.SeatIds = nil
 	}
 	return s.store.LockSeats(ctx, in)

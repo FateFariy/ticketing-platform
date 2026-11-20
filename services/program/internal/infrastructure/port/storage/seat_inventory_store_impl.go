@@ -227,12 +227,10 @@ func luaBizError(code int64) error {
 	case 3005:
 		return errorx.ErrSeatSold
 	case 3006:
-		return errorx.ErrNoAdjacentSeat
-	case 3007:
 		return errorx.ErrPriceMismatch
-	case 3008:
+	case 3007:
 		return errorx.ErrTicketCategoryNotFound
-	case 3011:
+	case 3008:
 		return errorx.ErrStockInitMismatch
 	default:
 		return fmt.Errorf("库存脚本返回未知错误码 %d", code)

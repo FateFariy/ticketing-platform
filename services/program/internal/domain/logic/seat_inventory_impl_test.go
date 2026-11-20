@@ -106,11 +106,12 @@ func TestSeatInventoryImpl_LockSeats_Invalid(t *testing.T) {
 		name string
 		in   *vo.LockSeatsInput
 	}{
-		{name: "节目非法", in: &vo.LockSeatsInput{ProgramId: 0, TicketCategoryId: 3001, Count: 1, Type: enum.SeatSelectAdjacent}},
-		{name: "数量非法", in: &vo.LockSeatsInput{ProgramId: 1001, TicketCategoryId: 3001, Count: 0, Type: enum.SeatSelectAdjacent}},
+		{name: "节目非法", in: &vo.LockSeatsInput{ProgramId: 0, TicketCategoryId: 3001, Count: 1, Type: enum.SeatSelectRandom}},
+		{name: "数量非法", in: &vo.LockSeatsInput{ProgramId: 1001, TicketCategoryId: 3001, Count: 0, Type: enum.SeatSelectRandom}},
 		{name: "类型非法", in: &vo.LockSeatsInput{ProgramId: 1001, TicketCategoryId: 3001, Count: 1, Type: enum.SeatSelectType(9)}},
 		{name: "指定座位为空", in: &vo.LockSeatsInput{ProgramId: 1001, TicketCategoryId: 3001, Count: 1, Type: enum.SeatSelectSpecified}},
 		{name: "去重后数量不符", in: &vo.LockSeatsInput{ProgramId: 1001, TicketCategoryId: 3001, Count: 2, Type: enum.SeatSelectSpecified, SeatIds: []int64{1, 1}}},
+		{name: "随机分配多张", in: &vo.LockSeatsInput{ProgramId: 1001, TicketCategoryId: 3001, Count: 2, Type: enum.SeatSelectRandom}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -161,7 +162,7 @@ func TestSeatInventoryImpl_LockSeats_StoreError(t *testing.T) {
 	store := &fakeSeatInventoryStore{lockErr: errorx.ErrSeatOccupied}
 	impl := NewSeatInventoryImpl(&fakeProgramRepo{}, store)
 	_, err := impl.LockSeats(context.Background(), &vo.LockSeatsInput{
-		ProgramId: 1001, TicketCategoryId: 3001, Type: enum.SeatSelectAdjacent, Count: 1,
+		ProgramId: 1001, TicketCategoryId: 3001, Type: enum.SeatSelectRandom, Count: 1,
 		Price: common.RequireFromString("380.00"),
 	})
 	if common.AsBizError(err).Code != errorx.ErrSeatOccupied.Code {

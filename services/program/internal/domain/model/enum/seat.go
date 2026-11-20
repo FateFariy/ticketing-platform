@@ -6,13 +6,13 @@ type SeatSelectType int32
 
 const (
 	SeatSelectSpecified SeatSelectType = 1 // 指定座位锁定
-	SeatSelectAdjacent  SeatSelectType = 2 // 自动连座锁定
+	SeatSelectRandom    SeatSelectType = 2 // 随机分配锁定
 )
 
 // IsValid 判断是否为合法锁座方式
 func (t SeatSelectType) IsValid() bool {
 	switch t {
-	case SeatSelectSpecified, SeatSelectAdjacent:
+	case SeatSelectSpecified, SeatSelectRandom:
 		return true
 	default:
 		return false

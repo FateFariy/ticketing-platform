@@ -2,7 +2,6 @@ package grpc
 
 import (
 	"context"
-	"strconv"
 
 	"github.com/swiftbit/ticketing-platform/pkg/common"
 	pb "github.com/swiftbit/ticketing-platform/pkg/grpc/gen/program"
@@ -10,7 +9,7 @@ import (
 	"github.com/swiftbit/ticketing-platform/services/program/internal/domain/model/vo"
 )
 
-// LockSeats 锁定指定座位或自动分配连座
+// LockSeats 锁定指定座位或随机分配
 func (s *ProgramRpcServer) LockSeats(ctx context.Context, req *pb.LockSeatsReq) (*pb.LockSeatsResp, error) {
 	if req.GetProgramId() <= 0 || req.GetTicketCategoryId() <= 0 || req.GetCount() <= 0 {
 		return lockSeatsError(common.ErrInvalidParam), nil
@@ -45,8 +44,6 @@ func (s *ProgramRpcServer) LockSeats(ctx context.Context, req *pb.LockSeatsReq) 
 		Code:             0,
 		Msg:              "ok",
 		Seats:            seats,
-		BeforeRemain:     strconv.FormatInt(result.BeforeRemain, 10),
-		AfterRemain:      strconv.FormatInt(result.AfterRemain, 10),
 		TicketCategoryId: req.GetTicketCategoryId(),
 	}, nil
 }
@@ -62,7 +59,7 @@ func (s *ProgramRpcServer) OperateSeats(ctx context.Context, req *pb.OperateSeat
 	if len(category.GetSeatIds()) == 0 && enum.SeatOperateType(req.GetStatus()) != enum.SeatOperateRelease {
 		return operateSeatsError(common.ErrInvalidParam), nil
 	}
-	result, err := s.seatLogic.OperateSeats(ctx, &vo.OperateSeatsInput{
+	_, err := s.seatLogic.OperateSeats(ctx, &vo.OperateSeatsInput{
 		ProgramId:        req.GetProgramId(),
 		TicketCategoryId: category.GetTicketCategoryId(),
 		OrderNo:          req.GetOrderNo(),
@@ -74,10 +71,8 @@ func (s *ProgramRpcServer) OperateSeats(ctx context.Context, req *pb.OperateSeat
 		return operateSeatsError(err), nil
 	}
 	return &pb.OperateSeatsResp{
-		Code:         0,
-		Msg:          "ok",
-		BeforeRemain: strconv.FormatInt(result.BeforeRemain, 10),
-		AfterRemain:  strconv.FormatInt(result.AfterRemain, 10),
+		Code: 0,
+		Msg:  "ok",
 	}, nil
 }
 

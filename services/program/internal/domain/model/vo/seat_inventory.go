@@ -25,7 +25,7 @@ type LockSeatsInput struct {
 	ProgramId        int64               // 节目 ID
 	TicketCategoryId int64               // 票档 ID
 	Type             enum.SeatSelectType // 锁座方式
-	SeatIds          []int64             // 指定座位 ID，自动连座时为空
+	SeatIds          []int64             // 指定座位 ID，随机分配时为空
 	Count            int64               // 购票数量
 	Price            common.Decimal      // 票档单价（元）
 	UserId           int64               // 下单用户 ID

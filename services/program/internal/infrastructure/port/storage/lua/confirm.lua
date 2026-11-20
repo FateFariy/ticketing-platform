@@ -22,7 +22,7 @@ end
 -- 票档未初始化
 local remainRaw = redis.call('HGET', KEYS[3], categoryId)
 if not remainRaw then
-  return {3008, 0, 0}
+  return {3007, 0, 0}
 end
 local before = tonumber(remainRaw)
 

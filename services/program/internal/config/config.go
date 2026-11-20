@@ -7,18 +7,46 @@ import (
 	pkgconfig "github.com/swiftbit/ticketing-platform/pkg/config"
 )
 
-// maxTagCacheTTL 标签归一取值缓存的过期时间上限
-const maxTagCacheTTL = time.Hour
+const (
+	maxTagCacheTTL     = time.Hour // 标签归一取值缓存的过期时间上限
+	maxProgramCacheTTL = time.Hour // 节目静态信息缓存的过期时间上限
+)
 
 // Config program 服务的运行时配置
 type Config struct {
 	pkgconfig.BaseConfig
 	TagNormalize TagNormalizeConf // 标签归一配置
+	ProgramCache ProgramCacheConf // 节目静态信息缓存配置
+}
+
+// Validate 聚合节目服务专属配置校验
+func (c Config) Validate() error {
+	if err := c.TagNormalize.Validate(); err != nil {
+		return err
+	}
+	return c.ProgramCache.Validate()
 }
 
 // TagNormalizeConf 标签归一配置
 type TagNormalizeConf struct {
 	CacheTTL time.Duration `json:",default=5m"` // 目录取值缓存过期时间，上限 1h
+}
+
+// ProgramCacheConf 节目静态信息缓存配置
+type ProgramCacheConf struct {
+	TTL         time.Duration `json:",default=5m"` // 命中值过期时间，上限 1h
+	NotFoundTTL time.Duration `json:",default=1m"` // 不存在节目的负缓存过期时间
+}
+
+// Validate 校验缓存过期时间：必须大于 0 且不超过上限
+func (c ProgramCacheConf) Validate() error {
+	if c.TTL <= 0 {
+		return fmt.Errorf("program 配置非法: ProgramCache.TTL 必须大于 0")
+	}
+	if c.TTL > maxProgramCacheTTL {
+		return fmt.Errorf("program 配置非法: ProgramCache.TTL 不能超过 %s", maxProgramCacheTTL)
+	}
+	return nil
 }
 
 // Validate 校验缓存过期时间：必须大于 0 且不超过上限

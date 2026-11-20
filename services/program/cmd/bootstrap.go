@@ -6,10 +6,10 @@ import (
 	"github.com/zeromicro/go-zero/rest"
 	"google.golang.org/grpc"
 
+	cachepkg "github.com/swiftbit/ticketing-platform/pkg/cache"
 	pb "github.com/swiftbit/ticketing-platform/pkg/grpc/gen/program"
 	"github.com/swiftbit/ticketing-platform/pkg/infra"
 	"github.com/swiftbit/ticketing-platform/pkg/logx"
-	"github.com/swiftbit/ticketing-platform/pkg/utils"
 	"github.com/swiftbit/ticketing-platform/services/program/api"
 	"github.com/swiftbit/ticketing-platform/services/program/internal/config"
 	"github.com/swiftbit/ticketing-platform/services/program/internal/domain/logic"
@@ -23,15 +23,6 @@ import (
 func Build(c *config.Config) (*infra.Server, error) {
 	logx.Infof("[program] 配置加载完成")
 
-	// 分片数必须是 64 的约数，非法时拒绝启动
-	if err := utils.ValidateShardCount(); err != nil {
-		return nil, fmt.Errorf("分片数非法: %w", err)
-	}
-	// 标签归一缓存过期时间必须落在合法区间，非法时拒绝启动
-	if err := c.TagNormalize.Validate(); err != nil {
-		return nil, err
-	}
-
 	rdb, err := infra.NewRedis(c.Redis)
 	if err != nil {
 		return nil, fmt.Errorf("初始化 Redis 失败: %w", err)
@@ -41,11 +32,21 @@ func Build(c *config.Config) (*infra.Server, error) {
 	db := infra.NewMySQL(c.Mysql)
 	logx.Infof("[program] MySQL 已连接: %s/%s", c.Mysql.Addr, c.Mysql.DbName)
 
-	repo := persistence.NewProgramRepository(infra.NewTxManager(db))
+	programCache, err := cachepkg.New(c.Redis, cachepkg.Options{
+		Name:           "program-cache",
+		Expiry:         c.ProgramCache.TTL,
+		NotFoundExpiry: c.ProgramCache.NotFoundTTL,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("初始化节目缓存失败: %w", err)
+	}
+	logx.Infof("[program] 节目缓存已装配: TTL=%s, NotFoundTTL=%s", c.ProgramCache.TTL, c.ProgramCache.NotFoundTTL)
+
+	cachedRepo := persistence.NewCachedProgramRepository(infra.NewTxManager(db), programCache)
 	remainStore := storage.NewSeatRemainStore(rdb)
-	programLogic := logic.NewProgramQueryImpl(repo, remainStore)
+	programLogic := logic.NewProgramQueryImpl(cachedRepo, remainStore)
 	seatInventoryStore := storage.NewSeatInventoryStore(rdb)
-	seatInventoryLogic := logic.NewSeatInventoryImpl(repo, seatInventoryStore)
+	seatInventoryLogic := logic.NewSeatInventoryImpl(cachedRepo, seatInventoryStore)
 	tagNormalizer := logic.NewTagNormalize(
 		persistence.NewTagDictionary(infra.NewTxManager(db)),
 		c.TagNormalize.CacheTTL,
