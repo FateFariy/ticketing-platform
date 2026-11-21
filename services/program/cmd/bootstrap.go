@@ -42,15 +42,22 @@ func Build(c *config.Config) (*infra.Server, error) {
 	}
 	logx.Infof("[program] 节目缓存已装配: TTL=%s, NotFoundTTL=%s", c.ProgramCache.TTL, c.ProgramCache.NotFoundTTL)
 
+	tagCache, err := cachepkg.New(c.Redis, cachepkg.Options{
+		Name:   "program-tag-cache",
+		Expiry: c.TagNormalize.CacheTTL,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("初始化标签缓存失败: %w", err)
+	}
+	logx.Infof("[program] 标签缓存已装配: TTL=%s", c.TagNormalize.CacheTTL)
+
 	cachedRepo := persistence.NewCachedProgramRepository(infra.NewTxManager(db), programCache)
 	remainStore := storage.NewSeatRemainStore(rdb)
 	programLogic := logic.NewProgramQueryImpl(cachedRepo, remainStore)
 	seatInventoryStore := storage.NewSeatInventoryStore(rdb)
 	seatInventoryLogic := logic.NewSeatInventoryImpl(cachedRepo, seatInventoryStore)
 	tagNormalizer := logic.NewTagNormalize(
-		persistence.NewTagDictionary(infra.NewTxManager(db)),
-		c.TagNormalize.CacheTTL,
-		nil,
+		persistence.NewCachedTagDictionary(infra.NewTxManager(db), tagCache),
 	)
 	programSvc := handler.NewProgramService(programLogic)
 

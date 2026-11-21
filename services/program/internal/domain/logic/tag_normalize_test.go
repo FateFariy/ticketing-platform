@@ -5,7 +5,6 @@ import (
 	"errors"
 	"reflect"
 	"testing"
-	"time"
 
 	"github.com/swiftbit/ticketing-platform/services/program/internal/domain/adapter"
 	"github.com/swiftbit/ticketing-platform/services/program/internal/domain/model/enum"
@@ -105,45 +104,10 @@ func TestMatchTagCandidates(t *testing.T) {
 	}
 }
 
-// TestNormalizeTags_Cache 断言同维度在过期前命中缓存、过期后重新读取，维度间互不影响
-func TestNormalizeTags_Cache(t *testing.T) {
-	now := time.Date(2026, 7, 1, 10, 0, 0, 0, time.UTC)
-	dictionary := &tagDictionaryFake{values: map[enum.TagDimension][]string{
-		enum.TagDimensionGenre: {"话剧"},
-		enum.TagDimensionVenue: {"上海大剧院"},
-	}}
-	normalizer := NewTagNormalize(dictionary, time.Minute, func() time.Time { return now })
-	ctx := context.Background()
-
-	for i := 0; i < 3; i++ {
-		if _, err := normalizer.NormalizeTags(ctx, enum.TagDimensionGenre, []string{"话剧"}); err != nil {
-			t.Fatalf("归一失败: %v", err)
-		}
-	}
-	if got := dictionary.calls[enum.TagDimensionGenre]; got != 1 {
-		t.Fatalf("过期前应命中缓存，读取次数应为 1，实际 %d", got)
-	}
-
-	if _, err := normalizer.NormalizeTags(ctx, enum.TagDimensionVenue, []string{"上海大剧院"}); err != nil {
-		t.Fatalf("归一失败: %v", err)
-	}
-	if got := dictionary.calls[enum.TagDimensionVenue]; got != 1 {
-		t.Fatalf("不同维度应独立读取，实际 %d", got)
-	}
-
-	now = now.Add(time.Minute + time.Second)
-	if _, err := normalizer.NormalizeTags(ctx, enum.TagDimensionGenre, []string{"话剧"}); err != nil {
-		t.Fatalf("归一失败: %v", err)
-	}
-	if got := dictionary.calls[enum.TagDimensionGenre]; got != 2 {
-		t.Fatalf("过期后应重新读取，读取次数应为 2，实际 %d", got)
-	}
-}
-
 // TestNormalizeTags_DictionaryError 断言字典读取失败向上传递
 func TestNormalizeTags_DictionaryError(t *testing.T) {
 	dictionary := &tagDictionaryFake{err: errors.New("db down")}
-	normalizer := NewTagNormalize(dictionary, time.Minute, nil)
+	normalizer := NewTagNormalize(dictionary)
 
 	if _, err := normalizer.NormalizeTags(context.Background(), enum.TagDimensionGenre, []string{"话剧"}); err == nil {
 		t.Fatal("字典读取失败应返回错误")
@@ -155,7 +119,7 @@ func TestNormalizeTags_NoCandidate(t *testing.T) {
 	dictionary := &tagDictionaryFake{values: map[enum.TagDimension][]string{
 		enum.TagDimensionArtist: {"周深"},
 	}}
-	normalizer := NewTagNormalize(dictionary, time.Minute, nil)
+	normalizer := NewTagNormalize(dictionary)
 
 	got, err := normalizer.NormalizeTags(context.Background(), enum.TagDimensionArtist, []string{"五月天"})
 	if err != nil {
@@ -201,7 +165,7 @@ func TestNormalizeTags_Batch(t *testing.T) {
 			dictionary := &tagDictionaryFake{values: map[enum.TagDimension][]string{
 				enum.TagDimensionGenre: {"悬疑剧", "话剧", "音乐剧"},
 			}}
-			normalizer := NewTagNormalize(dictionary, time.Minute, nil)
+			normalizer := NewTagNormalize(dictionary)
 
 			got, err := normalizer.NormalizeTags(context.Background(), c.dimension, c.values)
 			if c.wantErr {
@@ -226,12 +190,12 @@ func TestNormalizeTags_Batch(t *testing.T) {
 	}
 }
 
-// TestNormalizeTags_City 断言城市维度可归一，且同维度批量复用进程内缓存
+// TestNormalizeTags_City 断言城市维度可归一
 func TestNormalizeTags_City(t *testing.T) {
 	dictionary := &tagDictionaryFake{values: map[enum.TagDimension][]string{
 		enum.TagDimensionCity: {"上海", "北京"},
 	}}
-	normalizer := NewTagNormalize(dictionary, time.Minute, nil)
+	normalizer := NewTagNormalize(dictionary)
 	ctx := context.Background()
 
 	got, err := normalizer.NormalizeTags(ctx, enum.TagDimensionCity, []string{"上海市", "北京"})
@@ -240,12 +204,5 @@ func TestNormalizeTags_City(t *testing.T) {
 	}
 	if want := [][]string{{"上海"}, {"北京"}}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("城市候选不符:\n got  %+v\n want %+v", got, want)
-	}
-
-	if _, err = normalizer.NormalizeTags(ctx, enum.TagDimensionCity, []string{"上海市"}); err != nil {
-		t.Fatalf("城市归一失败: %v", err)
-	}
-	if calls := dictionary.calls[enum.TagDimensionCity]; calls != 1 {
-		t.Fatalf("同维度批量应命中缓存，读取次数应为 1，实际 %d", calls)
 	}
 }

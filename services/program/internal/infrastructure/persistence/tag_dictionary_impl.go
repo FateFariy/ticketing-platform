@@ -9,25 +9,25 @@ import (
 	"github.com/swiftbit/ticketing-platform/services/program/internal/domain/model/enum"
 )
 
-// TagDictionaryImpl 基于 GORM 的 TagDictionary 实现
-type TagDictionaryImpl struct {
+// tagDictionaryImpl 基于 GORM 的 TagDictionary 实现
+type tagDictionaryImpl struct {
 	*infra.TxManager
 }
 
-var _ adapter.TagDictionary = (*TagDictionaryImpl)(nil)
+var _ adapter.TagDictionary = (*tagDictionaryImpl)(nil)
 
 // tagValueRow JSON 维度展开后的单列取值行
 type tagValueRow struct {
 	TagValue string `gorm:"column:tag_value"`
 }
 
-// NewTagDictionary 构造目录标签字典
-func NewTagDictionary(tx *infra.TxManager) *TagDictionaryImpl {
-	return &TagDictionaryImpl{TxManager: tx}
+// newTagDictionary 构造目录标签字典
+func newTagDictionary(tx *infra.TxManager) *tagDictionaryImpl {
+	return &tagDictionaryImpl{TxManager: tx}
 }
 
 // ListTagValues 按维度返回目录去重取值：只过滤 deleted = 0，保留下架节目
-func (d *TagDictionaryImpl) ListTagValues(ctx context.Context, dimension enum.TagDimension) ([]string, error) {
+func (d *tagDictionaryImpl) ListTagValues(ctx context.Context, dimension enum.TagDimension) ([]string, error) {
 	query, err := tagValueQuery(dimension)
 	if err != nil {
 		return nil, err

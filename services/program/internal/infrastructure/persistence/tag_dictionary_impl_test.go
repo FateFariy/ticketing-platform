@@ -15,7 +15,7 @@ import (
 // TestTagDictionary_Genre 验证类型维度用 JSON_TABLE 展开 genres，且只过滤软删
 func TestTagDictionary_Genre(t *testing.T) {
 	db, mock := newTestDB(t)
-	dict := NewTagDictionary(infra.NewTxManager(db))
+	dict := newTagDictionary(infra.NewTxManager(db))
 
 	mock.ExpectQuery(".*").WillReturnRows(sqlmock.NewRows([]string{"tag_value"}).
 		AddRow("话剧").AddRow("音乐剧"))
@@ -40,7 +40,7 @@ func TestTagDictionary_Genre(t *testing.T) {
 // TestTagDictionary_Artist 验证艺人维度用 JSON_TABLE 展开 artists，且只过滤软删
 func TestTagDictionary_Artist(t *testing.T) {
 	db, mock := newTestDB(t)
-	dict := NewTagDictionary(infra.NewTxManager(db))
+	dict := newTagDictionary(infra.NewTxManager(db))
 
 	mock.ExpectQuery(".*").WillReturnRows(sqlmock.NewRows([]string{"tag_value"}).
 		AddRow("周深").AddRow("阿云嘎"))
@@ -62,7 +62,7 @@ func TestTagDictionary_Artist(t *testing.T) {
 // TestTagDictionary_Venue 验证场馆维度按 venue 列去重，且只过滤软删
 func TestTagDictionary_Venue(t *testing.T) {
 	db, mock := newTestDB(t)
-	dict := NewTagDictionary(infra.NewTxManager(db))
+	dict := newTagDictionary(infra.NewTxManager(db))
 
 	mock.ExpectQuery(".*").WillReturnRows(sqlmock.NewRows([]string{"tag_value"}).
 		AddRow("上海大剧院").AddRow("北京音乐厅"))
@@ -84,7 +84,7 @@ func TestTagDictionary_Venue(t *testing.T) {
 // TestTagDictionary_City 验证城市维度按 city 列去重，且只过滤软删、排除空值
 func TestTagDictionary_City(t *testing.T) {
 	db, mock := newTestDB(t)
-	dict := NewTagDictionary(infra.NewTxManager(db))
+	dict := newTagDictionary(infra.NewTxManager(db))
 
 	mock.ExpectQuery(".*").WillReturnRows(sqlmock.NewRows([]string{"tag_value"}).
 		AddRow("上海").AddRow("北京"))
@@ -106,7 +106,7 @@ func TestTagDictionary_City(t *testing.T) {
 // TestTagDictionary_InvalidDimension 验证非法维度不发 SQL 且返回错误
 func TestTagDictionary_InvalidDimension(t *testing.T) {
 	db, mock := newTestDB(t)
-	dict := NewTagDictionary(infra.NewTxManager(db))
+	dict := newTagDictionary(infra.NewTxManager(db))
 
 	if _, err := dict.ListTagValues(context.Background(), enum.TagDimension("unknown")); err == nil {
 		t.Fatal("非法维度应返回错误")
