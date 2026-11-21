@@ -47,16 +47,26 @@ func (c *ProgramClientImpl) SearchPrograms(ctx context.Context, q *vo.ProgramQue
 	return toProgramHits(resp.GetPrograms())
 }
 
-// ListPrograms 按 ID 批量取回节目，用于行为信号的艺人、类型补齐
-func (c *ProgramClientImpl) ListPrograms(ctx context.Context, programIds []int64) ([]*vo.ProgramHit, error) {
-	resp, err := c.client.ListPrograms(ctx, &pb.ListProgramsReq{ProgramIds: programIds})
+// ListProgramAttributes 按 ID 批量取回可归约的节目属性，入参去重、只含已上架，以节目 ID 为 key
+func (c *ProgramClientImpl) ListProgramAttributes(ctx context.Context, programIds []int64) (map[int64]*vo.ProgramHit, error) {
+	resp, err := c.client.ListPrograms(ctx, &pb.ListProgramsReq{ProgramIds: utils.Distinct(programIds)})
 	if err != nil {
 		return nil, common.ErrUnavailable.Wrap(err)
 	}
 	if resp.GetCode() != 0 {
 		return nil, common.NewBizError(int(resp.GetCode()), resp.GetMsg())
 	}
-	return toProgramHits(resp.GetPrograms())
+	hits, err := toProgramHits(resp.GetPrograms())
+	if err != nil {
+		return nil, err
+	}
+	byId := make(map[int64]*vo.ProgramHit, len(hits))
+	for _, hit := range hits {
+		if hit.Listed {
+			byId[hit.ProgramId] = hit
+		}
+	}
+	return byId, nil
 }
 
 // GetProgramDetail 按 ID 查询节目详情，返回含简介全文与实时余量快照的命中

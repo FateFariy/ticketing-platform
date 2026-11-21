@@ -2,6 +2,7 @@ package search
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -9,15 +10,18 @@ import (
 	"github.com/swiftbit/ticketing-platform/services/assistant/internal/domain/model/vo"
 )
 
-// signalFakeWishlist 收藏端口替身
-type signalFakeWishlist struct {
+// signalFakeFavorite 收藏信号来源替身
+type signalFakeFavorite struct {
 	signals *vo.FavoriteSignals
 	delay   time.Duration
+	err     error
+	calls   int
 }
 
-var _ adapter.WishlistClient = (*signalFakeWishlist)(nil)
+var _ adapter.FavoriteSignalSource = (*signalFakeFavorite)(nil)
 
-func (f *signalFakeWishlist) ListWishlist(ctx context.Context, _ int64, _ int) (*vo.FavoriteSignals, error) {
+func (f *signalFakeFavorite) Load(ctx context.Context, _ int64) (*vo.FavoriteSignals, error) {
+	f.calls++
 	if f.delay > 0 {
 		select {
 		case <-time.After(f.delay):
@@ -25,18 +29,24 @@ func (f *signalFakeWishlist) ListWishlist(ctx context.Context, _ int64, _ int) (
 			return nil, ctx.Err()
 		}
 	}
+	if f.err != nil {
+		return nil, f.err
+	}
 	return f.signals, nil
 }
 
-// signalFakeWatch 观看历史端口替身
+// signalFakeWatch 观看历史信号来源替身
 type signalFakeWatch struct {
 	signals *vo.WatchSignals
 	delay   time.Duration
+	err     error
+	calls   int
 }
 
-var _ adapter.WatchHistoryClient = (*signalFakeWatch)(nil)
+var _ adapter.WatchSignalSource = (*signalFakeWatch)(nil)
 
-func (f *signalFakeWatch) ListWatchedPrograms(ctx context.Context, _ int64, _ int) (*vo.WatchSignals, error) {
+func (f *signalFakeWatch) Load(ctx context.Context, _ int64) (*vo.WatchSignals, error) {
+	f.calls++
 	if f.delay > 0 {
 		select {
 		case <-time.After(f.delay):
@@ -44,148 +54,70 @@ func (f *signalFakeWatch) ListWatchedPrograms(ctx context.Context, _ int64, _ in
 			return nil, ctx.Err()
 		}
 	}
+	if f.err != nil {
+		return nil, f.err
+	}
 	return f.signals, nil
 }
 
-// signalFakePrograms 节目属性端口替身
-type signalFakePrograms struct {
-	hits  []*vo.ProgramHit
-	calls int
-}
-
-var _ adapter.ProgramQueryClient = (*signalFakePrograms)(nil)
-
-func (f *signalFakePrograms) SearchPrograms(_ context.Context, _ *vo.ProgramQuery) ([]*vo.ProgramHit, error) {
-	return nil, nil
-}
-
-func (f *signalFakePrograms) ListPrograms(_ context.Context, _ []int64) ([]*vo.ProgramHit, error) {
-	f.calls++
-	return f.hits, nil
-}
-
-func (f *signalFakePrograms) GetProgramDetail(_ context.Context, _ int64) (*vo.ProgramHit, error) {
-	return nil, nil
-}
-
-// signalFakeCache 信号缓存替身
-type signalFakeCache struct {
-	favorite *vo.FavoriteSignals
-	watch    *vo.WatchSignals
-	hit      bool
-	saves    int
-	savedFav *vo.FavoriteSignals
-	savedWch *vo.WatchSignals
-}
-
-var _ adapter.SignalCache = (*signalFakeCache)(nil)
-
-func (f *signalFakeCache) Load(_ context.Context, _ int64) (*vo.FavoriteSignals, *vo.WatchSignals, bool) {
-	if !f.hit {
-		return nil, nil, false
-	}
-	return f.favorite, f.watch, true
-}
-
-func (f *signalFakeCache) Save(_ context.Context, _ int64, favorite *vo.FavoriteSignals, watch *vo.WatchSignals) {
-	f.saves++
-	f.savedFav = favorite
-	f.savedWch = watch
-}
-
-// signalHit 构造带艺人、类型与上架状态的节目
-func signalHit(programId int64, listed bool) *vo.ProgramHit {
-	return &vo.ProgramHit{
-		ProgramId: programId,
-		Listed:    listed,
-		Artists:   []string{"周深"},
-		Genres:    []string{"话剧"},
-	}
-}
-
-// TestSignalLoader_BothAvailable 验证两路并行拉取后按节目归约艺人、类型并回写缓存
+// TestSignalLoader_BothAvailable 验证两路并行加载后各自返回归约结果
 func TestSignalLoader_BothAvailable(t *testing.T) {
-	programs := &signalFakePrograms{hits: []*vo.ProgramHit{signalHit(1, true), signalHit(2, true)}}
-	cache := &signalFakeCache{}
 	loader := NewSignalLoader(
-		&signalFakeWishlist{signals: &vo.FavoriteSignals{ProgramIds: []int64{1}}},
-		&signalFakeWatch{signals: &vo.WatchSignals{ProgramIds: []int64{2}}},
-		programs,
-		cache,
-		0, 0, 0,
+		&signalFakeFavorite{signals: &vo.FavoriteSignals{ProgramIds: []int64{1}, Artists: []string{"周深"}}},
+		&signalFakeWatch{signals: &vo.WatchSignals{ProgramIds: []int64{2}, Genres: []string{"话剧"}}},
+		0,
 	)
-
 	signals := loader.Load(context.Background(), 1001)
 	if signals.Favorite == nil || signals.Watch == nil {
 		t.Fatalf("两路均可用时应返回非 nil 信号: %+v", signals)
 	}
-	if len(signals.Favorite.Artists) != 1 || signals.Favorite.Artists[0] != "周深" {
-		t.Fatalf("收藏艺人未补齐: %+v", signals.Favorite)
-	}
-	if len(signals.Watch.Genres) != 1 || signals.Watch.Genres[0] != "话剧" {
-		t.Fatalf("历史类型未补齐: %+v", signals.Watch)
-	}
-	if programs.calls != 1 || cache.saves != 1 || cache.savedFav == nil || cache.savedWch == nil {
-		t.Fatalf("应合并节目 ID 一次补齐并回写两路缓存: calls=%d saves=%d", programs.calls, cache.saves)
+	if len(signals.Favorite.Artists) != 1 || len(signals.Watch.Genres) != 1 {
+		t.Fatalf("归约结果透传错误: %+v", signals)
 	}
 }
 
-// TestSignalLoader_EmptyListIsAvailable 验证可用但空清单保持非 nil 且不补齐、不误判不可用
+// TestSignalLoader_EmptyListIsAvailable 验证可用但空清单保持非 nil
 func TestSignalLoader_EmptyListIsAvailable(t *testing.T) {
-	programs := &signalFakePrograms{}
-	cache := &signalFakeCache{}
 	loader := NewSignalLoader(
-		&signalFakeWishlist{signals: &vo.FavoriteSignals{ProgramIds: []int64{}}},
+		&signalFakeFavorite{signals: &vo.FavoriteSignals{ProgramIds: []int64{}}},
 		nil,
-		programs,
-		cache,
-		0, 0, 0,
+		0,
 	)
-
 	signals := loader.Load(context.Background(), 1001)
-	if signals.Favorite == nil {
-		t.Fatalf("空清单必须是非 nil 的可用信号")
-	}
-	if len(signals.Favorite.Artists) != 0 || signals.Watch != nil {
-		t.Fatalf("空清单不应补齐出艺人，未配置的一路应为 nil: %+v", signals)
-	}
-	if programs.calls != 0 {
-		t.Fatalf("没有节目 ID 时不应补齐属性，实际调用 %d 次", programs.calls)
-	}
-	if cache.saves != 1 || cache.savedFav == nil || cache.savedWch != nil {
-		t.Fatalf("应只回写可用一路: %+v", cache)
+	if signals.Favorite == nil || len(signals.Favorite.ProgramIds) != 0 || signals.Watch != nil {
+		t.Fatalf("空清单应可用、未配置的一路应为 nil: %+v", signals)
 	}
 }
 
-// TestSignalLoader_OneRouteUnavailable 验证单路不可用不影响另一路
+// TestSignalLoader_OneRouteUnavailable 验证未配置的一路不影响另一路
 func TestSignalLoader_OneRouteUnavailable(t *testing.T) {
-	loader := NewSignalLoader(
-		nil,
-		&signalFakeWatch{signals: &vo.WatchSignals{ProgramIds: []int64{2}}},
-		&signalFakePrograms{hits: []*vo.ProgramHit{signalHit(2, true)}},
-		nil,
-		0, 0, 0,
-	)
-
+	loader := NewSignalLoader(nil, &signalFakeWatch{signals: &vo.WatchSignals{ProgramIds: []int64{2}}}, 0)
 	signals := loader.Load(context.Background(), 1001)
-	if signals.Favorite != nil {
-		t.Fatalf("未配置的收藏路必须为 nil")
+	if signals.Favorite != nil || signals.Watch == nil || len(signals.Watch.ProgramIds) != 1 {
+		t.Fatalf("收藏路应不可用、观看历史路应可用: %+v", signals)
 	}
-	if signals.Watch == nil || len(signals.Watch.ProgramIds) != 1 {
-		t.Fatalf("观看历史路应可用: %+v", signals.Watch)
+}
+
+// TestSignalLoader_SourceErrorIsolated 验证一路来源失败只降级该路
+func TestSignalLoader_SourceErrorIsolated(t *testing.T) {
+	loader := NewSignalLoader(
+		&signalFakeFavorite{err: errors.New("收藏服务不可用")},
+		&signalFakeWatch{signals: &vo.WatchSignals{ProgramIds: []int64{2}}},
+		0,
+	)
+	signals := loader.Load(context.Background(), 1001)
+	if signals.Favorite != nil || signals.Watch == nil {
+		t.Fatalf("失败路应为 nil、另一路应可用: %+v", signals)
 	}
 }
 
 // TestSignalLoader_TimeoutIsolated 验证单路超时按不可用降级且不阻塞另一路
 func TestSignalLoader_TimeoutIsolated(t *testing.T) {
 	loader := NewSignalLoader(
-		&signalFakeWishlist{signals: &vo.FavoriteSignals{ProgramIds: []int64{1}}, delay: 200 * time.Millisecond},
+		&signalFakeFavorite{signals: &vo.FavoriteSignals{ProgramIds: []int64{1}}, delay: 200 * time.Millisecond},
 		&signalFakeWatch{signals: &vo.WatchSignals{ProgramIds: []int64{2}}},
-		&signalFakePrograms{hits: []*vo.ProgramHit{signalHit(2, true)}},
-		nil,
-		0, 0, 30*time.Millisecond,
+		30*time.Millisecond,
 	)
-
 	started := time.Now()
 	signals := loader.Load(context.Background(), 1001)
 	if elapsed := time.Since(started); elapsed > 150*time.Millisecond {
@@ -196,43 +128,16 @@ func TestSignalLoader_TimeoutIsolated(t *testing.T) {
 	}
 }
 
-// TestSignalLoader_CacheHit 验证缓存命中直用且不再访问下游
-func TestSignalLoader_CacheHit(t *testing.T) {
-	cache := &signalFakeCache{
-		hit:      true,
-		favorite: &vo.FavoriteSignals{ProgramIds: []int64{1}},
-		watch:    &vo.WatchSignals{ProgramIds: []int64{2}},
+// TestSignalLoader_ZeroUserSkipsSources 验证用户 ID 为 0 时不加载任何来源
+func TestSignalLoader_ZeroUserSkipsSources(t *testing.T) {
+	favorite := &signalFakeFavorite{signals: &vo.FavoriteSignals{ProgramIds: []int64{1}}}
+	watch := &signalFakeWatch{signals: &vo.WatchSignals{ProgramIds: []int64{2}}}
+	loader := NewSignalLoader(favorite, watch, 0)
+	signals := loader.Load(context.Background(), 0)
+	if signals.Favorite != nil || signals.Watch != nil {
+		t.Fatalf("用户 ID 为 0 应返回空信号: %+v", signals)
 	}
-	programs := &signalFakePrograms{}
-	loader := NewSignalLoader(
-		&signalFakeWishlist{signals: &vo.FavoriteSignals{ProgramIds: []int64{9}}},
-		&signalFakeWatch{signals: &vo.WatchSignals{ProgramIds: []int64{9}}},
-		programs,
-		cache,
-		0, 0, 0,
-	)
-
-	signals := loader.Load(context.Background(), 1001)
-	if signals.Favorite == nil || signals.Favorite.ProgramIds[0] != 1 {
-		t.Fatalf("缓存未生效: %+v", signals)
-	}
-	if programs.calls != 0 || cache.saves != 0 {
-		t.Fatalf("缓存命中不应访问下游或回写: calls=%d saves=%d", programs.calls, cache.saves)
-	}
-}
-
-// TestSignalLoader_DropsUnlisted 验证未上架节目被剔除，可用信号仍是空结构
-func TestSignalLoader_DropsUnlisted(t *testing.T) {
-	loader := &SignalLoader{
-		Wishlist: &signalFakeWishlist{signals: &vo.FavoriteSignals{ProgramIds: []int64{1}}},
-		Programs: &signalFakePrograms{hits: []*vo.ProgramHit{signalHit(1, false)}},
-	}
-
-	signals := loader.Load(context.Background(), 1001)
-	if signals.Favorite == nil {
-		t.Fatalf("可用但无有效节目时应返回非 nil 空结构")
-	}
-	if len(signals.Favorite.ProgramIds) != 0 || len(signals.Favorite.Artists) != 0 {
-		t.Fatalf("未上架节目应被剔除: %+v", signals.Favorite)
+	if favorite.calls != 0 || watch.calls != 0 {
+		t.Errorf("用户 ID 为 0 不应调用来源: favorite=%d watch=%d", favorite.calls, watch.calls)
 	}
 }

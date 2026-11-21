@@ -6,8 +6,20 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alicebob/miniredis/v2"
+	"github.com/redis/go-redis/v9"
+
 	"github.com/swiftbit/ticketing-platform/services/assistant/internal/domain/model/vo"
 )
+
+// newTestRedis 启动 miniredis 并返回指向它的客户端
+func newTestRedis(t *testing.T) (*redis.Client, *miniredis.Miniredis) {
+	t.Helper()
+	mr := miniredis.RunT(t)
+	rdb := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+	t.Cleanup(func() { _ = rdb.Close() })
+	return rdb, mr
+}
 
 // TestAppliedSpecStoreRoundTrip 断言 Key 名、TTL 与生效规格 JSON 往返
 func TestAppliedSpecStoreRoundTrip(t *testing.T) {

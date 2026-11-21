@@ -28,8 +28,8 @@ type ProgramQueryClient interface {
 	// SearchPrograms 按规格检索已上架节目，返回余量快照
 	SearchPrograms(ctx context.Context, q *vo.ProgramQuery) ([]*vo.ProgramHit, error)
 
-	// ListPrograms 按 ID 批量取回节目，用于行为信号的艺人、类型补齐
-	ListPrograms(ctx context.Context, programIds []int64) ([]*vo.ProgramHit, error)
+	// ListProgramAttributes 按 ID 批量取回可归约的节目属性，入参去重、只含已上架，以节目 ID 为 key
+	ListProgramAttributes(ctx context.Context, programIds []int64) (map[int64]*vo.ProgramHit, error)
 
 	// GetProgramDetail 按 ID 查询节目详情，返回含简介全文与实时余量快照的命中
 	GetProgramDetail(ctx context.Context, programId int64) (*vo.ProgramHit, error)
@@ -41,25 +41,16 @@ type TagNormalizer interface {
 	NormalizeTags(ctx context.Context, kind enum.TagKind, values []string) ([][]string, error)
 }
 
-// WishlistClient 收藏清单只读端口，只消费节目 ID
-type WishlistClient interface {
-	// ListWishlist 取用户收藏的节目 ID
-	ListWishlist(ctx context.Context, userId int64, limit int) (*vo.FavoriteSignals, error)
+// FavoriteSignalSource 收藏信号来源：拉取收藏节目并补齐属性后归约
+type FavoriteSignalSource interface {
+	// Load 加载用户的收藏信号，error 表示该路不可用
+	Load(ctx context.Context, userId int64) (*vo.FavoriteSignals, error)
 }
 
-// WatchHistoryClient 观看历史只读端口，由已支付订单推导，只消费节目 ID
-type WatchHistoryClient interface {
-	// ListWatchedPrograms 由已支付订单推导观看历史，只消费节目 ID
-	ListWatchedPrograms(ctx context.Context, userId int64, limit int) (*vo.WatchSignals, error)
-}
-
-// SignalCache 行为信号的会话外缓存：nil 信号表示该路不可用
-type SignalCache interface {
-	// Load 读取缓存，第三个返回值表示是否命中
-	Load(ctx context.Context, userId int64) (*vo.FavoriteSignals, *vo.WatchSignals, bool)
-
-	// Save 回写缓存，不可用的一路传 nil
-	Save(ctx context.Context, userId int64, favorite *vo.FavoriteSignals, watch *vo.WatchSignals)
+// WatchSignalSource 观看历史信号来源：由已支付订单推导节目并补齐属性后归约
+type WatchSignalSource interface {
+	// Load 加载用户的观看历史信号，error 表示该路不可用
+	Load(ctx context.Context, userId int64) (*vo.WatchSignals, error)
 }
 
 // AppliedSpecStore 生效规格的会话级缓存，读写失败只记日志不阻断检索

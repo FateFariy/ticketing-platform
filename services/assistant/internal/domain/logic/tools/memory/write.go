@@ -260,12 +260,10 @@ func (m *Manager) normalizeDrafts(ctx context.Context, drafts PreferenceDrafts) 
 		kind, _ := draft.Slot.TagKind()
 		return kind, draft
 	})
-	kinds := utils.Distinct(
-		utils.Map(eligible, func(draft *PreferenceDraft) enum.TagKind {
-			kind, _ := draft.Slot.TagKind()
-			return kind
-		}),
-		func(kind enum.TagKind) enum.TagKind { return kind },
+	kinds := utils.Distinct(utils.Map(eligible, func(draft *PreferenceDraft) enum.TagKind {
+		kind, _ := draft.Slot.TagKind()
+		return kind
+	}),
 	)
 	outcomes := make(map[string]tagNormalizeOutcome, len(drafts))
 	for _, kind := range kinds {
@@ -348,10 +346,7 @@ func (m *Manager) normalizeForget(ctx context.Context, items []*PreferenceForget
 	groups := utils.GroupBy(scoped, func(entry indexedKind) (enum.TagKind, int) {
 		return entry.kind, entry.index
 	})
-	kinds := utils.Distinct(
-		utils.Map(scoped, func(entry indexedKind) enum.TagKind { return entry.kind }),
-		func(kind enum.TagKind) enum.TagKind { return kind },
-	)
+	kinds := utils.Distinct(utils.Map(scoped, func(entry indexedKind) enum.TagKind { return entry.kind }))
 	for _, kind := range kinds {
 		indexes := groups[kind]
 		values := utils.Map(indexes, func(i int) string { return lookups[i] })

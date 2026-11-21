@@ -187,7 +187,7 @@ func (p *memoryE2EProbe) SearchPrograms(_ context.Context, q *vo.ProgramQuery) (
 	return []*vo.ProgramHit{memoryE2EHit(genre)}, nil
 }
 
-func (p *memoryE2EProbe) ListPrograms(_ context.Context, _ []int64) ([]*vo.ProgramHit, error) {
+func (p *memoryE2EProbe) ListProgramAttributes(_ context.Context, _ []int64) (map[int64]*vo.ProgramHit, error) {
 	return nil, nil
 }
 
@@ -301,7 +301,7 @@ func memoryE2EWeights() *search.RankWeights {
 func newMemoryE2ETool(probe adapter.ProgramQueryClient, reader memory.PreferenceReader) *tools.SearchProgramsTool {
 	orchestrator := search.NewOrchestrator(
 		probe,
-		search.NewSignalLoader(nil, nil, probe, nil, 0, 0, 0),
+		search.NewSignalLoader(nil, nil, 0),
 		&memoryE2EBaseline{data: make(map[string]*vo.AppliedSpec)},
 		reader,
 		nil,

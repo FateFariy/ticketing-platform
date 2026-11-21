@@ -24,7 +24,7 @@ type relaxFakeQuery struct {
 
 var _ interface {
 	SearchPrograms(context.Context, *vo.ProgramQuery) ([]*vo.ProgramHit, error)
-	ListPrograms(context.Context, []int64) ([]*vo.ProgramHit, error)
+	ListProgramAttributes(context.Context, []int64) (map[int64]*vo.ProgramHit, error)
 	GetProgramDetail(context.Context, int64) (*vo.ProgramHit, error)
 } = (*relaxFakeQuery)(nil)
 
@@ -39,7 +39,7 @@ func (f *relaxFakeQuery) SearchPrograms(_ context.Context, q *vo.ProgramQuery) (
 	return f.respond(q)
 }
 
-func (f *relaxFakeQuery) ListPrograms(_ context.Context, _ []int64) ([]*vo.ProgramHit, error) {
+func (f *relaxFakeQuery) ListProgramAttributes(_ context.Context, _ []int64) (map[int64]*vo.ProgramHit, error) {
 	return nil, nil
 }
 

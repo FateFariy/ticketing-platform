@@ -62,7 +62,7 @@ func (f *programSearchFakeQuery) SearchPrograms(_ context.Context, q *vo.Program
 	return hits, nil
 }
 
-func (f *programSearchFakeQuery) ListPrograms(_ context.Context, _ []int64) ([]*vo.ProgramHit, error) {
+func (f *programSearchFakeQuery) ListProgramAttributes(_ context.Context, _ []int64) (map[int64]*vo.ProgramHit, error) {
 	return nil, nil
 }
 
@@ -134,7 +134,7 @@ func (f *programSearchCityQuery) SearchPrograms(_ context.Context, q *vo.Program
 	return []*vo.ProgramHit{hit}, nil
 }
 
-func (f *programSearchCityQuery) ListPrograms(_ context.Context, _ []int64) ([]*vo.ProgramHit, error) {
+func (f *programSearchCityQuery) ListProgramAttributes(_ context.Context, _ []int64) (map[int64]*vo.ProgramHit, error) {
 	return nil, nil
 }
 
@@ -289,7 +289,7 @@ func (e *programSearchEmitter) countOf(name string) int {
 func newProgramSearchTool(query adapter.ProgramQueryClient, metro map[string][]string) *tools.SearchProgramsTool {
 	orchestrator := search.NewOrchestrator(
 		query,
-		search.NewSignalLoader(nil, nil, query, nil, 0, 0, 0),
+		search.NewSignalLoader(nil, nil, 0),
 		newProgramSearchSpecStore(),
 		nil,
 		nil,
@@ -611,7 +611,7 @@ func (f *programSearchThresholdQuery) SearchPrograms(_ context.Context, q *vo.Pr
 	return []*vo.ProgramHit{programSearchHit(1001), programSearchHit(1002), programSearchHit(1003)}, nil
 }
 
-func (f *programSearchThresholdQuery) ListPrograms(_ context.Context, _ []int64) ([]*vo.ProgramHit, error) {
+func (f *programSearchThresholdQuery) ListProgramAttributes(_ context.Context, _ []int64) (map[int64]*vo.ProgramHit, error) {
 	return nil, nil
 }
 

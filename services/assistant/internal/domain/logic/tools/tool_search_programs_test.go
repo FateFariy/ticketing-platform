@@ -36,7 +36,7 @@ func (f *toolFakeQuery) SearchPrograms(_ context.Context, q *vo.ProgramQuery) ([
 	return f.respond(q)
 }
 
-func (f *toolFakeQuery) ListPrograms(_ context.Context, _ []int64) ([]*vo.ProgramHit, error) {
+func (f *toolFakeQuery) ListProgramAttributes(_ context.Context, _ []int64) (map[int64]*vo.ProgramHit, error) {
 	return nil, nil
 }
 
@@ -81,7 +81,7 @@ func newOrchestratorForTest(t *testing.T, query adapter.ProgramQueryClient, metr
 	baseline := &toolFakeBaseline{data: make(map[string]*vo.AppliedSpec)}
 	orchestrator := search.NewOrchestrator(
 		query,
-		search.NewSignalLoader(nil, nil, query, nil, 0, 0, 0),
+		search.NewSignalLoader(nil, nil, 0),
 		baseline,
 		reader,
 		nil,

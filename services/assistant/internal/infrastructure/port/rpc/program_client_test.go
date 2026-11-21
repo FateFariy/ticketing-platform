@@ -187,18 +187,24 @@ func TestProgramClientSearchProgramsMapping(t *testing.T) {
 	}
 }
 
-// TestProgramClientListProgramsMapping 断言批量取回的请求与映射
-func TestProgramClientListProgramsMapping(t *testing.T) {
-	fake := &fakeProgramClient{listResp: &pb.ListProgramsResp{Programs: []*pb.ProgramSummary{newTestProgramHit()}}}
-	hits, err := NewProgramClient(fake).ListPrograms(context.Background(), []int64{34, 35})
+// TestProgramClientListProgramAttributesMapping 断言入参去重、未上架剔除与按 ID 索引的映射
+func TestProgramClientListProgramAttributesMapping(t *testing.T) {
+	unlisted := newTestProgramHit()
+	unlisted.ProgramId = 35
+	unlisted.Listed = 0
+	fake := &fakeProgramClient{listResp: &pb.ListProgramsResp{Programs: []*pb.ProgramSummary{newTestProgramHit(), unlisted}}}
+	byId, err := NewProgramClient(fake).ListProgramAttributes(context.Background(), []int64{34, 34, 35})
 	if err != nil {
-		t.Fatalf("批量取回失败: %v", err)
+		t.Fatalf("批量取回属性失败: %v", err)
 	}
-	if len(fake.listReq.GetProgramIds()) != 2 || fake.listReq.GetProgramIds()[0] != 34 {
-		t.Errorf("批量取回入参错误: %+v", fake.listReq)
+	if got := fake.listReq.GetProgramIds(); len(got) != 2 || got[0] != 34 || got[1] != 35 {
+		t.Errorf("入参应去重且保序: %+v", fake.listReq)
 	}
-	if len(hits) != 1 || hits[0].Name != "暗恋桃花源" || len(hits[0].Categories) != 1 {
-		t.Errorf("批量取回映射错误: %+v", hits)
+	if len(byId) != 1 || byId[34] == nil || byId[34].Name != "暗恋桃花源" || len(byId[34].Categories) != 1 {
+		t.Errorf("属性映射错误: %+v", byId)
+	}
+	if _, ok := byId[35]; ok {
+		t.Errorf("未上架节目不应进入属性 map: %+v", byId)
 	}
 }
 
@@ -218,7 +224,7 @@ func TestProgramClientBizError(t *testing.T) {
 			if tt.client.searchResp != nil {
 				_, err = client.SearchPrograms(context.Background(), &vo.ProgramQuery{})
 			} else {
-				_, err = client.ListPrograms(context.Background(), []int64{1})
+				_, err = client.ListProgramAttributes(context.Background(), []int64{1})
 			}
 			var bizErr *common.BizError
 			if !errors.As(err, &bizErr) {
@@ -245,7 +251,7 @@ func TestProgramClientTransportError(t *testing.T) {
 	if _, err := client.SearchPrograms(context.Background(), &vo.ProgramQuery{}); !errors.As(err, &bizErr) || bizErr.Code != common.ErrUnavailable.Code {
 		t.Errorf("检索传输错误应映射为 %d，实际 %v", common.ErrUnavailable.Code, err)
 	}
-	if _, err := client.ListPrograms(context.Background(), []int64{1}); !errors.As(err, &bizErr) || bizErr.Code != common.ErrUnavailable.Code {
+	if _, err := client.ListProgramAttributes(context.Background(), []int64{1}); !errors.As(err, &bizErr) || bizErr.Code != common.ErrUnavailable.Code {
 		t.Errorf("批量取回传输错误应映射为 %d，实际 %v", common.ErrUnavailable.Code, err)
 	}
 }

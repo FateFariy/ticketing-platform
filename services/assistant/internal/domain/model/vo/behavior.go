@@ -29,19 +29,19 @@ func (s *signals) Empty() bool {
 }
 
 // Reduce 按补齐后的节目归约收藏信号的艺人、类型与节目 ID；可用但无命中时返回空结构
-func (s *signals) Reduce(byId map[int64]*ProgramHit) *FavoriteSignals {
+func (s *signals) Reduce(byId map[int64]*ProgramHit) *signals {
 	if s == nil {
 		return nil
 	}
 	reduced := &signals{ProgramIds: []int64{}, Artists: []string{}, Genres: []string{}}
-	for _, programId := range utils.Distinct(s.ProgramIds, func(id int64) int64 { return id }) {
+	for _, programId := range utils.Distinct(s.ProgramIds) {
 		if hit, ok := byId[programId]; ok {
 			reduced.ProgramIds = append(reduced.ProgramIds, programId)
 			reduced.Artists = append(reduced.Artists, hit.Artists...)
 			reduced.Genres = append(reduced.Genres, hit.Genres...)
 		}
 	}
-	reduced.Artists = utils.Distinct(reduced.Artists, func(value string) string { return value })
-	reduced.Genres = utils.Distinct(reduced.Genres, func(value string) string { return value })
+	reduced.Artists = utils.Distinct(reduced.Artists)
+	reduced.Genres = utils.Distinct(reduced.Genres)
 	return reduced
 }

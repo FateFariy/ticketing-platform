@@ -27,7 +27,7 @@ func (f *fakeProgramDetailQuery) SearchPrograms(_ context.Context, _ *vo.Program
 	return nil, nil
 }
 
-func (f *fakeProgramDetailQuery) ListPrograms(_ context.Context, _ []int64) ([]*vo.ProgramHit, error) {
+func (f *fakeProgramDetailQuery) ListProgramAttributes(_ context.Context, _ []int64) (map[int64]*vo.ProgramHit, error) {
 	return nil, nil
 }
 

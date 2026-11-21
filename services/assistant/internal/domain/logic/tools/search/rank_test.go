@@ -524,17 +524,14 @@ func TestWatchHistoryIntegration_FromPaidOrders(t *testing.T) {
 	hits := []*vo.ProgramHit{hit1, hit2, hit3}
 
 	// --- 场景 1：用户有已支付订单 ---
-	// WatchHistoryClient 返回已支付订单的节目 ID [2]（用户看过节目 2）
-	// Programs 查询补齐节目 2 的艺人「某剧团」、类型「悬疑」（与 hit1、hit3 一致）
+	// 观看历史来源返回已归约信号：看过节目 2，艺人「某剧团」、类型「悬疑」（与 hit1、hit3 一致）
 	{
-		watchClient := &signalFakeWatch{
-			signals: &vo.WatchSignals{ProgramIds: []int64{2}},
-		}
-		// 补齐节目的艺人/类型必须与候选 rankTestHit 一致，才能命中 history()
-		programsClient := &signalFakePrograms{hits: []*vo.ProgramHit{
-			{ProgramId: 2, Listed: true, Artists: []string{"某剧团"}, Genres: []string{"悬疑"}},
+		watchSource := &signalFakeWatch{signals: &vo.WatchSignals{
+			ProgramIds: []int64{2},
+			Artists:    []string{"某剧团"},
+			Genres:     []string{"悬疑"},
 		}}
-		sigLoader := NewSignalLoader(nil, watchClient, programsClient, nil, 0, 0, 0)
+		sigLoader := NewSignalLoader(nil, watchSource, 0)
 		signals := sigLoader.Load(context.Background(), 1001)
 
 		if signals.Watch == nil {
@@ -581,13 +578,11 @@ func TestWatchHistoryIntegration_FromPaidOrders(t *testing.T) {
 	}
 
 	// --- 场景 2：用户无已支付订单 ---
-	// WatchHistoryClient 返回空 ProgramIds（用户所有订单已取消或退款）
+	// 观看历史来源返回空 ProgramIds（用户所有订单已取消或退款）
 	// WatchSignals 应为非 nil 但空结构 → 可用但清单为空 → 权重不归一化
 	{
-		watchClient := &signalFakeWatch{
-			signals: &vo.WatchSignals{ProgramIds: []int64{}},
-		}
-		sigLoader := NewSignalLoader(nil, watchClient, &signalFakePrograms{}, nil, 0, 0, 0)
+		watchSource := &signalFakeWatch{signals: &vo.WatchSignals{ProgramIds: []int64{}}}
+		sigLoader := NewSignalLoader(nil, watchSource, 0)
 		signals := sigLoader.Load(context.Background(), 1002)
 
 		if signals.Watch == nil {

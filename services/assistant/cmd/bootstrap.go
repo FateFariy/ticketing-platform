@@ -10,6 +10,7 @@ import (
 	"github.com/zeromicro/go-zero/rest"
 	"google.golang.org/grpc"
 
+	cachepkg "github.com/swiftbit/ticketing-platform/pkg/cache"
 	"github.com/swiftbit/ticketing-platform/pkg/common"
 	"github.com/swiftbit/ticketing-platform/pkg/infra"
 	"github.com/swiftbit/ticketing-platform/pkg/logx"
@@ -91,35 +92,27 @@ func Build(c *config.Config) (*infra.Server, error) {
 	logx.Infof("[assistant] HTTP 监听地址: %s:%d", c.Http.Host, c.Http.Port)
 
 	// 聚合生命周期组件：进程退出时按逆序关闭各组件
-	components := []infra.LifecycleComponent{infra.CloserComponent(rdb), infra.SqlCloser(db)}
-	components = append(components, infra.CloserComponent(programConn))
-	if userConn != nil {
-		components = append(components, infra.CloserComponent(userConn))
-	}
-	if orderConn != nil {
-		components = append(components, infra.CloserComponent(orderConn))
+	components := []infra.LifecycleComponent{
+		infra.CloserComponent(rdb),
+		infra.SqlCloser(db),
+		infra.CloserComponent(programConn),
+		infra.CloserComponent(userConn),
+		infra.CloserComponent(orderConn),
 	}
 	server := infra.NewServer(httpSrv, nil, components...)
 
 	return server, nil
 }
 
-// optionalClients 把可选连接装配为行为信号端口，连接缺失时对应端口为 nil（该路降级）
-func optionalClients(userConn, orderConn *grpc.ClientConn) *signalClients {
-	clients := &signalClients{}
-	if userConn != nil {
-		clients.wishlist = rpc.NewWishlistClientFromConn(userConn)
-	}
-	if orderConn != nil {
-		clients.watchHistory = rpc.NewWatchHistoryClientFromConn(orderConn)
-	}
-	return clients
+// optionalClients 把可选连接收拢为两路信号来源连接，缺失时对应字段为 nil（该路降级）
+func optionalClients(userConn, orderConn *grpc.ClientConn) *signalConns {
+	return &signalConns{user: userConn, order: orderConn}
 }
 
-// signalClients 行为信号两路可选端口
-type signalClients struct {
-	wishlist     adapter.WishlistClient
-	watchHistory adapter.WatchHistoryClient
+// signalConns 行为信号两路可选连接
+type signalConns struct {
+	user  *grpc.ClientConn
+	order *grpc.ClientConn
 }
 
 // dialOptional 建立可降级连接：地址为空或连接失败只记录日志并返回 nil
@@ -180,26 +173,12 @@ func agentToolNames(searchTool *tools.SearchProgramsTool, detailTool *tools.GetP
 	return names
 }
 
-// parseRankWeights 校验权重并转为领域权重，负数即报错
-func parseRankWeights(conf *config.RankConf) (*search.RankWeights, error) {
-	return &search.RankWeights{
-		Availability: conf.Availability,
-		Favorite:     conf.Favorite,
-		History:      conf.History,
-		Preference:   conf.Preference,
-		Relevance:    conf.Relevance,
-		Repeat:       conf.Repeat,
-		Timing:       conf.Timing,
-	}, nil
-}
-
 // newSearchProgramsTool 装配 search_programs 工具：管理器收口检索流水线，工具只依赖端口；
 // 解析开关关闭时不注入归一端口，行为与未接入解析前一致
 func newSearchProgramsTool(c *config.Config, rdb *redis.Client, programs adapter.ProgramQueryClient,
-	normalizer adapter.TagNormalizer, clients *signalClients,
-	memoryReader memory.PreferenceReader) (*tools.SearchProgramsTool, error) {
-	if clients == nil {
-		clients = &signalClients{}
+	normalizer adapter.TagNormalizer, conns *signalConns, memoryReader memory.PreferenceReader) (*tools.SearchProgramsTool, error) {
+	if conns == nil {
+		conns = &signalConns{}
 	}
 	if !c.Search.NormalizeEnabled {
 		normalizer = nil
@@ -214,9 +193,26 @@ func newSearchProgramsTool(c *config.Config, rdb *redis.Client, programs adapter
 		Timing:       c.Rank.Timing,
 	}
 	now := time.Now
-	signalCache := storage.NewSignalCache(rdb, c.Behavior.CacheTTL)
-	loader := search.NewSignalLoader(clients.wishlist, clients.watchHistory, programs,
-		signalCache, c.Behavior.Limit, c.Behavior.MaxLimit, 0)
+	cacheClient, err := cachepkg.New(c.Redis, cachepkg.Options{
+		Name:   "assistant-signal-cache",
+		Expiry: c.Behavior.CacheTTL,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("初始化行为信号缓存失败: %w", err)
+	}
+	limit := c.Behavior.Limit
+	if c.Behavior.MaxLimit > 0 && limit > c.Behavior.MaxLimit {
+		limit = c.Behavior.MaxLimit
+	}
+	var favorite adapter.FavoriteSignalSource
+	if conns.user != nil {
+		favorite = rpc.NewCachedFavoriteSignalSource(conns.user, programs, limit, cacheClient)
+	}
+	var watch adapter.WatchSignalSource
+	if conns.order != nil {
+		watch = rpc.NewCachedWatchSignalSource(conns.order, programs, limit, cacheClient)
+	}
+	loader := search.NewSignalLoader(favorite, watch, 0)
 	store := storage.NewAppliedSpecStore(rdb, 30*time.Minute)
 	orchestrator := search.NewOrchestrator(programs, loader, store, memoryReader, normalizer, weights, now,
 		c.Relax.DateWidenDays, c.Relax.MetroCities, c.Search.Limit, c.Search.MaxLimit, c.Search.MinResults)
