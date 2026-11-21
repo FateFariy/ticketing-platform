@@ -33,8 +33,7 @@ func NewBizErrorf(code int, format string, args ...any) *BizError {
 	return &BizError{Code: code, Msg: fmt.Sprintf(format, args...)}
 }
 
-// FromCode 将跨服务透传的 (code, msg) 还原为 BizError
-// 用在 gRPC 调用方把下游 Resp{Code, Msg} 转回业务错误时
+// FromCode 按下游返回的业务码与消息构造错误，用于跨服务业务错误原样上抛
 func FromCode(code int, msg string) *BizError {
 	return &BizError{Code: code, Msg: msg}
 }
@@ -54,6 +53,14 @@ func (e *BizError) Format(args ...any) *BizError {
 	}
 }
 
+// Wrap 以 err 包装为同码业务错误，返回副本避免污染哨兵；err 为 nil 时返回 nil
+func (e *BizError) Wrap(err error) *BizError {
+	if err == nil {
+		return nil
+	}
+	return &BizError{Code: e.Code, Msg: e.Msg, Err: err}
+}
+
 // Is 按错误码判等，使 errors.Is 能比较 Format 产出的副本与哨兵
 func (e *BizError) Is(target error) bool {
 	if e == nil {
@@ -71,10 +78,7 @@ func (e *BizError) Is(target error) bool {
 
 // WrapErr 将底层原始错误包装为带业务码的错误；err 为 nil 时返回 nil
 func WrapErr(code int, msg string, err error) *BizError {
-	if err == nil {
-		return nil
-	}
-	return &BizError{Code: code, Msg: msg, Err: err}
+	return NewBizError(code, msg).Wrap(err)
 }
 
 // AsBizError 把任意 error 尝试转为 *BizError；失败时返回带 ErrInternal 码的封装
@@ -87,4 +91,11 @@ func AsBizError(err error) *BizError {
 		return be
 	}
 	return WrapErr(ErrInternal.Code, "服务内部错误："+err.Error(), err)
+}
+
+// CodeMsg 把任意 error 归一为 (code, msg) 用于响应；
+// 内部经 AsBizError 处理，非 *BizError 会被包装为 ErrInternal
+func CodeMsg(err error) (int32, string) {
+	be := AsBizError(err)
+	return int32(be.Code), be.Msg
 }

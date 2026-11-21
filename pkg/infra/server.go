@@ -2,7 +2,7 @@
 // 只暴露构造函数，不暴露全局变量；每个构造函数失败即返回 error（Must 构造为 panic）
 //
 // 文件分工：server.go 聚合与 HTTP/gRPC 入站、grpc.go 出站客户端、
-// redis.go Redis 客户端、mysql.go GORM 连接、tx_manager.go 事务、shard_manager.go 分片占位
+// redis.go Redis 客户端、mysql.go GORM 连接、tx_manager.go 事务
 //
 // HTTP 侧：go-zero rest.Server（配置 + middleware 生态）
 // gRPC 侧：go-zero zrpc.RpcServer（直连模式，不依赖 Etcd）
@@ -18,6 +18,8 @@ import (
 	"github.com/zeromicro/go-zero/zrpc"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/reflection"
+
+	"github.com/swiftbit/ticketing-platform/pkg/utils"
 )
 
 // LifecycleComponent 可由 Server 统一启停的组件（消费者、周期任务等）
@@ -56,17 +58,14 @@ type Server struct {
 
 // NewServer 构造聚合 Server rest.Server / zrpc.RpcServer 中可给 nil
 func NewServer(httpSrv *rest.Server, rpcSrv *zrpc.RpcServer, components ...LifecycleComponent) *Server {
-	s := &Server{HTTP: httpSrv, RPC: rpcSrv}
-	for _, c := range components {
-		if c != nil {
-			s.components = append(s.components, c)
-		}
+	return &Server{
+		HTTP:       httpSrv,
+		RPC:        rpcSrv,
+		components: utils.CloneNonNil(components),
 	}
-	return s
 }
 
 // Start 注册关停监听后启动组件、gRPC，最后阻塞于 HTTP
-// 纯 gRPC 场景阻塞等待 proc 关停信号
 func (s *Server) Start() {
 	// 组件按传入顺序启动，关停按相反顺序执行：后启动的先停
 	for _, c := range s.components {

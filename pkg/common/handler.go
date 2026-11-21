@@ -13,7 +13,7 @@ func BindHandler[Req any, Resp any](method func(context.Context, *Req) (*Resp, e
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req Req
 		if err := httpx.Parse(r, &req); err != nil {
-			Response(w, nil, WrapErr(ErrInvalidParam.Code, ErrInvalidParam.Msg, err))
+			Response(w, nil, ErrInvalidParam.Wrap(err))
 			return
 		}
 		resp, err := method(r.Context(), &req)

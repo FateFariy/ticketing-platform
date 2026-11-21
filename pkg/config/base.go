@@ -4,6 +4,7 @@ package config
 
 import (
 	"flag"
+	"log"
 	"time"
 
 	"github.com/zeromicro/go-zero/core/conf"
@@ -15,13 +16,18 @@ import (
 
 // LoadConfig 从 YAML 加载配置到 c
 // -f flag 覆盖 defaultPath；默认路径用于测试与非显式调用场景
-// conf.MustLoad 在 YAML 非法或路径不存在时会 panic，由 Build 期直接终止进程（fail-fast）
+// YAML 非法、路径不存在或校验失败时直接终止进程（fail-fast）
 func LoadConfig(c any, defaultPath string) {
 	configFile := flag.String("f", defaultPath, "the config file")
 	if !flag.Parsed() {
 		flag.Parse()
 	}
 	conf.MustLoad(*configFile, c, conf.UseEnv())
+	if v, ok := c.(interface{ Validate() error }); ok {
+		if err := v.Validate(); err != nil {
+			log.Fatalf("配置校验失败: %v", err)
+		}
+	}
 }
 
 // BaseConfig 各服务共享的基础配置块
@@ -46,5 +52,4 @@ type GrpcConf struct {
 	OrderAddr   string `json:",optional"` // 订单服务地址
 	PayAddr     string `json:",optional"` // 支付服务地址
 	UserAddr    string `json:",optional"` // 用户服务地址
-	JobAddr     string `json:",optional"` // 任务服务地址
 }
