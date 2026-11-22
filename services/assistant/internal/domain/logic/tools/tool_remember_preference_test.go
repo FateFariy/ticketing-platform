@@ -69,7 +69,7 @@ func TestRememberPreference_BatchWritten(t *testing.T) {
 	if manager.calls != 1 || manager.userId != 1001 || len(manager.drafts) != 3 {
 		t.Fatalf("批量写入入参不符: calls=%d userId=%d drafts=%d", manager.calls, manager.userId, len(manager.drafts))
 	}
-	if manager.drafts[0].Slot != enum.SlotGenrePrefer || manager.drafts[0].Value != " 悬疑 " ||
+	if manager.drafts[0].Slot != enum.SlotGenrePrefer || manager.drafts[0].Value != "悬疑" ||
 		manager.drafts[0].Polarity != enum.PreferencePolarityPrefer {
 		t.Fatalf("首条写入内容不符: %+v", manager.drafts[0])
 	}

@@ -3,7 +3,7 @@ package llm
 import (
 	"context"
 
-	openai "github.com/cloudwego/eino-ext/components/model/openai"
+	"github.com/cloudwego/eino-ext/components/model/openai"
 	"github.com/cloudwego/eino/components/model"
 	"github.com/cloudwego/eino/schema"
 
@@ -13,14 +13,14 @@ import (
 // newOpenAIChatModel 以 OpenAI 兼容协议构造指定模型名的客户端
 func newOpenAIChatModel(ctx context.Context, c *config.LLMConf, modelName string) (model.BaseModel[*schema.Message], error) {
 	return openai.NewChatModel(ctx, &openai.ChatModelConfig{
-		APIKey:      c.APIKey,
-		BaseURL:     c.BaseURL,
-		Model:       modelName,
-		Timeout:     c.Timeout,
-		Temperature: c.Temperature,
-		TopP:        c.TopP,
-		MaxTokens:   intPtrOf(c.MaxTokens),
-		ExtraFields: thinkingExtraFields(c.Think),
+		APIKey:              c.APIKey,
+		BaseURL:             c.BaseURL,
+		Model:               modelName,
+		Timeout:             c.Timeout,
+		Temperature:         c.Temperature,
+		TopP:                c.TopP,
+		MaxCompletionTokens: intPtrOf(c.MaxTokens),
+		ExtraFields:         thinkingExtraFields(c.Think),
 	})
 }
 

@@ -59,7 +59,7 @@ var preferenceTagProjections = map[enum.Slot]preferenceTagProjection{
 
 // loadPreferences 按用户读取最近偏好；读取失败记录日志并返回 nil
 func (m *Manager) loadPreferences(ctx context.Context, userId int64) UserPreferences {
-	preferences, err := m.preferences.ListUserPreferenceByUser(ctx, userId, preferenceRecallLimit)
+	preferences, err := m.repo.ListUserPreferenceByUser(ctx, userId, preferenceRecallLimit)
 	if err != nil {
 		logx.Errorf("读取用户 %d 偏好失败: %v", userId, err)
 		return nil

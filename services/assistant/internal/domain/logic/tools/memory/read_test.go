@@ -169,15 +169,6 @@ func TestTags_ProjectsSixSlots(t *testing.T) {
 	}
 }
 
-// projectTestTagText 把标签渲染为「kind:value/polarity/source」，便于整体比较
-func projectTestTagText(tags []vo.TagCondition) []string {
-	texts := make([]string, 0, len(tags))
-	for _, tag := range tags {
-		texts = append(texts, string(tag.Kind)+":"+tag.Value+"/"+string(tag.Polarity)+"/"+string(tag.Source))
-	}
-	return texts
-}
-
 // TestProject_MapsSixSlots 逐键断言六个记忆槽位的维度、极性与来源
 func TestProject_MapsSixSlots(t *testing.T) {
 	cases := []struct {
@@ -195,7 +186,7 @@ func TestProject_MapsSixSlots(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			tags := UserPreferences([]*entity.UserPreference{{Slot: c.slot, Value: "值"}}).project()
-			got := projectTestTagText(tags)
+			got := recallTestTagText(tags)
 			if len(got) != 1 || got[0] != c.want {
 				t.Fatalf("投影不符: got %v, want [%s]", got, c.want)
 			}
@@ -238,7 +229,7 @@ func TestProject_KeepsInputOrder(t *testing.T) {
 		"genre:悬疑/include/memory",
 		"genre:恐怖/exclude/memory",
 	}
-	got := projectTestTagText(UserPreferences(facts).project())
+	got := recallTestTagText(UserPreferences(facts).project())
 	if len(got) != len(want) {
 		t.Fatalf("投影条数不符: got %v, want %v", got, want)
 	}
@@ -284,7 +275,7 @@ func TestRecallBlock_PrefersContent(t *testing.T) {
 // TestProject_UsesCanonicalValue 验证检索投影始终使用规范值而非用户原话
 func TestProject_UsesCanonicalValue(t *testing.T) {
 	facts := []*entity.UserPreference{{Slot: enum.SlotGenrePrefer, Value: "悬疑", Content: "悬疑剧"}}
-	got := projectTestTagText(UserPreferences(facts).project())
+	got := recallTestTagText(UserPreferences(facts).project())
 	want := []string{"genre:悬疑/include/memory"}
 	if len(got) != 1 || got[0] != want[0] {
 		t.Fatalf("投影应使用规范值: got %v, want %v", got, want)

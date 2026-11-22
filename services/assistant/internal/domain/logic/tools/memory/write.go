@@ -51,6 +51,13 @@ type PreferenceWriteResult struct {
 	Reason  string    // 失败原因，空表示成功
 }
 
+// writeItem 单条写入在各阶段累加的状态
+type writeItem struct {
+	result  *PreferenceWriteResult // 对应逐项结果
+	outcome tagNormalizeOutcome    // 归一结果
+	failed  bool                   // 落库是否失败
+}
+
 // PreferenceForgetResult 单条遗忘结果
 type PreferenceForgetResult struct {
 	Slot         enum.Slot // 记忆槽位
@@ -94,10 +101,7 @@ func (u UserPreferences) matchFort(slot enum.Slot, value string) (*entity.UserPr
 // 非法槽位、未命中、归一不可用与落库失败只标记该项，不影响同批其余条目。
 func (m *Manager) Write(ctx context.Context, userId int64, drafts []*PreferenceDraft) []*PreferenceWriteResult {
 	results := utils.Map(drafts, func(draft *PreferenceDraft) *PreferenceWriteResult {
-		return &PreferenceWriteResult{
-			Slot:  draft.Slot,
-			Value: utils.Trim(draft.Value),
-		}
+		return &PreferenceWriteResult{Slot: draft.Slot, Value: utils.Trim(draft.Value)}
 	})
 	if len(drafts) == 0 {
 		return results
@@ -109,19 +113,21 @@ func (m *Manager) Write(ctx context.Context, userId int64, drafts []*PreferenceD
 		}
 		return results
 	}
+	items := make([]*writeItem, len(drafts))
 	for i, draft := range drafts {
-		if draft == nil || !draft.Slot.IsMemorySlot() {
+		items[i] = &writeItem{result: results[i]}
+		if !draft.Slot.IsMemorySlot() {
 			results[i].Reason = PreferenceWriteReasonInvalidSlot
 		}
 	}
 	sanitized := PreferenceDrafts(drafts).Sanitize()
 	normalized := m.normalizeDrafts(ctx, sanitized)
-	hits := utils.Map(
+	writes := utils.Map(
 		utils.Filter(sanitized, func(draft *PreferenceDraft) bool {
 			return normalized[draft.Key()].write
 		}),
-		func(draft *PreferenceDraft) *PreferenceDraft {
-			return &PreferenceDraft{
+		func(draft *PreferenceDraft) *resolveWrite {
+			return &resolveWrite{
 				Slot:     draft.Slot,
 				Value:    normalized[draft.Key()].value,
 				Polarity: draft.Polarity,
@@ -129,23 +135,32 @@ func (m *Manager) Write(ctx context.Context, userId int64, drafts []*PreferenceD
 			}
 		},
 	)
-	failures := m.resolve(ctx, userId, hits)
-	for _, result := range results {
-		if result.Reason != "" {
+	failures := m.resolve(ctx, userId, writes)
+	for _, item := range items {
+		if item.result.Reason != "" {
 			continue
 		}
-		outcome, ok := normalized[(&PreferenceDraft{Slot: result.Slot, Value: result.Value}).Key()]
+		item.outcome = normalized[draftKey(item.result.Slot, item.result.Value)]
+		if item.outcome.write {
+			item.failed = failures[draftKey(item.result.Slot, item.outcome.value)] != nil
+		}
+	}
+	for _, item := range items {
+		if item.result.Reason != "" {
+			continue
+		}
+		result := item.result
 		switch {
-		case !ok || result.Value == "":
+		case result.Value == "":
 			result.Reason = PreferenceWriteReasonNotMatched
-		case outcome.failed:
+		case item.outcome.failed:
 			result.Reason = PreferenceWriteReasonWriteFailed
-		case !outcome.write:
+		case !item.outcome.write:
 			result.Reason = PreferenceWriteReasonNotMatched
-		case failures[(&PreferenceDraft{Slot: result.Slot, Value: outcome.value}).Key()] != nil:
+		case item.failed:
 			result.Reason = PreferenceWriteReasonWriteFailed
 		default:
-			result.Value = outcome.value
+			result.Value = item.outcome.value
 			result.Written = true
 		}
 	}
@@ -185,7 +200,7 @@ func (m *Manager) Forget(ctx context.Context, userId int64, items []*PreferenceF
 	}
 	stock := UserPreferences{}
 	if needStock {
-		preferences, err := m.preferences.ListUserPreferenceByUser(ctx, userId, preferenceForgetScan)
+		preferences, err := m.repo.ListUserPreferenceByUser(ctx, userId, preferenceForgetScan)
 		if err != nil {
 			logx.Errorf("读取用户 %d 偏好失败: %v", userId, err)
 			for _, result := range results {
@@ -201,7 +216,7 @@ func (m *Manager) Forget(ctx context.Context, userId int64, items []*PreferenceF
 			continue
 		}
 		if result.Value == "" {
-			deleted, err := m.preferences.DeleteUserPreference(ctx, userId, result.Slot, "")
+			deleted, err := m.repo.DeleteUserPreference(ctx, userId, result.Slot, "")
 			if err != nil {
 				result.Reason = PreferenceForgetReasonDeleteFailed
 				logx.Errorf("清空记忆槽位失败 slot=%s: %v", result.Slot, err)
@@ -218,7 +233,7 @@ func (m *Manager) Forget(ctx context.Context, userId int64, items []*PreferenceF
 		if target == nil {
 			continue
 		}
-		deleted, err := m.preferences.DeleteUserPreference(ctx, userId, target.Slot, target.Value)
+		deleted, err := m.repo.DeleteUserPreference(ctx, userId, target.Slot, target.Value)
 		if err != nil {
 			result.Reason = PreferenceForgetReasonDeleteFailed
 			logx.Errorf("删除记忆偏好失败 slot=%s value=%s: %v", target.Slot, target.Value, err)
@@ -243,49 +258,78 @@ type tagNormalizeOutcome struct {
 	failed bool   // 归一不可用，按写入失败处理
 }
 
-// normalizeDrafts 按标签维度批量归一：同维度只调用一次归一端口；
-// 该维度报错时同维度全部标记失败，不影响其他维度。有候选时取相似度最高的规范值；
-// 无候选时正向槽位不写入、负向槽位保留原值；缺少归一端口时全部保留原值。
-func (m *Manager) normalizeDrafts(ctx context.Context, drafts PreferenceDrafts) map[string]tagNormalizeOutcome {
-	if m == nil || m.normalizer == nil {
-		return utils.MapBy(drafts, func(draft *PreferenceDraft) (string, tagNormalizeOutcome) {
-			return draft.Key(), tagNormalizeOutcome{value: draft.Value, write: true}
-		})
+// normalizeEntry 单条待归一取值
+type normalizeEntry struct {
+	index int          // 在 entries 切片中的位置
+	kind  enum.TagKind // 标签维度
+	value string       // 待归一取值
+}
+
+// normalizeOutcome 单条取值的归一候选，failed 表示该维度调用失败
+type normalizeOutcome struct {
+	candidates []string // 规范候选，空表示无候选
+	failed     bool     // 该维度归一调用失败
+}
+
+// normalizeByKind 按标签维度批量归一，返回与入参等长的候选；
+// 同维度只调用一次归一端口，调用失败或候选数不符时该维度标记 failed；
+// 缺少归一端口时以请求原值作为唯一候选。
+func (m *Manager) normalizeByKind(ctx context.Context, entries []*normalizeEntry) []*normalizeOutcome {
+	outcomes := make([]*normalizeOutcome, len(entries))
+	if m.normalizer == nil {
+		for i, entry := range entries {
+			outcomes[i] = &normalizeOutcome{candidates: []string{entry.value}}
+		}
+		return outcomes
 	}
+	groups := utils.GroupBy(entries, func(entry *normalizeEntry) (enum.TagKind, *normalizeEntry) {
+		return entry.kind, entry
+	})
+	kinds := utils.Distinct(utils.Map(entries, func(entry *normalizeEntry) enum.TagKind { return entry.kind }))
+	for _, kind := range kinds {
+		group := groups[kind]
+		values := utils.Map(group, func(entry *normalizeEntry) string { return entry.value })
+		candidates, err := m.normalizer.NormalizeTags(ctx, kind, values)
+		if err != nil || len(candidates) != len(values) {
+			logx.Errorf("记忆归一失败 kind=%s values=%v: %v", kind, values, err)
+			for _, entry := range group {
+				outcomes[entry.index] = &normalizeOutcome{failed: true}
+			}
+			continue
+		}
+		for i, entry := range group {
+			outcomes[entry.index] = &normalizeOutcome{candidates: candidates[i]}
+		}
+	}
+	return outcomes
+}
+
+// normalizeDrafts 按标签维度批量归一：有候选取相似度最高的规范值；
+// 无候选时正向槽位不写入、负向槽位保留原值；归一失败标记该项失败。
+func (m *Manager) normalizeDrafts(ctx context.Context, drafts PreferenceDrafts) map[string]tagNormalizeOutcome {
 	eligible := utils.Filter(drafts, func(draft *PreferenceDraft) bool {
 		_, ok := draft.Slot.TagKind()
 		return ok
 	})
-	groups := utils.GroupBy(eligible, func(draft *PreferenceDraft) (enum.TagKind, *PreferenceDraft) {
+	entries := make([]*normalizeEntry, len(eligible))
+	for i, draft := range eligible {
 		kind, _ := draft.Slot.TagKind()
-		return kind, draft
-	})
-	kinds := utils.Distinct(utils.Map(eligible, func(draft *PreferenceDraft) enum.TagKind {
-		kind, _ := draft.Slot.TagKind()
-		return kind
-	}),
-	)
+		entries[i] = &normalizeEntry{index: i, kind: kind, value: draft.Value}
+	}
+	candidates := m.normalizeByKind(ctx, entries)
 	outcomes := make(map[string]tagNormalizeOutcome, len(drafts))
-	for _, kind := range kinds {
-		group := groups[kind]
-		values := utils.Map(group, func(draft *PreferenceDraft) string { return draft.Value })
-		candidates, err := m.normalizer.NormalizeTags(ctx, kind, values)
-		if err != nil || len(candidates) != len(values) {
-			logx.Errorf("记忆归一失败 kind=%s values=%v: %v", kind, values, err)
-			for _, draft := range group {
-				outcomes[draft.Key()] = tagNormalizeOutcome{failed: true}
+	for i, draft := range eligible {
+		outcome := candidates[i]
+		key := draft.Key()
+		switch {
+		case outcome.failed:
+			outcomes[key] = tagNormalizeOutcome{failed: true}
+		case len(outcome.candidates) == 0:
+			if polarity, ok := draft.Slot.Polarity(); ok && polarity == enum.PreferencePolarityAvoid {
+				outcomes[key] = tagNormalizeOutcome{value: draft.Value, write: true}
 			}
-			continue
-		}
-		for i, draft := range group {
-			key := draft.Key()
-			if len(candidates[i]) == 0 {
-				if polarity, ok := draft.Slot.Polarity(); ok && polarity == enum.PreferencePolarityAvoid {
-					outcomes[key] = tagNormalizeOutcome{value: draft.Value, write: true}
-				}
-				continue
-			}
-			outcomes[key] = tagNormalizeOutcome{value: candidates[i][0], write: true}
+		default:
+			outcomes[key] = tagNormalizeOutcome{value: outcome.candidates[0], write: true}
 		}
 	}
 	return outcomes
@@ -293,15 +337,12 @@ func (m *Manager) normalizeDrafts(ctx context.Context, drafts PreferenceDrafts) 
 
 // resolve 执行消解计划：逐条落库，再删除对立槽位的同值条目；
 // 返回按（槽位, 取值）索引的写入错误，单条失败不回滚同批其余条目，删除失败只记日志
-func (m *Manager) resolve(ctx context.Context, userId int64, drafts PreferenceDrafts) map[string]error {
-	plan := drafts.resolvePlan()
+func (m *Manager) resolve(ctx context.Context, userId int64, writes []*resolveWrite) map[string]error {
+	plan := planWrites(writes)
 	failures := make(map[string]error, len(plan.upserts))
 	for _, write := range plan.upserts {
-		schema, ok := write.Slot.Schema()
-		if !ok {
-			continue
-		}
-		err := m.preferences.UpsertUserPreference(ctx, &entity.UserPreference{
+		schema, _ := write.Slot.Schema()
+		err := m.repo.UpsertUserPreference(ctx, &entity.UserPreference{
 			PreferenceId: m.newId(),
 			UserId:       userId,
 			Schema:       string(schema),
@@ -311,28 +352,22 @@ func (m *Manager) resolve(ctx context.Context, userId int64, drafts PreferenceDr
 			Content:      write.Content,
 		})
 		if err != nil {
-			failures[(&PreferenceDraft{Slot: write.Slot, Value: write.Value}).Key()] = fmt.Errorf("写入用户偏好 slot=%s value=%s: %w", write.Slot, write.Value, err)
+			failures[draftKey(write.Slot, write.Value)] = fmt.Errorf("写入用户偏好 slot=%s value=%s: %w", write.Slot, write.Value, err)
 		}
 	}
 	for _, target := range plan.deletes {
-		if _, err := m.preferences.DeleteUserPreference(ctx, userId, target.Slot, target.Value); err != nil {
+		if _, err := m.repo.DeleteUserPreference(ctx, userId, target.Slot, target.Value); err != nil {
 			logx.Errorf("记忆反极性删除失败 slot=%s value=%s: %v", target.Slot, target.Value, err)
 		}
 	}
 	return failures
 }
 
-// normalizeForget 按槽位族批量归一遗忘取值，返回与入参等长的匹配值；归一不可用、零候选或缺少归一端口时退化为请求原值
+// normalizeForget 按维度批量归一遗忘取值，返回与入参等长的匹配值；归一失败、零候选或缺少归一端口时退化为请求原值
 func (m *Manager) normalizeForget(ctx context.Context, items []*PreferenceForgetInput, results []*PreferenceForgetResult) []string {
 	lookups := utils.Map(results, func(result *PreferenceForgetResult) string { return result.Value })
-	if m.normalizer == nil {
-		return lookups
-	}
-	type indexedKind struct {
-		index int          // 入参下标
-		kind  enum.TagKind // 标签维度
-	}
-	scoped := make([]indexedKind, 0, len(items))
+	entries := make([]*normalizeEntry, 0, len(items))
+	origins := make([]int, 0, len(items))
 	for i, item := range items {
 		if lookups[i] == "" {
 			continue
@@ -341,26 +376,15 @@ func (m *Manager) normalizeForget(ctx context.Context, items []*PreferenceForget
 		if !ok {
 			continue
 		}
-		scoped = append(scoped, indexedKind{index: i, kind: kind})
+		entries = append(entries, &normalizeEntry{index: len(entries), kind: kind, value: lookups[i]})
+		origins = append(origins, i)
 	}
-	groups := utils.GroupBy(scoped, func(entry indexedKind) (enum.TagKind, int) {
-		return entry.kind, entry.index
-	})
-	kinds := utils.Distinct(utils.Map(scoped, func(entry indexedKind) enum.TagKind { return entry.kind }))
-	for _, kind := range kinds {
-		indexes := groups[kind]
-		values := utils.Map(indexes, func(i int) string { return lookups[i] })
-		candidates, err := m.normalizer.NormalizeTags(ctx, kind, values)
-		if err != nil || len(candidates) != len(values) {
-			logx.Errorf("记忆遗忘归一失败 kind=%s values=%v: %v", kind, values, err)
+	outcomes := m.normalizeByKind(ctx, entries)
+	for i, outcome := range outcomes {
+		if outcome.failed || len(outcome.candidates) == 0 {
 			continue
 		}
-		for at, i := range indexes {
-			if len(candidates[at]) == 0 {
-				continue
-			}
-			lookups[i] = candidates[at][0]
-		}
+		lookups[origins[i]] = outcome.candidates[0]
 	}
 	return lookups
 }

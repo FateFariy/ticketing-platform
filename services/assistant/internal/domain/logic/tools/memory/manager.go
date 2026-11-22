@@ -8,9 +8,9 @@ import (
 
 // Manager 记忆管理器：实现读取、投影、写入与遗忘契约
 type Manager struct {
-	preferences adapter.UserPreferenceRepository // 偏好仓储
-	normalizer  adapter.TagNormalizer            // 标签归一端口，nil 表示归一不可用
-	newId       func() string                    // 偏好 ID 生成器，缺省用 UUID
+	repo       adapter.UserPreferenceRepository // 偏好仓储
+	normalizer adapter.TagNormalizer            // 标签归一端口，nil 表示归一不可用
+	newId      func() string                    // 偏好 ID 生成器，缺省用 UUID
 }
 
 var (
@@ -18,16 +18,16 @@ var (
 	_ PreferenceWriter = (*Manager)(nil)
 )
 
-// NewManager 构造记忆管理器，偏好仓储缺失属于装配期错误；
+// NewManager 构造记忆管理器，偏好仓储等必选依赖由装配入口保证非 nil；
 // newId 为 nil 时缺省使用 UUID，normalizer 为 nil 时写入保留原值
-func NewManager(preferences adapter.UserPreferenceRepository, normalizer adapter.TagNormalizer,
+func NewManager(repo adapter.UserPreferenceRepository, normalizer adapter.TagNormalizer,
 	newId func() string) *Manager {
 	if newId == nil {
 		newId = utils.GenerateUUIDWithoutHyphen
 	}
 	return &Manager{
-		preferences: preferences,
-		normalizer:  normalizer,
-		newId:       newId,
+		repo:       repo,
+		normalizer: normalizer,
+		newId:      newId,
 	}
 }

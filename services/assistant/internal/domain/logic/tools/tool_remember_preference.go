@@ -69,7 +69,7 @@ func (t *RememberPreferenceTool) Invoke(ctx context.Context, in *RememberPrefere
 		polarity, _ := slot.Polarity()
 		return &memory.PreferenceDraft{
 			Slot:     slot,
-			Value:    item.Value,
+			Value:    utils.Trim(item.Value),
 			Polarity: polarity,
 		}
 	})

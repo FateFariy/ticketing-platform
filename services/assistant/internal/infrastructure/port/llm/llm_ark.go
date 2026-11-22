@@ -3,7 +3,7 @@ package llm
 import (
 	"context"
 
-	ark "github.com/cloudwego/eino-ext/components/model/ark"
+	"github.com/cloudwego/eino-ext/components/model/ark"
 	"github.com/cloudwego/eino/components/model"
 	"github.com/cloudwego/eino/schema"
 	arkmodel "github.com/volcengine/volcengine-go-sdk/service/arkruntime/model"

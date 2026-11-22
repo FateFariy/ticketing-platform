@@ -179,92 +179,90 @@ func TestNormalizeDrafts_NilNormalizer(t *testing.T) {
 	}
 }
 
-// TestBuildResolvePlan 表驱动覆盖四条消解规则
+// TestBuildResolvePlan 表驱动覆盖消解计划的归并、极性覆盖与越界槽位跳过规则
 func TestBuildResolvePlan(t *testing.T) {
 	cases := []struct {
 		name        string
-		drafts      []*PreferenceDraft
-		wantUpserts []resolveWrite
-		wantDeletes []resolveDelete
+		writes      []*resolveWrite
+		wantUpserts []*resolveWrite
+		wantDeletes []*resolveDelete
 	}{
 		{
 			name: "同值同极性只写一次",
-			drafts: []*PreferenceDraft{
-				testDraft(enum.SlotGenrePrefer, "悬疑", enum.PreferencePolarityPrefer),
-				testDraft(enum.SlotGenrePrefer, " 悬疑 ", enum.PreferencePolarityPrefer),
-			},
-			wantUpserts: []resolveWrite{
+			writes: []*resolveWrite{
+				{Slot: enum.SlotGenrePrefer, Value: "悬疑", Polarity: enum.PreferencePolarityPrefer},
 				{Slot: enum.SlotGenrePrefer, Value: "悬疑", Polarity: enum.PreferencePolarityPrefer},
 			},
-			wantDeletes: []resolveDelete{
+			wantUpserts: []*resolveWrite{
+				{Slot: enum.SlotGenrePrefer, Value: "悬疑", Polarity: enum.PreferencePolarityPrefer},
+			},
+			wantDeletes: []*resolveDelete{
 				{Slot: enum.SlotGenreAvoid, Value: "悬疑"},
 			},
 		},
 		{
 			name: "同值反极性覆盖并删对立槽位",
-			drafts: []*PreferenceDraft{
-				testDraft(enum.SlotGenreAvoid, "悬疑", enum.PreferencePolarityAvoid),
-			},
-			wantUpserts: []resolveWrite{
+			writes: []*resolveWrite{
 				{Slot: enum.SlotGenreAvoid, Value: "悬疑", Polarity: enum.PreferencePolarityAvoid},
 			},
-			wantDeletes: []resolveDelete{
+			wantUpserts: []*resolveWrite{
+				{Slot: enum.SlotGenreAvoid, Value: "悬疑", Polarity: enum.PreferencePolarityAvoid},
+			},
+			wantDeletes: []*resolveDelete{
 				{Slot: enum.SlotGenrePrefer, Value: "悬疑"},
 			},
 		},
 		{
 			name: "同槽位新值只新增且不删除同槽既有值",
-			drafts: []*PreferenceDraft{
-				testDraft(enum.SlotGenrePrefer, "悬疑", enum.PreferencePolarityPrefer),
-				testDraft(enum.SlotGenrePrefer, "话剧", enum.PreferencePolarityPrefer),
-			},
-			wantUpserts: []resolveWrite{
+			writes: []*resolveWrite{
 				{Slot: enum.SlotGenrePrefer, Value: "悬疑", Polarity: enum.PreferencePolarityPrefer},
 				{Slot: enum.SlotGenrePrefer, Value: "话剧", Polarity: enum.PreferencePolarityPrefer},
 			},
-			wantDeletes: []resolveDelete{
+			wantUpserts: []*resolveWrite{
+				{Slot: enum.SlotGenrePrefer, Value: "悬疑", Polarity: enum.PreferencePolarityPrefer},
+				{Slot: enum.SlotGenrePrefer, Value: "话剧", Polarity: enum.PreferencePolarityPrefer},
+			},
+			wantDeletes: []*resolveDelete{
 				{Slot: enum.SlotGenreAvoid, Value: "悬疑"},
 				{Slot: enum.SlotGenreAvoid, Value: "话剧"},
 			},
 		},
 		{
 			name: "先正向后负向同值只保留最后一条",
-			drafts: []*PreferenceDraft{
-				testDraft(enum.SlotGenrePrefer, "悬疑", enum.PreferencePolarityPrefer),
-				testDraft(enum.SlotGenreAvoid, "悬疑", enum.PreferencePolarityAvoid),
-			},
-			wantUpserts: []resolveWrite{
+			writes: []*resolveWrite{
+				{Slot: enum.SlotGenrePrefer, Value: "悬疑", Polarity: enum.PreferencePolarityPrefer},
 				{Slot: enum.SlotGenreAvoid, Value: "悬疑", Polarity: enum.PreferencePolarityAvoid},
 			},
-			wantDeletes: []resolveDelete{
+			wantUpserts: []*resolveWrite{
+				{Slot: enum.SlotGenreAvoid, Value: "悬疑", Polarity: enum.PreferencePolarityAvoid},
+			},
+			wantDeletes: []*resolveDelete{
 				{Slot: enum.SlotGenrePrefer, Value: "悬疑"},
 			},
 		},
 		{
 			name: "先负向后正向同值只保留最后一条",
-			drafts: []*PreferenceDraft{
-				testDraft(enum.SlotVenueAvoid, "上海大剧院", enum.PreferencePolarityAvoid),
-				testDraft(enum.SlotVenuePrefer, "上海大剧院", enum.PreferencePolarityPrefer),
-			},
-			wantUpserts: []resolveWrite{
+			writes: []*resolveWrite{
+				{Slot: enum.SlotVenueAvoid, Value: "上海大剧院", Polarity: enum.PreferencePolarityAvoid},
 				{Slot: enum.SlotVenuePrefer, Value: "上海大剧院", Polarity: enum.PreferencePolarityPrefer},
 			},
-			wantDeletes: []resolveDelete{
+			wantUpserts: []*resolveWrite{
+				{Slot: enum.SlotVenuePrefer, Value: "上海大剧院", Polarity: enum.PreferencePolarityPrefer},
+			},
+			wantDeletes: []*resolveDelete{
 				{Slot: enum.SlotVenueAvoid, Value: "上海大剧院"},
 			},
 		},
 		{
-			name: "越界槽位空取值与非法极性不产出计划",
-			drafts: []*PreferenceDraft{
-				testDraft(enum.SlotCity, "上海", enum.PreferencePolarityPrefer),
-				testDraft(enum.SlotGenrePrefer, "  ", enum.PreferencePolarityPrefer),
-				testDraft(enum.SlotGenrePrefer, "话剧", enum.PreferencePolarity(enum.TagPolarityInclude)),
+			name: "越界槽位不产出计划",
+			writes: []*resolveWrite{
+				{Slot: enum.SlotCity, Value: "上海", Polarity: enum.PreferencePolarityPrefer},
 			},
 		},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			plan := PreferenceDrafts(c.drafts).resolvePlan()
+			plan := planWrites(c.writes)
 			if !reflect.DeepEqual(plan.upserts, c.wantUpserts) {
 				t.Fatalf("写入计划不符:\n got  %+v\n want %+v", plan.upserts, c.wantUpserts)
 			}
@@ -279,10 +277,10 @@ func TestBuildResolvePlan(t *testing.T) {
 func TestResolve_ExecutePlan(t *testing.T) {
 	repo := &memoryFakeRepo{}
 	manager := NewManager(repo, nil, func() string { return "pid-1" })
-	drafts := []*PreferenceDraft{
-		testDraft(enum.SlotGenrePrefer, "话剧", enum.PreferencePolarityPrefer),
+	writes := []*resolveWrite{
+		{Slot: enum.SlotGenrePrefer, Value: "话剧", Polarity: enum.PreferencePolarityPrefer},
 	}
-	failures := manager.resolve(context.Background(), 1001, drafts)
+	failures := manager.resolve(context.Background(), 1001, writes)
 	if len(failures) != 0 {
 		t.Fatalf("消解不应产生失败: %+v", failures)
 	}
@@ -307,10 +305,10 @@ func TestResolve_ExecutePlan(t *testing.T) {
 func TestResolve_WriteErrorKeepsGoing(t *testing.T) {
 	repo := &memoryFakeRepo{upsertErr: errors.New("db down")}
 	manager := NewManager(repo, nil, func() string { return "pid" })
-	failures := manager.resolve(context.Background(), 1001, []*PreferenceDraft{
-		testDraft(enum.SlotGenrePrefer, "话剧", enum.PreferencePolarityPrefer),
+	failures := manager.resolve(context.Background(), 1001, []*resolveWrite{
+		{Slot: enum.SlotGenrePrefer, Value: "话剧", Polarity: enum.PreferencePolarityPrefer},
 	})
-	if failures[testDraft(enum.SlotGenrePrefer, "话剧", enum.PreferencePolarityPrefer).Key()] == nil {
+	if failures[draftKey(enum.SlotGenrePrefer, "话剧")] == nil {
 		t.Fatal("写入失败应返回逐项错误")
 	}
 	if len(repo.deletes) != 1 {

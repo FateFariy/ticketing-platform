@@ -5,32 +5,36 @@ import (
 	"github.com/swiftbit/ticketing-platform/services/assistant/internal/domain/model/enum"
 )
 
-// PreferenceDraft 单条记忆偏好的写入内容，含槽位、取值、极性与用户原话
+// PreferenceDraft 单条记忆偏好的写入内容，含槽位、取值与极性
 type PreferenceDraft struct {
 	Slot     enum.Slot               `json:"slot"`     // 记忆槽位
 	Value    string                  `json:"value"`    // 偏好取值
 	Polarity enum.PreferencePolarity `json:"polarity"` // 偏好极性
-	Content  string                  // 归一前的用户原话，空表示与取值相同
+}
+
+// draftKey 以（槽位, 取值）生成索引键
+func draftKey(slot enum.Slot, value string) string {
+	return string(slot) + "\x00" + value
 }
 
 // Key 以（槽位, 取值）生成索引键，用于逐项结果索引
 func (d *PreferenceDraft) Key() string {
-	return string(d.Slot) + "\x00" + d.Value
+	return draftKey(d.Slot, d.Value)
 }
 
 // PreferenceDrafts 偏好草案集合，承载写入前的白名单过滤与去重
 type PreferenceDrafts []*PreferenceDraft
 
-// Sanitize 过滤越界槽位、空取值与非法极性，并按（槽位, 取值）去重保留最后一条
+// Sanitize 去首尾空白，过滤越界槽位、空取值与非法极性，并按（槽位, 取值）去重保留最后一条
 func (d PreferenceDrafts) Sanitize() PreferenceDrafts {
-	normalized := utils.Map(d, func(draft *PreferenceDraft) *PreferenceDraft {
+	trimmed := utils.Map(d, func(draft *PreferenceDraft) *PreferenceDraft {
 		return &PreferenceDraft{
 			Slot:     draft.Slot,
 			Value:    utils.Trim(draft.Value),
 			Polarity: draft.Polarity,
 		}
 	})
-	valid := utils.Filter(normalized, func(draft *PreferenceDraft) bool {
+	valid := utils.Filter(trimmed, func(draft *PreferenceDraft) bool {
 		return draft.Value != "" && draft.Slot.IsMemorySlot() && draft.Polarity.IsValid()
 	})
 	return utils.DistinctKeepLast(valid, func(draft *PreferenceDraft) string { return draft.Key() })
@@ -52,45 +56,27 @@ type resolveDelete struct {
 
 // resolvePlan 一次写入的冲突消解计划：先写后删，删除 0 行按成功处理
 type resolvePlan struct {
-	upserts []resolveWrite
-	deletes []resolveDelete
+	upserts []*resolveWrite
+	deletes []*resolveDelete
 }
 
-// mergePolarity 按（槽位族, 规范值）归并，同一规范值出现相反极性时只保留入参顺序中最后一条
-func (d PreferenceDrafts) mergePolarity() PreferenceDrafts {
-	normalized := utils.Map(d, func(draft *PreferenceDraft) *PreferenceDraft {
-		return &PreferenceDraft{
-			Slot:     draft.Slot,
-			Value:    utils.Trim(draft.Value),
-			Polarity: draft.Polarity,
-			Content:  draft.Content,
-		}
-	})
-	valid := utils.Filter(normalized, func(draft *PreferenceDraft) bool {
-		if draft.Value == "" || !draft.Polarity.IsValid() {
-			return false
-		}
-		schema, ok := draft.Slot.Schema()
-		if !ok {
-			return false
-		}
-		_, _, ok = schema.Slots()
-		return ok
-	})
-	return utils.DistinctKeepLast(valid, func(draft *PreferenceDraft) string {
-		schema, _ := draft.Slot.Schema()
-		return string(schema) + "\x00" + draft.Value
-	})
+// writeSchemaKey 以（槽位族, 规范值）生成归并键
+func writeSchemaKey(slot enum.Slot, value string) string {
+	schema, _ := slot.Schema()
+	return string(schema) + "\x00" + value
 }
 
-// resolvePlan 按槽位与取值生成消解计划：
-// 先按（槽位族, 规范值）归并，同一规范值出现相反极性时只保留入参中最后一条，不生成互删；
-// 同值同极性只写一次；写入任一极性时清理对立槽位的同值条目（即极性反转覆盖，删除 0 行按成功）；
+// planWrites 按（槽位族, 规范值）归并写入项并生成消解计划：
+// 同一规范值出现相反极性时只保留入参中最后一条，不生成互删；
+// 写入任一极性时清理对立槽位的同值条目（即极性反转覆盖，删除 0 行按成功）；
 // 同槽位新值只新增，不删除同槽既有值
-func (d PreferenceDrafts) resolvePlan() *resolvePlan {
+func planWrites(writes []*resolveWrite) *resolvePlan {
 	plan := &resolvePlan{}
-	for _, draft := range d.mergePolarity() {
-		schema, ok := draft.Slot.Schema()
+	merged := utils.DistinctKeepLast(writes, func(write *resolveWrite) string {
+		return writeSchemaKey(write.Slot, write.Value)
+	})
+	for _, write := range merged {
+		schema, ok := write.Slot.Schema()
 		if !ok {
 			continue
 		}
@@ -98,17 +84,12 @@ func (d PreferenceDrafts) resolvePlan() *resolvePlan {
 		if !ok {
 			continue
 		}
-		plan.upserts = append(plan.upserts, resolveWrite{
-			Slot:     draft.Slot,
-			Value:    draft.Value,
-			Polarity: draft.Polarity,
-			Content:  draft.Content,
-		})
-		switch draft.Slot {
+		plan.upserts = append(plan.upserts, write)
+		switch write.Slot {
 		case prefer:
-			plan.deletes = append(plan.deletes, resolveDelete{Slot: avoid, Value: draft.Value})
+			plan.deletes = append(plan.deletes, &resolveDelete{Slot: avoid, Value: write.Value})
 		case avoid:
-			plan.deletes = append(plan.deletes, resolveDelete{Slot: prefer, Value: draft.Value})
+			plan.deletes = append(plan.deletes, &resolveDelete{Slot: prefer, Value: write.Value})
 		}
 	}
 	return plan
