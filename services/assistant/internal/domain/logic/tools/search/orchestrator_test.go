@@ -24,7 +24,7 @@ func runSearchTestSpec() *SearchSpec {
 func TestOrchestrator_RunSearchThreshold(t *testing.T) {
 	tests := []struct {
 		name        string
-		metro       map[string][]string
+		hotCities   []string
 		respond     func(*vo.ProgramQuery) ([]*vo.ProgramHit, error)
 		wantCalls   int
 		wantOutcome string
@@ -66,8 +66,8 @@ func TestOrchestrator_RunSearchThreshold(t *testing.T) {
 			wantPassed:  3,
 		},
 		{
-			name:  "放宽耗尽",
-			metro: map[string][]string{"上海": {"苏州"}},
+			name:      "放宽耗尽",
+			hotCities: []string{"苏州"},
 			respond: func(q *vo.ProgramQuery) ([]*vo.ProgramHit, error) {
 				if q.City == "苏州" {
 					return nil, nil
@@ -76,7 +76,7 @@ func TestOrchestrator_RunSearchThreshold(t *testing.T) {
 			},
 			wantCalls:   5,
 			wantOutcome: vo.RelaxOutcomeExhausted,
-			wantDims:    []string{relaxGenrePreference, relaxCityRing},
+			wantDims:    []string{relaxGenrePreference, relaxHotCities},
 			wantPassed:  2,
 		},
 	}
@@ -87,7 +87,7 @@ func TestOrchestrator_RunSearchThreshold(t *testing.T) {
 			orchestrator := &Orchestrator{
 				query:          query,
 				filter:         NewConstraintFilter(),
-				relaxer:        NewRelaxer(3, testCase.metro),
+				relaxer:        NewRelaxer(3, testCase.hotCities),
 				searchLimit:    20,
 				searchMaxLimit: 50,
 				minResults:     3,

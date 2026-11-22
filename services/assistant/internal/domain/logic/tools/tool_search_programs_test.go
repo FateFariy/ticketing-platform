@@ -75,7 +75,7 @@ func toolTestWeights() *search.RankWeights {
 }
 
 // newOrchestratorForTest 组装检索推荐编排者；reader 为记忆读取端口替身
-func newOrchestratorForTest(t *testing.T, query adapter.ProgramQueryClient, metro map[string][]string,
+func newOrchestratorForTest(t *testing.T, query adapter.ProgramQueryClient, hotCities []string,
 	reader memory.PreferenceReader) (*search.Orchestrator, *toolFakeBaseline) {
 	t.Helper()
 	baseline := &toolFakeBaseline{data: make(map[string]*vo.AppliedSpec)}
@@ -88,7 +88,7 @@ func newOrchestratorForTest(t *testing.T, query adapter.ProgramQueryClient, metr
 		toolTestWeights(),
 		func() time.Time { return toolTestNow },
 		3,
-		metro,
+		hotCities,
 		20,
 		50,
 		3,
@@ -96,9 +96,9 @@ func newOrchestratorForTest(t *testing.T, query adapter.ProgramQueryClient, metr
 	return orchestrator, baseline
 }
 
-// newToolForTest 组装检索工具，metro 为城市圈配置
-func newToolForTest(t *testing.T, query adapter.ProgramQueryClient, metro map[string][]string) (*SearchProgramsTool, *toolFakeBaseline) {
-	orchestrator, baseline := newOrchestratorForTest(t, query, metro, nil)
+// newToolForTest 组装检索工具，hotCities 为热门城市池配置
+func newToolForTest(t *testing.T, query adapter.ProgramQueryClient, hotCities []string) (*SearchProgramsTool, *toolFakeBaseline) {
+	orchestrator, baseline := newOrchestratorForTest(t, query, hotCities, nil)
 	tool := NewSearchProgramsTool(orchestrator)
 	return tool, baseline
 }
@@ -210,7 +210,7 @@ func TestSearchPrograms_RelaxationSteps(t *testing.T) {
 		}
 		return []*vo.ProgramHit{toolHit(2, nil, nil), toolHit(3, nil, nil), toolHit(4, nil, nil)}, nil
 	}}
-	tool, _ := newToolForTest(t, query, map[string][]string{"上海": {"苏州"}})
+	tool, _ := newToolForTest(t, query, []string{"苏州"})
 
 	in := &SearchProgramsInput{
 		City: "上海",

@@ -15,7 +15,7 @@ import (
 
 var relaxTestNow = time.Date(2026, 7, 1, 10, 0, 0, 0, time.FixedZone("UTC+8", 8*60*60))
 
-// relaxFakeQuery 记录每次检索入参并按入参返回结果，支持城市圈并发查询
+// relaxFakeQuery 记录每次检索入参并按入参返回结果，支持热门城市并发查询
 type relaxFakeQuery struct {
 	mu      sync.Mutex
 	queries []*vo.ProgramQuery
@@ -115,15 +115,46 @@ func relaxStepDims(steps []*vo.RelaxStep) []string {
 	return dims
 }
 
+// TestSearchPlan_AllowedCities 验证允许城市按规格城市与查询城市集合派生
+func TestSearchPlan_AllowedCities(t *testing.T) {
+	tests := []struct {
+		name string
+		plan *SearchPlan
+		want []string
+	}{
+		{
+			name: "未指定城市",
+			plan: &SearchPlan{Spec: &SearchSpec{}},
+		},
+		{
+			name: "指定城市",
+			plan: &SearchPlan{Spec: &SearchSpec{City: "上海市", CityMatch: "上海"}, QueryCities: []string{"上海"}},
+			want: []string{"上海"},
+		},
+		{
+			name: "热门城市放宽后",
+			plan: &SearchPlan{Spec: &SearchSpec{City: "上海"}, QueryCities: []string{"上海", "苏州", "嘉兴"}},
+			want: []string{"上海", "苏州", "嘉兴"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := tt.plan.allowedCities(); !slices.Equal(got, tt.want) {
+				t.Fatalf("允许城市不符: got %v want %v", got, tt.want)
+			}
+		})
+	}
+}
+
 // TestRelaxer_DateWindowFirst 验证时间窗达到阈值即停，步骤记录前后通过数与放宽后的绝对时间
 func TestRelaxer_DateWindowFirst(t *testing.T) {
 	query := &relaxFakeQuery{respond: func(_ *vo.ProgramQuery) ([]*vo.ProgramHit, error) {
 		return relaxHits(1, 2, 3), nil
 	}}
-	relaxer := NewRelaxer(3, map[string][]string{"上海": {"苏州"}})
+	relaxer := NewRelaxer(3, []string{"苏州"})
 
 	result := relaxer.Apply(context.Background(), &SearchPlan{
-		Spec: relaxSpec(), AllowedCities: []string{"上海"}, PageSize: 20,
+		Spec: relaxSpec(), QueryCities: []string{"上海"}, PageSize: 20,
 	}, query, NewConstraintFilter(), relaxTestNow, 3, 1)
 
 	if result.Outcome != vo.RelaxOutcomeMet {
@@ -147,11 +178,11 @@ func TestRelaxer_DateWindowFirst(t *testing.T) {
 		t.Fatalf("默认查询城市应为规格城市，实际 %q", calls[0].City)
 	}
 	if !slices.Equal(result.AllowedCities, []string{"上海"}) {
-		t.Fatalf("未放宽城市圈时允许城市应不变，实际 %v", result.AllowedCities)
+		t.Fatalf("未放宽热门城市时允许城市应不变，实际 %v", result.AllowedCities)
 	}
 }
 
-// TestRelaxer_IncrementalAndSkip 验证后一步基于前一步、城市圈多城并发且合并去重
+// TestRelaxer_IncrementalAndSkip 验证后一步基于前一步、热门城市多城并发且合并去重
 func TestRelaxer_IncrementalAndSkip(t *testing.T) {
 	query := &relaxFakeQuery{respond: func(q *vo.ProgramQuery) ([]*vo.ProgramHit, error) {
 		if q.City == "苏州" || q.City == "嘉兴" {
@@ -159,20 +190,20 @@ func TestRelaxer_IncrementalAndSkip(t *testing.T) {
 		}
 		return nil, nil
 	}}
-	relaxer := NewRelaxer(3, map[string][]string{"上海": {"苏州", "嘉兴"}})
+	relaxer := NewRelaxer(3, []string{"苏州", "嘉兴"})
 
 	result := relaxer.Apply(context.Background(), &SearchPlan{
-		Spec: relaxSpec(), AllowedCities: []string{"上海"}, PageSize: 20,
+		Spec: relaxSpec(), QueryCities: []string{"上海"}, PageSize: 20,
 	}, query, NewConstraintFilter(), relaxTestNow, 3, 0)
 
-	want := []string{relaxDateWindow, relaxGenrePreference, relaxCityRing}
+	want := []string{relaxDateWindow, relaxGenrePreference, relaxHotCities}
 	if dims := relaxStepDims(result.Steps); !slices.Equal(dims, want) {
 		t.Fatalf("放宽维度不符: got %v want %v", dims, want)
 	}
 	if result.Outcome != vo.RelaxOutcomeMet {
-		t.Fatalf("城市圈达到阈值应为 met，实际 %q", result.Outcome)
+		t.Fatalf("热门城市达到阈值应为 met，实际 %q", result.Outcome)
 	}
-	// 时间窗与类型各一次单城重查，城市圈一次并发主城 + 两个邻城
+	// 时间窗与类型各一次单城重查，热门城市一次并发原城市 + 两个热门城市
 	if calls := query.calls(); len(calls) != 5 {
 		t.Fatalf("应重查五次，实际 %d", len(calls))
 	}
@@ -187,18 +218,18 @@ func TestRelaxer_IncrementalAndSkip(t *testing.T) {
 	if slices.ContainsFunc(genreCall.IncludeTags, func(tag vo.TagCondition) bool { return tag.Kind == enum.TagKindGenre }) {
 		t.Fatalf("第二步应去掉类型 include 标签: %+v", genreCall.IncludeTags)
 	}
-	// 两个邻城返回同一节目，合并后按节目 ID 去重
+	// 两个热门城市返回同一节目，合并后按节目 ID 去重
 	if len(result.Passed) != 3 {
-		t.Fatalf("城市圈合并应按节目 ID 去重，实际 %d 条", len(result.Passed))
+		t.Fatalf("热门城市合并应按节目 ID 去重，实际 %d 条", len(result.Passed))
 	}
 	if result.Steps[2].Before != 0 || result.Steps[2].After != 3 {
-		t.Fatalf("城市圈前后通过数不符: %+v", result.Steps[2])
+		t.Fatalf("热门城市前后通过数不符: %+v", result.Steps[2])
 	}
 	if !slices.Equal(result.Steps[2].Cities, []string{"上海", "苏州", "嘉兴"}) {
-		t.Fatalf("城市集合应主城在前: %+v", result.Steps[2].Cities)
+		t.Fatalf("城市集合应原城市在前: %+v", result.Steps[2].Cities)
 	}
 	if !slices.Contains(result.AllowedCities, "苏州") || !slices.Contains(result.AllowedCities, "嘉兴") {
-		t.Fatalf("城市圈未扩展: %v", result.AllowedCities)
+		t.Fatalf("热门城市未扩展: %v", result.AllowedCities)
 	}
 }
 
@@ -217,7 +248,7 @@ func relaxGenreCall(calls []*vo.ProgramQuery) *vo.ProgramQuery {
 // TestRelaxer_SkipWhenNotApplicable 验证无时间窗、无类型 include、无城市时没有任何可用维度
 func TestRelaxer_SkipWhenNotApplicable(t *testing.T) {
 	query := &relaxFakeQuery{}
-	relaxer := NewRelaxer(3, map[string][]string{"上海": {"苏州"}})
+	relaxer := NewRelaxer(3, nil)
 
 	result := relaxer.Apply(context.Background(), &SearchPlan{
 		Spec: &SearchSpec{}, PageSize: 20,
@@ -238,7 +269,7 @@ func TestRelaxer_SkipWhenNotApplicable(t *testing.T) {
 func TestRelaxer_DateWidenDisabled(t *testing.T) {
 	query := &relaxFakeQuery{}
 	result := NewRelaxer(0, nil).Apply(context.Background(), &SearchPlan{
-		Spec: relaxSpec(), AllowedCities: []string{"上海"}, PageSize: 20,
+		Spec: relaxSpec(), QueryCities: []string{"上海"}, PageSize: 20,
 	}, query, NewConstraintFilter(), relaxTestNow, 3, 0)
 
 	if dims := relaxStepDims(result.Steps); !slices.Equal(dims, []string{relaxGenrePreference}) {
@@ -257,10 +288,10 @@ func TestRelaxer_BudgetAndExcludeKept(t *testing.T) {
 	query := &relaxFakeQuery{respond: func(_ *vo.ProgramQuery) ([]*vo.ProgramHit, error) {
 		return []*vo.ProgramHit{hit}, nil
 	}}
-	relaxer := NewRelaxer(3, map[string][]string{"上海": {"苏州"}})
+	relaxer := NewRelaxer(3, []string{"苏州"})
 
 	result := relaxer.Apply(context.Background(), &SearchPlan{
-		Spec: relaxSpec(), AllowedCities: []string{"上海"}, PageSize: 20,
+		Spec: relaxSpec(), QueryCities: []string{"上海"}, PageSize: 20,
 	}, query, NewConstraintFilter(), relaxTestNow, 3, 0)
 
 	if len(result.Passed) != 0 {
@@ -280,7 +311,7 @@ func TestRelaxer_QueryError(t *testing.T) {
 		return nil, errors.New("下游不可用")
 	}}
 	result := NewRelaxer(3, nil).Apply(context.Background(), &SearchPlan{
-		Spec: relaxSpec(), AllowedCities: []string{"上海"}, PageSize: 20,
+		Spec: relaxSpec(), QueryCities: []string{"上海"}, PageSize: 20,
 	}, query, NewConstraintFilter(), relaxTestNow, 3, 0)
 
 	if dims := relaxStepDims(result.Steps); !slices.Equal(dims, []string{relaxDateWindow}) {
@@ -294,29 +325,31 @@ func TestRelaxer_QueryError(t *testing.T) {
 	}
 }
 
-// TestRelaxer_CityRingSkipsUnconfiguredCity 验证本轮城市未配置为主城时不放宽城市圈
-func TestRelaxer_CityRingSkipsUnconfiguredCity(t *testing.T) {
+// TestRelaxer_HotCitiesAppliesToAnyCity 验证任何查询城市都扩展到热门城市池，原城市保留在最前
+func TestRelaxer_HotCitiesAppliesToAnyCity(t *testing.T) {
 	query := &relaxFakeQuery{}
-	spec := relaxSpec()
-	spec.City = "北京"
-	relaxer := NewRelaxer(3, map[string][]string{"上海": {"苏州", "嘉兴"}})
+	relaxer := NewRelaxer(0, []string{"上海", "广州"})
 
 	result := relaxer.Apply(context.Background(), &SearchPlan{
-		Spec: spec, AllowedCities: []string{"北京"}, PageSize: 20,
+		Spec: &SearchSpec{City: "北京"}, QueryCities: []string{"北京"}, PageSize: 20,
 	}, query, NewConstraintFilter(), relaxTestNow, 3, 0)
 
-	if slices.Contains(relaxStepDims(result.Steps), relaxCityRing) {
-		t.Fatalf("未配置主城不应放宽城市圈，实际 %v", relaxStepDims(result.Steps))
+	if dims := relaxStepDims(result.Steps); !slices.Equal(dims, []string{relaxHotCities}) {
+		t.Fatalf("任何城市都应放宽热门城市，实际 %v", dims)
 	}
-	for _, call := range query.calls() {
-		if call.City != "北京" {
-			t.Fatalf("查询城市应保持原城市，实际 %q", call.City)
-		}
+	if want := []string{"北京", "上海", "广州"}; !slices.Equal(result.Steps[0].Cities, want) {
+		t.Fatalf("原城市应在热门城市前: %v", result.Steps[0].Cities)
+	}
+	if want := []string{"北京", "上海", "广州"}; !slices.Equal(result.AllowedCities, want) {
+		t.Fatalf("允许城市应同步扩展: %v", result.AllowedCities)
+	}
+	if calls := query.calls(); len(calls) != 3 {
+		t.Fatalf("应检索原城市与两个热门城市，实际 %d 次", len(calls))
 	}
 }
 
-// TestRelaxer_CityRingPartialFailure 验证城市圈部分城市失败时跳过失败城市继续返回邻城结果
-func TestRelaxer_CityRingPartialFailure(t *testing.T) {
+// TestRelaxer_HotCitiesPartialFailure 验证热门城市部分城市失败时跳过失败城市继续返回热门城市结果
+func TestRelaxer_HotCitiesPartialFailure(t *testing.T) {
 	neighborHit := relaxHit(9, []string{"话剧"}, time.Date(2026, 7, 4, 19, 30, 0, 0, relaxTestNow.Location()))
 	neighborHit.City = "嘉兴"
 	query := &relaxFakeQuery{respond: func(q *vo.ProgramQuery) ([]*vo.ProgramHit, error) {
@@ -328,35 +361,35 @@ func TestRelaxer_CityRingPartialFailure(t *testing.T) {
 		}
 		return nil, nil
 	}}
-	relaxer := NewRelaxer(3, map[string][]string{"上海": {"苏州", "嘉兴"}})
+	relaxer := NewRelaxer(3, []string{"苏州", "嘉兴"})
 
 	result := relaxer.Apply(context.Background(), &SearchPlan{
-		Spec: &SearchSpec{City: "上海"}, AllowedCities: []string{"上海"}, PageSize: 20,
+		Spec: &SearchSpec{City: "上海"}, QueryCities: []string{"上海"}, PageSize: 20,
 	}, query, NewConstraintFilter(), relaxTestNow, 3, 0)
 
-	if dims := relaxStepDims(result.Steps); !slices.Equal(dims, []string{relaxCityRing}) {
-		t.Fatalf("部分城市失败仍应记录城市圈步骤，实际 %v", dims)
+	if dims := relaxStepDims(result.Steps); !slices.Equal(dims, []string{relaxHotCities}) {
+		t.Fatalf("部分城市失败仍应记录热门城市步骤，实际 %v", dims)
 	}
 	if result.Steps[0].Before != 0 || result.Steps[0].After != 1 {
-		t.Fatalf("城市圈前后通过数不符: %+v", result.Steps[0])
+		t.Fatalf("热门城市前后通过数不符: %+v", result.Steps[0])
 	}
 	if len(result.Passed) != 1 || result.Passed[0].ProgramId != 9 {
-		t.Fatalf("应返回成功邻城的节目，实际 %+v", result.Passed)
+		t.Fatalf("应返回成功热门城市的节目，实际 %+v", result.Passed)
 	}
 	if result.Outcome != vo.RelaxOutcomeExhausted {
 		t.Fatalf("未达到阈值应为 exhausted，实际 %q", result.Outcome)
 	}
 }
 
-// TestRelaxer_CityRingAllFailed 验证城市圈全部城市失败时视为该步未应用
-func TestRelaxer_CityRingAllFailed(t *testing.T) {
+// TestRelaxer_HotCitiesAllFailed 验证热门城市全部城市失败时视为该步未应用
+func TestRelaxer_HotCitiesAllFailed(t *testing.T) {
 	query := &relaxFakeQuery{respond: func(_ *vo.ProgramQuery) ([]*vo.ProgramHit, error) {
 		return nil, errors.New("下游不可用")
 	}}
-	relaxer := NewRelaxer(3, map[string][]string{"上海": {"苏州"}})
+	relaxer := NewRelaxer(3, []string{"苏州"})
 
 	result := relaxer.Apply(context.Background(), &SearchPlan{
-		Spec: &SearchSpec{City: "上海"}, AllowedCities: []string{"上海"}, PageSize: 20,
+		Spec: &SearchSpec{City: "上海"}, QueryCities: []string{"上海"}, PageSize: 20,
 	}, query, NewConstraintFilter(), relaxTestNow, 3, 0)
 
 	if len(result.Steps) != 0 {
@@ -366,12 +399,12 @@ func TestRelaxer_CityRingAllFailed(t *testing.T) {
 		t.Fatalf("存在可用但失败的维度应为 exhausted，实际 %q", result.Outcome)
 	}
 	if len(query.calls()) != 2 {
-		t.Fatalf("应对主城与邻城各检索一次，实际 %d 次", len(query.calls()))
+		t.Fatalf("应对原城市与热门城市各检索一次，实际 %d 次", len(query.calls()))
 	}
 }
 
-// TestRelaxer_CityRingUsesCityMatch 断言城市圈匹配与查询城市都取城市的内部匹配值
-func TestRelaxer_CityRingUsesCityMatch(t *testing.T) {
+// TestRelaxer_HotCitiesUsesCityMatch 断言查询城市取城市的内部匹配值
+func TestRelaxer_HotCitiesUsesCityMatch(t *testing.T) {
 	neighborHit := relaxHit(9, []string{"话剧"}, time.Date(2026, 7, 4, 19, 30, 0, 0, relaxTestNow.Location()))
 	neighborHit.City = "苏州"
 	query := &relaxFakeQuery{respond: func(q *vo.ProgramQuery) ([]*vo.ProgramHit, error) {
@@ -380,19 +413,61 @@ func TestRelaxer_CityRingUsesCityMatch(t *testing.T) {
 		}
 		return nil, nil
 	}}
-	relaxer := NewRelaxer(0, map[string][]string{"上海": {"苏州"}})
+	relaxer := NewRelaxer(0, []string{"苏州"})
 
 	result := relaxer.Apply(context.Background(), &SearchPlan{
-		Spec: &SearchSpec{City: "上海市", CityMatch: "上海"}, AllowedCities: []string{"上海"}, PageSize: 20,
+		Spec: &SearchSpec{City: "上海市", CityMatch: "上海"}, QueryCities: []string{"上海"}, PageSize: 20,
 	}, query, NewConstraintFilter(), relaxTestNow, 3, 0)
 
-	if len(result.Steps) != 1 || result.Steps[0].Dim != relaxCityRing {
-		t.Fatalf("城市规范值命中主城时应放宽城市圈，实际 %v", relaxStepDims(result.Steps))
+	if len(result.Steps) != 1 || result.Steps[0].Dim != relaxHotCities {
+		t.Fatalf("查询城市应使用规范值并放宽热门城市，实际 %v", relaxStepDims(result.Steps))
 	}
 	if !slices.Equal(result.Steps[0].Cities, []string{"上海", "苏州"}) {
-		t.Fatalf("查询城市应使用规范值且主城在前: %v", result.Steps[0].Cities)
+		t.Fatalf("查询城市应使用规范值且原城市在前: %v", result.Steps[0].Cities)
 	}
 	if len(result.Passed) != 1 || result.Passed[0].ProgramId != 9 {
-		t.Fatalf("应返回邻城节目: %+v", result.Passed)
+		t.Fatalf("应返回热门城市节目: %+v", result.Passed)
+	}
+}
+
+// TestRelaxer_HotCitiesWithoutCity 验证未指定城市时兜底检索热门城市，白名单保持不限
+func TestRelaxer_HotCitiesWithoutCity(t *testing.T) {
+	query := &relaxFakeQuery{}
+	relaxer := NewRelaxer(0, []string{"北京", "上海"})
+
+	result := relaxer.Apply(context.Background(), &SearchPlan{
+		Spec: &SearchSpec{}, PageSize: 20,
+	}, query, NewConstraintFilter(), relaxTestNow, 3, 0)
+
+	if dims := relaxStepDims(result.Steps); !slices.Equal(dims, []string{relaxHotCities}) {
+		t.Fatalf("未指定城市也应兜底放宽热门城市，实际 %v", dims)
+	}
+	if want := []string{"北京", "上海"}; !slices.Equal(result.Steps[0].Cities, want) {
+		t.Fatalf("兜底城市应为热门城市池: %v", result.Steps[0].Cities)
+	}
+	if result.AllowedCities != nil {
+		t.Fatalf("未指定城市时白名单应保持不限，实际 %v", result.AllowedCities)
+	}
+	if calls := query.calls(); len(calls) != 2 {
+		t.Fatalf("应只检索热门城市，实际 %d 次", len(calls))
+	}
+}
+
+// TestRelaxer_HotCitiesCappedAndDeduplicated 验证热门城市封顶 8 个且与原城市去重
+func TestRelaxer_HotCitiesCappedAndDeduplicated(t *testing.T) {
+	query := &relaxFakeQuery{}
+	cities := []string{"北京", "上海", "广州", "深圳", "杭州", "南京", "成都", "武汉", "西安", "重庆"}
+	relaxer := NewRelaxer(0, cities)
+
+	result := relaxer.Apply(context.Background(), &SearchPlan{
+		Spec: &SearchSpec{City: "上海"}, QueryCities: []string{"上海"}, PageSize: 20,
+	}, query, NewConstraintFilter(), relaxTestNow, 3, 0)
+
+	want := []string{"上海", "北京", "广州", "深圳", "杭州", "南京", "成都", "武汉"}
+	if !slices.Equal(result.Steps[0].Cities, want) {
+		t.Fatalf("热门城市应封顶 8 个且去重原城市: %v", result.Steps[0].Cities)
+	}
+	if calls := query.calls(); len(calls) != len(want) {
+		t.Fatalf("应按去重后城市数检索，实际 %d 次", len(calls))
 	}
 }

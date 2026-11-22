@@ -59,7 +59,7 @@ type Orchestrator struct {
 	relaxer        *Relaxer                   // 三级放宽器
 	weights        *RankWeights               // 七信号排序权重
 	dateWidenDays  int                        // 放宽时时间窗前后扩展天数
-	metroCities    map[string][]string        // 主城 → 邻城列表
+	hotCities      []string                   // 热门城市池
 	searchLimit    int32                      // 初始检索条数
 	searchMaxLimit int32                      // 翻倍重查上限
 	minResults     int32                      // 过滤后可见节目数的供给阈值
@@ -72,7 +72,7 @@ var _ ProgramSearcher = (*Orchestrator)(nil)
 // normalizer 为 nil 表示检索入口不解析标签与城市；searchLimit/maxLimit/minResults 非正时取默认值
 func NewOrchestrator(query adapter.ProgramQueryClient, signals *SignalLoader,
 	baselines adapter.AppliedSpecStore, memory memory.PreferenceReader, normalizer adapter.TagNormalizer,
-	weights *RankWeights, now func() time.Time, dateWidenDays int, metroCities map[string][]string,
+	weights *RankWeights, now func() time.Time, dateWidenDays int, hotCities []string,
 	searchLimit, searchMaxLimit, minResults int32) *Orchestrator {
 	limit := searchLimit
 	if limit <= 0 {
@@ -95,14 +95,14 @@ func NewOrchestrator(query adapter.ProgramQueryClient, signals *SignalLoader,
 		specs:          NewSpecAssembler(baselines, memory, normalizer),
 		weights:        weights,
 		dateWidenDays:  dateWidenDays,
-		metroCities:    metroCities,
+		hotCities:      hotCities,
 		searchLimit:    limit,
 		searchMaxLimit: maxLimit,
 		minResults:     threshold,
 		now:            now,
 		filter:         NewConstraintFilter(),
 		ranker:         NewRanker(weights, now),
-		relaxer:        NewRelaxer(dateWidenDays, metroCities),
+		relaxer:        NewRelaxer(dateWidenDays, hotCities),
 	}
 }
 
@@ -140,12 +140,12 @@ func (m *Orchestrator) Search(ctx context.Context, in *SearchInput) (*SearchOutp
 	return newOutput(ranked, reasons, relaxation, spec.ToApplied(now), build.Dropped), nil
 }
 
-// finalizeRanking 排序后处理：城市圈放宽时按本城优先稳定分组，再截断到本轮检索条数上界
+// finalizeRanking 排序后处理：热门城市放宽时按本城优先稳定分组，再截断到本轮检索条数上界
 func (m *Orchestrator) finalizeRanking(hits []*vo.ProgramHit, reasons []*vo.RankReason,
 	spec *SearchSpec, relaxation *vo.Relaxation) ([]*vo.ProgramHit, []*vo.RankReason) {
-	// 城市圈放宽时主城优先分组依据内部匹配值，未解析时回退原话
+	// 热门城市放宽时本城优先分组依据内部匹配值，未解析时回退原话
 	if slices.ContainsFunc(relaxation.Steps, func(step *vo.RelaxStep) bool {
-		return step.Dim == relaxCityRing
+		return step.Dim == relaxHotCities
 	}) {
 		hits, reasons = groupMainCityFirst(hits, reasons, normalizeCity(spec.QueryCity()))
 	}
@@ -207,7 +207,11 @@ func (m *Orchestrator) similar(ctx context.Context, build *SpecBuildResult,
 // minResults 为 0 表示不参与阈值调节（相似推荐），只按原条件检索一次
 func (m *Orchestrator) runSearch(ctx context.Context, spec *SearchSpec, now time.Time,
 	minResults int32) ([]*vo.ProgramHit, *vo.Relaxation, error) {
-	allowed := spec.allowedCities()
+	plan := &SearchPlan{Spec: spec, PageSize: m.searchLimit}
+	if city := spec.QueryCity(); city != "" {
+		plan.QueryCities = []string{city}
+	}
+	allowed := plan.allowedCities()
 	hits, err := m.query.SearchPrograms(ctx, buildProgramQuery(spec, spec.QueryCity(), m.searchLimit))
 	if err != nil {
 		return nil, nil, fmt.Errorf("检索节目: %w", err)
@@ -230,8 +234,7 @@ func (m *Orchestrator) runSearch(ctx context.Context, spec *SearchSpec, now time
 		}
 	}
 
-	result := m.relaxer.Apply(ctx, &SearchPlan{Spec: spec, AllowedCities: allowed, PageSize: m.searchLimit},
-		m.query, m.filter, now, int(minResults), len(passed))
+	result := m.relaxer.Apply(ctx, plan, m.query, m.filter, now, int(minResults), len(passed))
 	relaxation := &vo.Relaxation{Threshold: int(minResults), Outcome: result.Outcome, Steps: result.Steps}
 	if len(result.Passed) > 0 {
 		return result.Passed, relaxation, nil

@@ -45,7 +45,7 @@ func SystemPrompt() string {
 - recommendSignals 为空数组时只按节目卡本身的事实介绍，不编造推荐理由；不得从任何标签推出有票、保证出票等可售承诺。
 
 放宽说明的转述：
-- 工具结果的 relaxation.steps 为空时不提放宽；非空时按步骤顺序说明放宽了哪个维度与实际范围：date_window 说明放宽后的起止时间，genre_preference 说明已不再限定类型，city_ring 说明参与检索的城市。
+- 工具结果的 relaxation.steps 为空时不提放宽；非空时按步骤顺序说明放宽了哪个维度与实际范围：date_window 说明放宽后的起止时间，genre_preference 说明已不再限定类型，hot_cities 说明参与检索的城市。
 - relaxation.outcome 为 exhausted 时说明放宽到可用维度尽头仍不足，如实告知「符合条件的演出较少」，不把少量结果说成全部匹配。
 - 预算上限与避雷条件不参与放宽，不得声称放宽了预算或放宽了排除偏好。
 

@@ -19,8 +19,11 @@ func newFallbackModel(primary, fallback model.BaseModel[*schema.Message]) *fallb
 	return &fallbackModel{primary: primary, fallback: fallback}
 }
 
-// Generate 主模型非取消失败时改调备模型
+// Generate ctx 已取消时直接返回，主模型非取消失败时改调备模型
 func (m *fallbackModel) Generate(ctx context.Context, input []*schema.Message, opts ...model.Option) (*schema.Message, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	msg, err := m.primary.Generate(ctx, input, opts...)
 	if err == nil || m.fallback == nil || errors.Is(err, context.Canceled) {
 		return msg, err
@@ -28,8 +31,11 @@ func (m *fallbackModel) Generate(ctx context.Context, input []*schema.Message, o
 	return m.fallback.Generate(ctx, input, opts...)
 }
 
-// Stream 仅在建立流失败且非取消时降级，流中途错误不切换
+// Stream ctx 已取消时直接返回，仅在建立流失败且非取消时降级，流中途错误不切换
 func (m *fallbackModel) Stream(ctx context.Context, input []*schema.Message, opts ...model.Option) (*schema.StreamReader[*schema.Message], error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	stream, err := m.primary.Stream(ctx, input, opts...)
 	if err == nil || m.fallback == nil || errors.Is(err, context.Canceled) {
 		return stream, err

@@ -612,7 +612,7 @@ func TestWatchHistoryIntegration_FromPaidOrders(t *testing.T) {
 	}
 }
 
-// TestFinalizeRankingMainCityFirstAndTruncate 断言城市圈放宽时本城节目前置、同城保持原序并按条数上界截断
+// TestFinalizeRankingMainCityFirstAndTruncate 断言热门城市放宽时本城节目前置、同城保持原序并按条数上界截断
 func TestFinalizeRankingMainCityFirstAndTruncate(t *testing.T) {
 	// 交错排列：邻城、本城、邻城、本城、邻城、本城、邻城、邻城
 	cities := []string{"苏州", "上海", "嘉兴", "上海", "南通", "上海", "杭州", "宁波"}
@@ -624,7 +624,7 @@ func TestFinalizeRankingMainCityFirstAndTruncate(t *testing.T) {
 		reasons = append(reasons, &vo.RankReason{ProgramId: programId})
 	}
 	spec := &SearchSpec{City: "上海"}
-	relaxation := &vo.Relaxation{Steps: []*vo.RelaxStep{{Dim: relaxCityRing}}}
+	relaxation := &vo.Relaxation{Steps: []*vo.RelaxStep{{Dim: relaxHotCities}}}
 
 	m := &Orchestrator{searchLimit: 6}
 	grouped, groupedReasons := m.finalizeRanking(hits, reasons, spec, relaxation)
@@ -638,7 +638,7 @@ func TestFinalizeRankingMainCityFirstAndTruncate(t *testing.T) {
 			t.Fatalf("第 %d 条分组或理由错位: city=%s reason=%d", i, grouped[i].City, groupedReasons[i].ProgramId)
 		}
 	}
-	// 未截断时本城 3 条邻城 5 条，顺序为全部本城在前、其余保持排序相对顺序
+	// 未截断时本城 3 条热门城市 5 条，顺序为全部本城在前、其余保持排序相对顺序
 	m.searchLimit = 20
 	all, _ := m.finalizeRanking(hits, reasons, spec, relaxation)
 	wantOrder := []string{"上海", "上海", "上海", "苏州", "嘉兴", "南通", "杭州", "宁波"}

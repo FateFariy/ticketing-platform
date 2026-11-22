@@ -215,7 +215,7 @@ func newSearchProgramsTool(c *config.Config, rdb *redis.Client, programs adapter
 	loader := search.NewSignalLoader(favorite, watch, 0)
 	store := storage.NewAppliedSpecStore(rdb, 30*time.Minute)
 	orchestrator := search.NewOrchestrator(programs, loader, store, memoryReader, normalizer, weights, now,
-		c.Relax.DateWidenDays, c.Relax.MetroCities, c.Search.Limit, c.Search.MaxLimit, c.Search.MinResults)
+		c.Relax.DateWidenDays, c.Relax.HotCities, c.Search.Limit, c.Search.MaxLimit, c.Search.MinResults)
 	return tools.NewSearchProgramsTool(orchestrator), nil
 }
 

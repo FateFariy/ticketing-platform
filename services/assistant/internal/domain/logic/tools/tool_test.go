@@ -31,7 +31,7 @@ func TestNewToolOutputWithModel_Separation(t *testing.T) {
 		AppliedSpec:  &vo.AppliedSpec{Spec: vo.AppliedSearchSpec{City: "上海"}},
 		RankReasons:  []*vo.RankReason{{ProgramId: 1}},
 		Relaxation: &vo.Relaxation{Threshold: 3, Outcome: vo.RelaxOutcomeMet, Steps: []*vo.RelaxStep{{
-			Dim: "city_ring", Before: 2, After: 4, Cities: []string{"上海", "苏州"},
+			Dim: "hot_cities", Before: 2, After: 4, Cities: []string{"上海", "苏州"},
 		}}},
 	}
 	out, err := NewToolOutputWithModel(&searchProgramsModelView{

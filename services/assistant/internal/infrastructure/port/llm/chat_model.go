@@ -1,4 +1,4 @@
-// Package llm 提供对话模型的出站治理适配：多供应商构造、采样参数透传、熔断与主备降级
+// Package llm 提供对话模型的出站治理适配：多供应商构造、采样参数透传与主备降级
 package llm
 
 import (
@@ -18,7 +18,7 @@ const (
 	maxOutputTokens = 65536    // 单次输出 token 上限
 )
 
-// NewChatModel 按配置构造治理链后的对话模型，链路为 Fallback(CircuitBreaker(主模型), 备模型)
+// NewChatModel 按配置构造带主备降级的对话模型，链路为 Fallback(主模型, 备模型)
 func NewChatModel(ctx context.Context, c config.LLMConf) (model.BaseModel[*schema.Message], error) {
 	if err := validateLLMConf(&c); err != nil {
 		return nil, err
@@ -38,11 +38,7 @@ func NewChatModel(ctx context.Context, c config.LLMConf) (model.BaseModel[*schem
 		fallback = fallbackBase
 	}
 
-	chain := newFallbackModel(
-		newCircuitBreakerModel(primary, c.Model),
-		fallback,
-	)
-	return chain, nil
+	return newFallbackModel(primary, fallback), nil
 }
 
 // newProviderModel 按供应商构造指定模型名的对话模型

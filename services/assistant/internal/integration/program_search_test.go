@@ -111,7 +111,7 @@ func programSearchHit(programId int64) *vo.ProgramHit {
 	}
 }
 
-// programSearchCityQuery 城市圈用例替身：本城无结果，仅邻城苏州有结果
+// programSearchCityQuery 热门城市用例替身：本城无结果，仅热门城市苏州有结果
 type programSearchCityQuery struct {
 	mu      sync.Mutex
 	queries []*vo.ProgramQuery
@@ -286,7 +286,7 @@ func (e *programSearchEmitter) countOf(name string) int {
 }
 
 // newProgramSearchTool 组装真实检索工具，端口与行为信号来源全部为 fake
-func newProgramSearchTool(query adapter.ProgramQueryClient, metro map[string][]string) *tools.SearchProgramsTool {
+func newProgramSearchTool(query adapter.ProgramQueryClient, hotCities []string) *tools.SearchProgramsTool {
 	orchestrator := search.NewOrchestrator(
 		query,
 		search.NewSignalLoader(nil, nil, 0),
@@ -296,7 +296,7 @@ func newProgramSearchTool(query adapter.ProgramQueryClient, metro map[string][]s
 		programSearchRankWeights(),
 		func() time.Time { return programSearchNow },
 		3,
-		metro,
+		hotCities,
 		programSearchMainLimit,
 		50,
 		3,
@@ -305,14 +305,14 @@ func newProgramSearchTool(query adapter.ProgramQueryClient, metro map[string][]s
 }
 
 // newProgramSearchRunner 用真实运行器装配真实检索工具与发起工具调用的假模型
-func newProgramSearchRunner(t *testing.T, query adapter.ProgramQueryClient, metro map[string][]string) *agent.EinoRunner {
+func newProgramSearchRunner(t *testing.T, query adapter.ProgramQueryClient, hotCities []string) *agent.EinoRunner {
 	t.Helper()
 	runner, err := agent.NewEinoRunner(&agent.EinoRunnerConfig{
 		Model:       &programSearchModel{},
 		Instruction: "系统提示",
 		MaxStep:     6,
 		NewId:       func() string { return "msg_program_search" },
-	}, agent.WithTools[tools.SearchProgramsInput, tools.SearchProgramsOutput](newProgramSearchTool(query, metro)))
+	}, agent.WithTools[tools.SearchProgramsInput, tools.SearchProgramsOutput](newProgramSearchTool(query, hotCities)))
 	if err != nil {
 		t.Fatalf("构造运行器失败: %v", err)
 	}
@@ -538,10 +538,10 @@ func TestProgramSearchRoundTripFrames(t *testing.T) {
 	}
 }
 
-// TestProgramSearchNeighborCityRelaxation 验证本城无结果时放宽到配置的邻城，生效城市仍为本城
+// TestProgramSearchNeighborCityRelaxation 验证本城无结果时放宽到配置的热门城市，生效城市仍为本城
 func TestProgramSearchNeighborCityRelaxation(t *testing.T) {
 	query := &programSearchCityQuery{}
-	runner := newProgramSearchRunner(t, query, map[string][]string{"上海": {"苏州"}})
+	runner := newProgramSearchRunner(t, query, []string{"苏州"})
 
 	ctx := adapter.WithConversationContext(context.Background(), &adapter.ConversationContext{
 		ConversationId: "conv-city-ring",
@@ -571,14 +571,14 @@ func TestProgramSearchNeighborCityRelaxation(t *testing.T) {
 		t.Fatalf("工具结果载荷类型不符: %T", toolResult.Value)
 	}
 	if len(value.ProgramCards) != 1 || value.ProgramCards[0].City != "苏州" {
-		t.Fatalf("应返回邻城节目，实际 %+v", value.ProgramCards)
+		t.Fatalf("应返回热门城市节目，实际 %+v", value.ProgramCards)
 	}
 	if len(value.Relaxation.Steps) != 2 ||
-		value.Relaxation.Steps[0].Dim != "genre_preference" || value.Relaxation.Steps[1].Dim != "city_ring" {
-		t.Fatalf("放宽步骤应依次为类型偏好与城市圈，实际 %+v", value.Relaxation.Steps)
+		value.Relaxation.Steps[0].Dim != "genre_preference" || value.Relaxation.Steps[1].Dim != "hot_cities" {
+		t.Fatalf("放宽步骤应依次为类型偏好与热门城市，实际 %+v", value.Relaxation.Steps)
 	}
 	if !slices.Equal(value.Relaxation.Steps[1].Cities, []string{"上海", "苏州"}) {
-		t.Fatalf("城市圈步骤应记录主城在前的城市集合，实际 %+v", value.Relaxation.Steps[1])
+		t.Fatalf("热门城市步骤应记录原城市在前的城市集合，实际 %+v", value.Relaxation.Steps[1])
 	}
 	if value.Relaxation.Outcome != vo.RelaxOutcomeExhausted {
 		t.Fatalf("放宽后仍不足阈值应为 exhausted，实际 %q", value.Relaxation.Outcome)
@@ -587,7 +587,7 @@ func TestProgramSearchNeighborCityRelaxation(t *testing.T) {
 		t.Fatalf("生效城市应保持本城上海，实际 %+v", value.AppliedSpec)
 	}
 	if len(query.queriesFor("苏州")) == 0 {
-		t.Fatalf("应对邻城苏州发起检索，实际检索城市: %+v", query.queries)
+		t.Fatalf("应对热门城市苏州发起检索，实际检索城市: %+v", query.queries)
 	}
 }
 

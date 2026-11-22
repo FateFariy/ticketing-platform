@@ -85,6 +85,6 @@ type RankConf struct {
 
 // RelaxConf 条件放宽配置
 type RelaxConf struct {
-	DateWidenDays int                 `json:",default=3"` // 日期窗口放宽天数
-	MetroCities   map[string][]string `json:",optional"`  // 主城 → 邻城列表，主城未配置时不放宽城市圈
+	DateWidenDays int      `json:",default=3"` // 日期窗口放宽天数
+	HotCities     []string `json:",optional"`  // 热门城市池，为空时不放宽城市覆盖
 }

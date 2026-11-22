@@ -133,64 +133,6 @@ func (e *llmFakeEmitter) eventCount() int {
 	return len(e.events)
 }
 
-func TestCircuitBreakerModelIsolation(t *testing.T) {
-	t.Run("连续失败后按模型名打开熔断", func(t *testing.T) {
-		errUpstream := errors.New("upstream 500")
-		baseA := &llmFakeModel{results: []llmFakeResult{{err: errUpstream}}}
-		breakerA := newCircuitBreakerModel(baseA, "model-a")
-		ctx := context.Background()
-
-		for i := 0; i < breakerFailureThreshold; i++ {
-			if _, err := breakerA.Generate(ctx, nil); !errors.Is(err, errUpstream) {
-				t.Fatalf("第 %d 次失败期望原错误，实际 %v", i+1, err)
-			}
-		}
-		callsBeforeOpen := baseA.callCount()
-
-		if _, err := breakerA.Generate(ctx, nil); !errors.Is(err, errBreakerOpen) {
-			t.Fatalf("熔断打开后期望返回熔断错误，实际 %v", err)
-		}
-		if got := baseA.callCount(); got != callsBeforeOpen {
-			t.Fatalf("熔断打开后下游调用次数不应增长，期望 %d，实际 %d", callsBeforeOpen, got)
-		}
-
-		baseB := &llmFakeModel{}
-		breakerB := newCircuitBreakerModel(baseB, "model-b")
-		if _, err := breakerB.Generate(ctx, nil); err != nil {
-			t.Fatalf("模型 B 不应受模型 A 熔断影响: %v", err)
-		}
-		if got := baseB.callCount(); got != 1 {
-			t.Fatalf("模型 B 下游调用次数期望 1，实际 %d", got)
-		}
-	})
-
-	t.Run("用户取消不计入连续失败", func(t *testing.T) {
-		errUpstream := errors.New("upstream 500")
-		base := &llmFakeModel{results: []llmFakeResult{
-			{err: errUpstream},
-			{err: errUpstream},
-			{err: errUpstream},
-			{err: errUpstream},
-			{err: context.Canceled},
-			{msg: schema.AssistantMessage("ok", nil)},
-		}}
-		breaker := newCircuitBreakerModel(base, "cancel-model")
-		ctx := context.Background()
-
-		for i := 0; i < 4; i++ {
-			if _, err := breaker.Generate(ctx, nil); err == nil {
-				t.Fatalf("第 %d 次调用期望失败", i+1)
-			}
-		}
-		if _, err := breaker.Generate(ctx, nil); !errors.Is(err, context.Canceled) {
-			t.Fatalf("期望取消失败原样返回，实际 %v", err)
-		}
-		if _, err := breaker.Generate(ctx, nil); err != nil {
-			t.Fatalf("取消后成功调用应放行，实际 %v", err)
-		}
-	})
-}
-
 func TestFallbackModel(t *testing.T) {
 	t.Run("主模型非取消错误降级", func(t *testing.T) {
 		errUpstream := errors.New("upstream 500")
@@ -234,52 +176,11 @@ func TestFallbackModel(t *testing.T) {
 	})
 }
 
-func TestChatModelUserCancelNotCounted(t *testing.T) {
-	errUpstream := errors.New("upstream 500")
-	primary := &llmFakeModel{results: []llmFakeResult{
-		{err: errUpstream},
-		{err: errUpstream},
-		{err: errUpstream},
-		{err: errUpstream},
-		{err: context.Canceled},
-		{msg: schema.AssistantMessage("ok", nil)},
-	}}
-	backup := &llmFakeModel{results: []llmFakeResult{{err: errUpstream}}}
-	emitter := &llmFakeEmitter{}
-	chain := newFallbackModel(
-		newCircuitBreakerModel(primary, "cancel-model"),
-		backup,
-	)
-	ctx := adapter.WithEmitter(context.Background(), emitter)
-
-	for i := 0; i < 4; i++ {
-		if _, err := chain.Generate(ctx, nil); err == nil {
-			t.Fatalf("第 %d 次调用期望失败", i+1)
-		}
-	}
-	backupCalls := backup.callCount()
-	if _, err := chain.Generate(ctx, nil); !errors.Is(err, context.Canceled) {
-		t.Fatalf("期望取消错误原样返回，实际 %v", err)
-	}
-	if got := backup.callCount(); got != backupCalls {
-		t.Fatalf("取消时备模型不应被调用，期望 %d 次，实际 %d 次", backupCalls, got)
-	}
-	if got := emitter.eventCount(); got != 0 {
-		t.Fatalf("取消时不应产生事件，实际 %d 个", got)
-	}
-	if _, err := chain.Generate(ctx, nil); err != nil {
-		t.Fatalf("取消不计入熔断，后续成功调用应放行，实际 %v", err)
-	}
-}
-
 func TestChatModelCanceledContextSkipsDownstream(t *testing.T) {
 	primary := &llmFakeModel{}
 	backup := &llmFakeModel{}
 	emitter := &llmFakeEmitter{}
-	chain := newFallbackModel(
-		newCircuitBreakerModel(primary, "canceled-context"),
-		backup,
-	)
+	chain := newFallbackModel(primary, backup)
 
 	ctx, cancel := context.WithCancel(adapter.WithEmitter(context.Background(), emitter))
 	cancel()
@@ -297,7 +198,7 @@ func TestChatModelCanceledContextSkipsDownstream(t *testing.T) {
 	}
 
 	if _, err := chain.Generate(context.Background(), nil); err != nil {
-		t.Fatalf("取消后熔断状态应保持关闭，实际 %v", err)
+		t.Fatalf("取消后的正常调用应放行，实际 %v", err)
 	}
 }
 

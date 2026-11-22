@@ -22,7 +22,7 @@ type SearchSpec struct {
 	ExcludeProgramIds []int64           `json:"excludeProgramIds,omitempty"` // 相似推荐时排除的节目
 }
 
-// QueryCity 返回检索与城市圈匹配使用的城市：优先内部匹配值，未解析时回退原话
+// QueryCity 返回检索与城市归一使用的城市：优先内部匹配值，未解析时回退原话
 func (s *SearchSpec) QueryCity() string {
 	if s == nil {
 		return ""
@@ -118,15 +118,6 @@ func FromApplied(a *vo.AppliedSpec) *SearchSpec {
 		}
 	}
 	return spec
-}
-
-// allowedCities 未指定城市时返回 nil，表示不限城市；有城市时取内部匹配值
-func (s *SearchSpec) allowedCities() []string {
-	city := s.QueryCity()
-	if city == "" {
-		return nil
-	}
-	return []string{city}
 }
 
 // selectTags 按维度与极性筛选标签；艺人的记忆偏好只参与排序，不作为相似推荐阶段条件

@@ -18,15 +18,25 @@ import (
 const (
 	relaxDateWindow      = "date_window"      // 时间窗前后扩展
 	relaxGenrePreference = "genre_preference" // 去掉类型 include 标签
-	relaxCityRing        = "city_ring"        // 同城扩展到城市圈
+	relaxHotCities       = "hot_cities"       // 扩展到热门城市池
 )
 
-// SearchPlan 放宽过程中的检索计划：后一步基于前一步的规格、允许城市集合与查询城市集合
+// maxHotCities 热门城市池参与单次检索的城市数上限
+const maxHotCities = 8
+
+// SearchPlan 放宽过程中的检索计划：后一步基于前一步的规格与查询城市集合
 type SearchPlan struct {
-	Spec          *SearchSpec // 当前生效规格
-	AllowedCities []string    // 允许城市集合，空表示不限
-	QueryCities   []string    // 本次查询城市集合，空时默认取规格城市
-	PageSize      int32       // 单次检索条数
+	Spec        *SearchSpec // 当前生效规格
+	QueryCities []string    // 本次查询城市集合，空表示查询全集
+	PageSize    int32       // 单次检索条数
+}
+
+// allowedCities 返回本地可见城市集合：未指定城市时返回 nil，指定城市时取当前查询城市集合
+func (p *SearchPlan) allowedCities() []string {
+	if p.Spec.QueryCity() == "" {
+		return nil
+	}
+	return slices.Clone(p.QueryCities)
 }
 
 // RelaxResult 放宽结果：通过节目、逐步放宽事实、结果状态与最终允许城市集合
@@ -37,32 +47,27 @@ type RelaxResult struct {
 	AllowedCities []string         // 放宽后允许的城市集合，空表示不限
 }
 
-// Relaxer 供给不足三级放宽：时间窗 → 类型偏好 → 城市圈，预算与避雷不放宽
+// Relaxer 供给不足三级放宽：时间窗 → 类型偏好 → 热门城市，预算与避雷不放宽
 type Relaxer struct {
-	dateWidenDays int                 // 时间窗前后扩展天数
-	metroCities   map[string][]string // 主城 → 邻城，键与取值均已归一
+	dateWidenDays int      // 时间窗前后扩展天数
+	hotCities     []string // 热门城市池，已归一并封顶
 }
 
-// NewRelaxer 构造放宽器；日期扩展天数小于 0 时按 0 处理，城市圈键与取值归一后忽略空白与大小写
-func NewRelaxer(dateWidenDays int, metroCities map[string][]string) *Relaxer {
-	return &Relaxer{dateWidenDays: max(dateWidenDays, 0), metroCities: normalizeMetroCities(metroCities)}
+// NewRelaxer 构造放宽器；日期扩展天数小于 0 时按 0 处理，热门城市去空白、忽略空值并截取前 maxHotCities 个
+func NewRelaxer(dateWidenDays int, hotCities []string) *Relaxer {
+	return &Relaxer{dateWidenDays: max(dateWidenDays, 0), hotCities: normalizeHotCities(hotCities)}
 }
 
 // Apply 按固定顺序逐级放宽，每步重查并过滤，达到阈值即停；
 // threshold 为本轮供给阈值，startCount 为放宽起点的通过数；不可用步骤直接跳过
 func (r *Relaxer) Apply(ctx context.Context, plan *SearchPlan, query adapter.ProgramQueryClient,
 	filter *ConstraintFilter, now time.Time, threshold, startCount int) *RelaxResult {
-	result := &RelaxResult{Steps: []*vo.RelaxStep{}, AllowedCities: slices.Clone(plan.AllowedCities)}
-
 	plan = &SearchPlan{
-		Spec:          plan.Spec.Clone(),
-		AllowedCities: slices.Clone(plan.AllowedCities),
-		QueryCities:   slices.Clone(plan.QueryCities),
-		PageSize:      plan.PageSize,
+		Spec:        plan.Spec.Clone(),
+		QueryCities: slices.Clone(plan.QueryCities),
+		PageSize:    plan.PageSize,
 	}
-	if len(plan.QueryCities) == 0 && plan.Spec.QueryCity() != "" {
-		plan.QueryCities = []string{plan.Spec.QueryCity()}
-	}
+	result := &RelaxResult{Steps: []*vo.RelaxStep{}, AllowedCities: plan.allowedCities()}
 
 	steps := []struct {
 		name  string
@@ -70,7 +75,7 @@ func (r *Relaxer) Apply(ctx context.Context, plan *SearchPlan, query adapter.Pro
 	}{
 		{relaxDateWindow, r.applyRelaxDateWindow},
 		{relaxGenrePreference, r.applyRelaxGenrePreference},
-		{relaxCityRing, r.applyRelaxCityRing},
+		{relaxHotCities, r.applyRelaxHotCities},
 	}
 
 	passed := startCount
@@ -92,9 +97,9 @@ func (r *Relaxer) Apply(ctx context.Context, plan *SearchPlan, query adapter.Pro
 		if !applied {
 			continue
 		}
-		visible := filter.Filter(excludeHits(hits, plan.Spec.ExcludeProgramIds), plan.Spec, plan.AllowedCities, now)
+		visible := filter.Filter(excludeHits(hits, plan.Spec.ExcludeProgramIds), plan.Spec, plan.allowedCities(), now)
 		result.Steps = append(result.Steps, newRelaxStep(step.name, passed, len(visible), plan))
-		result.AllowedCities = slices.Clone(plan.AllowedCities)
+		result.AllowedCities = plan.allowedCities()
 		if len(visible) > 0 {
 			result.Passed = visible
 		}
@@ -112,7 +117,7 @@ func (r *Relaxer) Apply(ctx context.Context, plan *SearchPlan, query adapter.Pro
 	return result
 }
 
-// newRelaxStep 构造单步放宽事实：时间窗取放宽后的绝对时间，城市圈取参与检索的城市集合（主城在前）
+// newRelaxStep 构造单步放宽事实：时间窗取放宽后的绝对时间，热门城市取参与检索的城市集合（原城市在前）
 func newRelaxStep(dim string, before, after int, plan *SearchPlan) *vo.RelaxStep {
 	step := &vo.RelaxStep{Dim: dim, Before: before, After: after}
 	switch dim {
@@ -123,7 +128,7 @@ func newRelaxStep(dim string, before, after int, plan *SearchPlan) *vo.RelaxStep
 		if plan.Spec.DateTo != nil {
 			step.DateTo = utils.FormatDateTime(*plan.Spec.DateTo)
 		}
-	case relaxCityRing:
+	case relaxHotCities:
 		step.Cities = slices.Clone(plan.QueryCities)
 	}
 	return step
@@ -153,7 +158,7 @@ func (r *Relaxer) queryPlan(ctx context.Context, query adapter.ProgramQueryClien
 			defer wg.Done()
 			cityHits, cityErr := query.SearchPrograms(ctx, buildProgramQuery(plan.Spec, city, plan.PageSize))
 			if cityErr != nil {
-				logx.Errorf("assistant 城市圈检索 %s 失败: %v", city, cityErr)
+				logx.Errorf("assistant 热门城市检索 %s 失败: %v", city, cityErr)
 				return
 			}
 			results[i] = cityResult{hits: cityHits, ok: true}
@@ -210,39 +215,27 @@ func (r *Relaxer) applyRelaxGenrePreference(plan *SearchPlan) bool {
 	return true
 }
 
-// applyRelaxCityRing 把查询城市扩展为主城与其邻城；本轮城市（内部匹配值）未配置为主城时不适用
-func (r *Relaxer) applyRelaxCityRing(plan *SearchPlan) bool {
-	if len(plan.QueryCities) == 0 {
+// applyRelaxHotCities 把检索城市扩展到热门城市池；池为空时不适用
+func (r *Relaxer) applyRelaxHotCities(plan *SearchPlan) bool {
+	if len(r.hotCities) == 0 {
 		return false
 	}
-	city := plan.Spec.QueryCity()
-	neighbors := r.metroCities[normalizeCity(city)]
-	if len(neighbors) == 0 {
-		return false
-	}
-	cities := make([]string, 0, len(neighbors)+1)
-	cities = append(cities, city)
-	cities = append(cities, neighbors...)
-	plan.QueryCities = cities
-	plan.AllowedCities = slices.Clone(cities)
+	cities := append(plan.QueryCities, r.hotCities...)
+	plan.QueryCities = utils.Distinct(cities)
 	return true
 }
 
-// normalizeMetroCities 归一城市圈配置：主城键与邻城取值去空白、转小写，空键与空值丢弃
-func normalizeMetroCities(cities map[string][]string) map[string][]string {
-	if len(cities) == 0 {
-		return nil
-	}
-	out := make(map[string][]string, len(cities))
-	for mainCity, neighbors := range cities {
-		key := normalizeCity(mainCity)
-		if key == "" {
+// normalizeHotCities 归一热门城市池：去首尾空白、忽略空值，最多保留 maxHotCities 个
+func normalizeHotCities(cities []string) []string {
+	out := make([]string, 0, min(len(cities), maxHotCities))
+	for _, city := range cities {
+		value := strings.TrimSpace(city)
+		if value == "" {
 			continue
 		}
-		for _, neighbor := range neighbors {
-			if value := strings.TrimSpace(neighbor); value != "" {
-				out[key] = append(out[key], value)
-			}
+		out = append(out, value)
+		if len(out) >= maxHotCities {
+			break
 		}
 	}
 	return out
