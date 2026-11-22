@@ -13,6 +13,7 @@ import (
 	"github.com/swiftbit/ticketing-platform/pkg/common"
 	"github.com/swiftbit/ticketing-platform/pkg/utils"
 	"github.com/swiftbit/ticketing-platform/services/assistant/internal/domain/adapter"
+	"github.com/swiftbit/ticketing-platform/services/assistant/internal/domain/logic/tools/memory"
 	"github.com/swiftbit/ticketing-platform/services/assistant/internal/domain/model/enum"
 	"github.com/swiftbit/ticketing-platform/services/assistant/internal/domain/model/vo"
 )
@@ -82,10 +83,77 @@ func specTestAssertTags(t *testing.T, got, want []vo.TagCondition) {
 	}
 }
 
-// buildSpec 在测试上下文与未注入归一端口下合成规格
+// specTestConversation 测试会话 ID：基线按该键预置与读取
+const specTestConversation = "conv-spec"
+
+// specTestUser 测试用户 ID：记忆按该用户读取
+const specTestUser int64 = 2026
+
+// fakeAppliedSpecStore 生效规格存储替身：按会话预置基线并记录写回
+type fakeAppliedSpecStore struct {
+	specs map[string]*vo.AppliedSpec // 会话 ID → 生效规格
+}
+
+var _ adapter.AppliedSpecStore = (*fakeAppliedSpecStore)(nil)
+
+// Load 返回预置基线，未预置的会话返回 nil
+func (s *fakeAppliedSpecStore) Load(_ context.Context, conversationId string) *vo.AppliedSpec {
+	return s.specs[conversationId]
+}
+
+// Save 记录写回的基线
+func (s *fakeAppliedSpecStore) Save(_ context.Context, conversationId string, spec *vo.AppliedSpec) {
+	if s.specs == nil {
+		s.specs = make(map[string]*vo.AppliedSpec)
+	}
+	s.specs[conversationId] = spec
+}
+
+// fakePreferenceReader 记忆读取替身：返回预置标签，不提供注入块
+type fakePreferenceReader struct {
+	tags []vo.TagCondition // 预置记忆标签
+}
+
+var _ memory.PreferenceReader = (*fakePreferenceReader)(nil)
+
+// Recall 测试不涉及注入块
+func (r *fakePreferenceReader) Recall(context.Context, int64) string { return "" }
+
+// Tags 返回预置记忆标签
+func (r *fakePreferenceReader) Tags(context.Context, int64) []vo.TagCondition { return r.tags }
+
+// specTestInput 返回带测试会话与用户标识的检索入参，保证装配器能读取端口数据
+func specTestInput(in *SearchInput) *SearchInput {
+	if in == nil {
+		in = &SearchInput{}
+	}
+	in.ConversationId, in.UserId = specTestConversation, specTestUser
+	return in
+}
+
+// specTestAssembler 构造注入预置基线与记忆的装配器，并返回存储替身供基线断言；nil 入参表示该端口无数据
+func specTestAssembler(baseline *SearchSpec, memoryTags []vo.TagCondition,
+	normalizer adapter.TagNormalizer) (*SpecAssembler, *fakeAppliedSpecStore) {
+	store := &fakeAppliedSpecStore{specs: make(map[string]*vo.AppliedSpec)}
+	if baseline != nil {
+		store.specs[specTestConversation] = baseline.ToApplied(specTestNow())
+	}
+	var reader memory.PreferenceReader
+	if memoryTags != nil {
+		reader = &fakePreferenceReader{tags: memoryTags}
+	}
+	return NewSpecAssembler(store, reader, normalizer), store
+}
+
+// buildSpec 通过装配器与端口替身装配规格
 func buildSpec(in *SearchInput, baseline *SearchSpec, memoryTags []vo.TagCondition,
-	now time.Time) (*SearchSpec, []enum.Slot, error) {
-	return BuildSpec(context.Background(), in, baseline, memoryTags, now, nil)
+	normalizer adapter.TagNormalizer) (*SearchSpec, []enum.Slot, error) {
+	assembler, _ := specTestAssembler(baseline, memoryTags, normalizer)
+	result, err := assembler.Build(context.Background(), specTestInput(in), specTestNow())
+	if err != nil {
+		return nil, nil, err
+	}
+	return result.Spec, result.Dropped, nil
 }
 
 // specTestNormalizeRequest 单次批量归一入参
@@ -116,8 +184,8 @@ func (n *specTestNormalizer) NormalizeTags(_ context.Context, kind enum.TagKind,
 	return candidates, nil
 }
 
-// TestBuildSpec_BaselineMerge 覆盖「本轮显式 > 基线」的字段级合并
-func TestBuildSpec_BaselineMerge(t *testing.T) {
+// TestSpecAssembler_BuildBaselineMerge 覆盖「本轮显式 > 基线」的字段级合并
+func TestSpecAssembler_BuildBaselineMerge(t *testing.T) {
 	from, to := specTestTime(3, 0, 0, 0), specTestTime(5, 23, 59, 59)
 	baselinePrice := common.RequireFromString("500")
 	baseline := &SearchSpec{
@@ -128,15 +196,15 @@ func TestBuildSpec_BaselineMerge(t *testing.T) {
 		DateTo:   &to,
 		PriceMax: &baselinePrice,
 	}
-	original := *baseline
-	originalTags := append([]vo.TagCondition(nil), baseline.Tags...)
-
 	t.Run("收窄保留基线的城市与时间窗", func(t *testing.T) {
 		in := &SearchInput{PriceMax: "300"}
-		spec, _, err := buildSpec(in, baseline, nil, specTestNow())
+		assembler, store := specTestAssembler(baseline, nil, nil)
+		stored := store.specs[specTestConversation]
+		result, err := assembler.Build(context.Background(), specTestInput(in), specTestNow())
 		if err != nil {
 			t.Fatalf("合成规格失败: %v", err)
 		}
+		spec := result.Spec
 		if spec.Query != "话剧" || spec.City != "上海" {
 			t.Fatalf("基线字段未沿用: %+v", spec)
 		}
@@ -149,20 +217,18 @@ func TestBuildSpec_BaselineMerge(t *testing.T) {
 		if got := specTestPriceText(spec.PriceMax); got != "300" {
 			t.Fatalf("本轮预算未生效: %q", got)
 		}
-		if baseline.Query != original.Query || baseline.City != original.City {
-			t.Fatalf("基线被修改: %+v", baseline)
+		if stored.Spec.Query != "话剧" || stored.Spec.City != "上海" ||
+			stored.Spec.DateFrom != "2026-07-03 00:00:00" || stored.Spec.PriceMax != "500" {
+			t.Fatalf("存储基线被修改: %+v", stored.Spec)
 		}
-		if specTestTimeText(baseline.DateFrom) != "2026-07-03 00:00:00" {
-			t.Fatalf("基线时间被修改: %v", baseline.DateFrom)
-		}
-		if !reflect.DeepEqual(baseline.Tags, originalTags) {
-			t.Fatalf("基线标签被修改: %v", baseline.Tags)
+		if stored.Spec.Tags[0].MatchValue != "" {
+			t.Fatalf("存储基线标签被写入匹配值: %+v", stored.Spec.Tags[0])
 		}
 	})
 
 	t.Run("本轮显式覆盖城市检索词", func(t *testing.T) {
 		in := &SearchInput{Query: " 演唱会 ", City: "北京"}
-		spec, _, err := buildSpec(in, baseline, nil, specTestNow())
+		spec, _, err := buildSpec(in, baseline, nil, nil)
 		if err != nil {
 			t.Fatalf("合成规格失败: %v", err)
 		}
@@ -175,7 +241,7 @@ func TestBuildSpec_BaselineMerge(t *testing.T) {
 	})
 
 	t.Run("零值入参全部沿用基线", func(t *testing.T) {
-		spec, _, err := buildSpec(nil, baseline, nil, specTestNow())
+		spec, _, err := buildSpec(nil, baseline, nil, nil)
 		if err != nil {
 			t.Fatalf("合成规格失败: %v", err)
 		}
@@ -185,24 +251,13 @@ func TestBuildSpec_BaselineMerge(t *testing.T) {
 		if specTestTimeText(spec.DateFrom) != "2026-07-03 00:00:00" || specTestTimeText(spec.DateTo) != "2026-07-05 23:59:59" {
 			t.Fatalf("基线时间窗未沿用: %v~%v", spec.DateFrom, spec.DateTo)
 		}
-		for _, item := range []struct {
-			name   string
-			shared bool
-		}{
-			{name: "时间窗下界", shared: spec.DateFrom == baseline.DateFrom},
-			{name: "时间窗上界", shared: spec.DateTo == baseline.DateTo},
-			{name: "预算上限", shared: spec.PriceMax == baseline.PriceMax},
-		} {
-			t.Run(item.name, func(t *testing.T) {
-				if item.shared {
-					t.Fatalf("指针不应与基线共享")
-				}
-			})
+		if spec.PriceMax == nil || spec.PriceMax.String() != "500" {
+			t.Fatalf("预算上限未沿用: %v", spec.PriceMax)
 		}
 	})
 
 	t.Run("基线为 nil 时只用本轮", func(t *testing.T) {
-		spec, _, err := buildSpec(&SearchInput{City: "广州"}, nil, nil, specTestNow())
+		spec, _, err := buildSpec(&SearchInput{City: "广州"}, nil, nil, nil)
 		if err != nil {
 			t.Fatalf("合成规格失败: %v", err)
 		}
@@ -212,8 +267,8 @@ func TestBuildSpec_BaselineMerge(t *testing.T) {
 	})
 }
 
-// TestBuildSpec_Exclude 覆盖排除条件不延续：基线 exclude 标签与 excludeProgramIds 一律丢弃
-func TestBuildSpec_Exclude(t *testing.T) {
+// TestSpecAssembler_BuildExclude 覆盖排除条件不延续：基线 exclude 标签与 excludeProgramIds 一律丢弃
+func TestSpecAssembler_BuildExclude(t *testing.T) {
 	baseline := &SearchSpec{
 		City: "上海",
 		Tags: []vo.TagCondition{
@@ -224,7 +279,7 @@ func TestBuildSpec_Exclude(t *testing.T) {
 		ExcludeProgramIds: []int64{9},
 	}
 
-	spec, _, err := buildSpec(nil, baseline, nil, specTestNow())
+	spec, _, err := buildSpec(nil, baseline, nil, nil)
 	if err != nil {
 		t.Fatalf("合成规格失败: %v", err)
 	}
@@ -236,7 +291,7 @@ func TestBuildSpec_Exclude(t *testing.T) {
 	spec, _, err = buildSpec(&SearchInput{
 		Tags:              []vo.TagInput{{Kind: enum.TagKindVenue, Value: "上海大剧院", Polarity: enum.TagPolarityExclude}},
 		ExcludeProgramIds: []int64{1, 2},
-	}, baseline, nil, specTestNow())
+	}, baseline, nil, nil)
 	if err != nil {
 		t.Fatalf("合成规格失败: %v", err)
 	}
@@ -249,8 +304,8 @@ func TestBuildSpec_Exclude(t *testing.T) {
 	}
 }
 
-// TestBuildSpec_Tags 覆盖同 (kind,value) 覆盖极性与来源、conversation 优先与同轮后者胜出
-func TestBuildSpec_Tags(t *testing.T) {
+// TestSpecAssembler_BuildTags 覆盖同 (kind,value) 覆盖极性与来源、conversation 优先与同轮后者胜出
+func TestSpecAssembler_BuildTags(t *testing.T) {
 	baseline := &SearchSpec{Tags: []vo.TagCondition{
 		specTestInclude(enum.TagKindGenre, "悬疑", enum.TagSourceConversation),
 		specTestInclude(enum.TagKindVenue, "上海大剧院", enum.TagSourceMemory),
@@ -259,7 +314,7 @@ func TestBuildSpec_Tags(t *testing.T) {
 	t.Run("同键覆盖极性与来源", func(t *testing.T) {
 		spec, _, err := buildSpec(&SearchInput{Tags: []vo.TagInput{
 			{Kind: enum.TagKindVenue, Value: " 上海大剧院 ", Polarity: enum.TagPolarityExclude},
-		}}, baseline, nil, specTestNow())
+		}}, baseline, nil, nil)
 		if err != nil {
 			t.Fatalf("合成规格失败: %v", err)
 		}
@@ -272,7 +327,7 @@ func TestBuildSpec_Tags(t *testing.T) {
 	t.Run("值忽略大小写与空白比较", func(t *testing.T) {
 		spec, _, err := buildSpec(&SearchInput{Tags: []vo.TagInput{
 			{Kind: enum.TagKindGenre, Value: " 悬疑 ", Polarity: enum.TagPolarityInclude},
-		}}, baseline, nil, specTestNow())
+		}}, baseline, nil, nil)
 		if err != nil {
 			t.Fatalf("合成规格失败: %v", err)
 		}
@@ -286,7 +341,7 @@ func TestBuildSpec_Tags(t *testing.T) {
 		spec, _, err := buildSpec(&SearchInput{Tags: []vo.TagInput{
 			{Kind: enum.TagKindArtist, Value: "A", Polarity: enum.TagPolarityInclude},
 			{Kind: enum.TagKindArtist, Value: "a", Polarity: enum.TagPolarityExclude},
-		}}, nil, nil, specTestNow())
+		}}, nil, nil, nil)
 		if err != nil {
 			t.Fatalf("合成规格失败: %v", err)
 		}
@@ -298,7 +353,7 @@ func TestBuildSpec_Tags(t *testing.T) {
 	t.Run("基线 exclude 一律丢弃", func(t *testing.T) {
 		spec, _, err := buildSpec(nil, &SearchSpec{Tags: []vo.TagCondition{
 			specTestExclude(enum.TagKindGenre, "恐怖", enum.TagSourceConversation),
-		}}, nil, specTestNow())
+		}}, nil, nil)
 		if err != nil {
 			t.Fatalf("合成规格失败: %v", err)
 		}
@@ -308,8 +363,8 @@ func TestBuildSpec_Tags(t *testing.T) {
 	})
 }
 
-// TestBuildSpec_Memory 覆盖记忆投影边界：genre/venue 正向补空、artist 正向只入规格供排序、负向一律补 exclude
-func TestBuildSpec_Memory(t *testing.T) {
+// TestSpecAssembler_BuildMemory 覆盖记忆投影边界：genre/venue 正向补空、artist 正向只入规格供排序、负向一律补 exclude
+func TestSpecAssembler_BuildMemory(t *testing.T) {
 	memory := []vo.TagCondition{
 		specTestInclude(enum.TagKindGenre, "悬疑", enum.TagSourceMemory),
 		specTestInclude(enum.TagKindVenue, "上海大剧院", enum.TagSourceMemory),
@@ -319,7 +374,7 @@ func TestBuildSpec_Memory(t *testing.T) {
 	original := append([]vo.TagCondition(nil), memory...)
 
 	t.Run("本轮与基线均无类型时补入记忆", func(t *testing.T) {
-		spec, _, err := buildSpec(&SearchInput{City: "上海"}, &SearchSpec{City: "上海"}, memory, specTestNow())
+		spec, _, err := buildSpec(&SearchInput{City: "上海"}, &SearchSpec{City: "上海"}, memory, nil)
 		if err != nil {
 			t.Fatalf("合成规格失败: %v", err)
 		}
@@ -339,7 +394,7 @@ func TestBuildSpec_Memory(t *testing.T) {
 			specTestInclude(enum.TagKindGenre, "话剧", enum.TagSourceConversation),
 			specTestInclude(enum.TagKindVenue, "上海大剧院", enum.TagSourceConversation),
 		}}
-		spec, _, err := buildSpec(nil, baseline, memory, specTestNow())
+		spec, _, err := buildSpec(nil, baseline, memory, nil)
 		if err != nil {
 			t.Fatalf("合成规格失败: %v", err)
 		}
@@ -354,7 +409,7 @@ func TestBuildSpec_Memory(t *testing.T) {
 	t.Run("本轮 exclude 不阻止同维度记忆补空", func(t *testing.T) {
 		spec, _, err := buildSpec(&SearchInput{Tags: []vo.TagInput{
 			{Kind: enum.TagKindGenre, Value: "恐怖", Polarity: enum.TagPolarityExclude},
-		}}, nil, memory, specTestNow())
+		}}, nil, memory, nil)
 		if err != nil {
 			t.Fatalf("合成规格失败: %v", err)
 		}
@@ -367,10 +422,10 @@ func TestBuildSpec_Memory(t *testing.T) {
 	})
 }
 
-// TestBuildSpec_Invalid 覆盖非法时间降级为丢弃约束、非法金额仍返回错误
-func TestBuildSpec_Invalid(t *testing.T) {
+// TestSpecAssembler_BuildInvalid 覆盖非法时间降级为丢弃约束、非法金额仍返回错误
+func TestSpecAssembler_BuildInvalid(t *testing.T) {
 	t.Run("非法时间表述丢弃时间窗", func(t *testing.T) {
-		spec, dropped, err := buildSpec(&SearchInput{DateFrom: "下个月"}, nil, nil, specTestNow())
+		spec, dropped, err := buildSpec(&SearchInput{DateFrom: "下个月"}, nil, nil, nil)
 		if err != nil {
 			t.Fatalf("时间无法解析不应返回错误: %v", err)
 		}
@@ -385,7 +440,7 @@ func TestBuildSpec_Invalid(t *testing.T) {
 	t.Run("非法日期同样丢弃时间窗", func(t *testing.T) {
 		baselineFrom := specTestTime(3, 0, 0, 0)
 		baseline := &SearchSpec{DateFrom: &baselineFrom}
-		spec, dropped, err := buildSpec(&SearchInput{DateTo: "2026-13-01"}, baseline, nil, specTestNow())
+		spec, dropped, err := buildSpec(&SearchInput{DateTo: "2026-13-01"}, baseline, nil, nil)
 		if err != nil {
 			t.Fatalf("时间无法解析不应返回错误: %v", err)
 		}
@@ -398,15 +453,15 @@ func TestBuildSpec_Invalid(t *testing.T) {
 	})
 
 	for _, in := range []*SearchInput{{PriceMax: "三百"}, {PriceMax: "-1"}} {
-		if _, _, err := buildSpec(in, nil, nil, specTestNow()); !errors.Is(err, common.ErrInvalidParam) {
+		if _, _, err := buildSpec(in, nil, nil, nil); !errors.Is(err, common.ErrInvalidParam) {
 			t.Fatalf("非法金额应返回 ErrInvalidParam: got %v", err)
 		}
 	}
 }
 
-// TestBuildSpec_RelativeTime 覆盖相对表述经 BuildSpec 转为绝对时间窗
-func TestBuildSpec_RelativeTime(t *testing.T) {
-	spec, _, err := buildSpec(&SearchInput{DateFrom: "本周末"}, nil, nil, specTestNow())
+// TestSpecAssembler_BuildRelativeTime 覆盖相对表述经 SpecAssembler.Build 转为绝对时间窗
+func TestSpecAssembler_BuildRelativeTime(t *testing.T) {
+	spec, _, err := buildSpec(&SearchInput{DateFrom: "本周末"}, nil, nil, nil)
 	if err != nil {
 		t.Fatalf("合成规格失败: %v", err)
 	}
@@ -417,7 +472,7 @@ func TestBuildSpec_RelativeTime(t *testing.T) {
 		t.Fatalf("本周末上界不符: %q", got)
 	}
 
-	spec, _, err = buildSpec(&SearchInput{DateFrom: "明天", DateTo: "下周六下午6点以后"}, nil, nil, specTestNow())
+	spec, _, err = buildSpec(&SearchInput{DateFrom: "明天", DateTo: "下周六下午6点以后"}, nil, nil, nil)
 	if err != nil {
 		t.Fatalf("合成规格失败: %v", err)
 	}
@@ -499,13 +554,13 @@ func TestParseTimeWindow(t *testing.T) {
 	}
 }
 
-// TestBuildSpec_Normalize 覆盖检索入口归一的四类分支：本轮改写、基线改写、零候选保留、报错降级
-func TestBuildSpec_Normalize(t *testing.T) {
+// TestSpecAssembler_BuildNormalize 覆盖检索入口归一的四类分支：本轮改写、基线改写、零候选保留、报错降级
+func TestSpecAssembler_BuildNormalize(t *testing.T) {
 	t.Run("本轮不规范取值被改写", func(t *testing.T) {
 		normalizer := &specTestNormalizer{candidates: map[string][]string{"悬疑剧": {"悬疑"}}}
-		spec, _, err := BuildSpec(context.Background(), &SearchInput{Tags: []vo.TagInput{
+		spec, _, err := buildSpec(&SearchInput{Tags: []vo.TagInput{
 			{Kind: enum.TagKindGenre, Value: " 悬疑剧 ", Polarity: enum.TagPolarityInclude},
-		}}, nil, nil, specTestNow(), normalizer)
+		}}, nil, nil, normalizer)
 		if err != nil {
 			t.Fatalf("合成规格失败: %v", err)
 		}
@@ -524,23 +579,25 @@ func TestBuildSpec_Normalize(t *testing.T) {
 		baseline := &SearchSpec{Tags: []vo.TagCondition{
 			specTestInclude(enum.TagKindGenre, "悬疑剧", enum.TagSourceConversation),
 		}}
-		spec, _, err := BuildSpec(context.Background(), nil, baseline, nil, specTestNow(), normalizer)
+		assembler, store := specTestAssembler(baseline, nil, normalizer)
+		stored := store.specs[specTestConversation]
+		result, err := assembler.Build(context.Background(), specTestInput(nil), specTestNow())
 		if err != nil {
 			t.Fatalf("合成规格失败: %v", err)
 		}
-		if len(spec.Tags) != 1 || spec.Tags[0].Value != "悬疑剧" || spec.Tags[0].Match() != "悬疑" {
-			t.Fatalf("基线标签应被改写匹配值并保留原话: %v", specTestTagText(spec.Tags))
+		if len(result.Spec.Tags) != 1 || result.Spec.Tags[0].Value != "悬疑剧" || result.Spec.Tags[0].Match() != "悬疑" {
+			t.Fatalf("基线标签应被改写匹配值并保留原话: %v", specTestTagText(result.Spec.Tags))
 		}
-		if baseline.Tags[0].MatchValue != "" {
-			t.Fatalf("基线入参不应被写入匹配值: %+v", baseline.Tags[0])
+		if stored.Spec.Tags[0].MatchValue != "" {
+			t.Fatalf("存储基线不应被写入匹配值: %+v", stored.Spec.Tags[0])
 		}
 	})
 
 	t.Run("零候选保留原值", func(t *testing.T) {
 		normalizer := &specTestNormalizer{}
-		spec, _, err := BuildSpec(context.Background(), &SearchInput{Tags: []vo.TagInput{
+		spec, _, err := buildSpec(&SearchInput{Tags: []vo.TagInput{
 			{Kind: enum.TagKindGenre, Value: "即兴剧", Polarity: enum.TagPolarityInclude},
-		}}, nil, nil, specTestNow(), normalizer)
+		}}, nil, nil, normalizer)
 		if err != nil {
 			t.Fatalf("合成规格失败: %v", err)
 		}
@@ -555,10 +612,10 @@ func TestBuildSpec_Normalize(t *testing.T) {
 			candidates: map[string][]string{"悬疑剧": {"悬疑"}, "大剧院": {"上海大剧院"}},
 			failing:    map[enum.TagKind]bool{enum.TagKindGenre: true},
 		}
-		spec, _, err := BuildSpec(context.Background(), &SearchInput{Tags: []vo.TagInput{
+		spec, _, err := buildSpec(&SearchInput{Tags: []vo.TagInput{
 			{Kind: enum.TagKindGenre, Value: "悬疑剧", Polarity: enum.TagPolarityInclude},
 			{Kind: enum.TagKindVenue, Value: "大剧院", Polarity: enum.TagPolarityInclude},
-		}}, nil, nil, specTestNow(), normalizer)
+		}}, nil, nil, normalizer)
 		if err != nil {
 			t.Fatalf("归一失败不应返回错误: %v", err)
 		}
@@ -571,8 +628,8 @@ func TestBuildSpec_Normalize(t *testing.T) {
 	})
 }
 
-// TestBuildSpec_MergeByMatchValue 断言原话不同但规范值相同的标签按规范值合并，且保留本轮原话
-func TestBuildSpec_MergeByMatchValue(t *testing.T) {
+// TestSpecAssembler_BuildMergeByMatchValue 断言原话不同但规范值相同的标签按规范值合并，且保留本轮原话
+func TestSpecAssembler_BuildMergeByMatchValue(t *testing.T) {
 	normalizer := &specTestNormalizer{candidates: map[string][]string{
 		"悬疑剧": {"悬疑"},
 		"悬疑":  {"悬疑"},
@@ -580,9 +637,9 @@ func TestBuildSpec_MergeByMatchValue(t *testing.T) {
 	baseline := &SearchSpec{Tags: []vo.TagCondition{
 		specTestInclude(enum.TagKindGenre, "悬疑剧", enum.TagSourceConversation),
 	}}
-	spec, _, err := BuildSpec(context.Background(), &SearchInput{Tags: []vo.TagInput{
+	spec, _, err := buildSpec(&SearchInput{Tags: []vo.TagInput{
 		{Kind: enum.TagKindGenre, Value: "悬疑", Polarity: enum.TagPolarityInclude},
-	}}, baseline, nil, specTestNow(), normalizer)
+	}}, baseline, nil, normalizer)
 	if err != nil {
 		t.Fatalf("合成规格失败: %v", err)
 	}
@@ -594,11 +651,11 @@ func TestBuildSpec_MergeByMatchValue(t *testing.T) {
 	}
 }
 
-// TestBuildSpec_CityMatch 覆盖城市归一与零候选两条分支
-func TestBuildSpec_CityMatch(t *testing.T) {
+// TestSpecAssembler_BuildCityMatch 覆盖城市归一与零候选两条分支
+func TestSpecAssembler_BuildCityMatch(t *testing.T) {
 	t.Run("行政区写法归一", func(t *testing.T) {
 		normalizer := &specTestNormalizer{candidates: map[string][]string{"上海市": {"上海"}}}
-		spec, _, err := BuildSpec(context.Background(), &SearchInput{City: "上海市"}, nil, nil, specTestNow(), normalizer)
+		spec, _, err := buildSpec(&SearchInput{City: "上海市"}, nil, nil, normalizer)
 		if err != nil {
 			t.Fatalf("合成规格失败: %v", err)
 		}
@@ -612,7 +669,7 @@ func TestBuildSpec_CityMatch(t *testing.T) {
 
 	t.Run("城市无候选保留原值", func(t *testing.T) {
 		normalizer := &specTestNormalizer{}
-		spec, _, err := BuildSpec(context.Background(), &SearchInput{City: "上海市"}, nil, nil, specTestNow(), normalizer)
+		spec, _, err := buildSpec(&SearchInput{City: "上海市"}, nil, nil, normalizer)
 		if err != nil {
 			t.Fatalf("合成规格失败: %v", err)
 		}
@@ -629,10 +686,10 @@ func TestToApplied_StripsMatchValue(t *testing.T) {
 		"上海市": {"上海"},
 	}}
 	memory := []vo.TagCondition{specTestInclude(enum.TagKindArtist, "周杰伦", enum.TagSourceMemory)}
-	spec, _, err := BuildSpec(context.Background(), &SearchInput{
+	spec, _, err := buildSpec(&SearchInput{
 		City: "上海市",
 		Tags: []vo.TagInput{{Kind: enum.TagKindGenre, Value: "悬疑剧", Polarity: enum.TagPolarityInclude}},
-	}, nil, memory, specTestNow(), normalizer)
+	}, nil, memory, normalizer)
 	if err != nil {
 		t.Fatalf("合成规格失败: %v", err)
 	}
@@ -640,7 +697,11 @@ func TestToApplied_StripsMatchValue(t *testing.T) {
 		t.Fatalf("内部匹配值未生效: city=%q tag=%+v", spec.CityMatch, spec.Tags[0])
 	}
 
-	applied := spec.ToApplied()
+	now := specTestNow()
+	applied := spec.ToApplied(now)
+	if applied.UpdatedAt != specTestTimeText(&now) {
+		t.Fatalf("UpdatedAt 应取注入时钟: got %q want %q", applied.UpdatedAt, specTestTimeText(&now))
+	}
 	if applied.Spec.City != "上海市" {
 		t.Fatalf("对外城市应保留原话: %q", applied.Spec.City)
 	}
@@ -668,7 +729,7 @@ func TestToApplied_StripsMatchValue(t *testing.T) {
 		t.Fatalf("对外载荷应保留原话: %s", text)
 	}
 
-	baseline := spec.ToBaseline()
+	baseline := spec.ToBaseline(specTestNow())
 	if len(baseline.Spec.Tags) != 1 || baseline.Spec.Tags[0].Value != "悬疑剧" || baseline.Spec.Tags[0].MatchValue != "" {
 		t.Fatalf("基线应剔除记忆标签且剥离匹配值: %v", specTestTagText(baseline.Spec.Tags))
 	}

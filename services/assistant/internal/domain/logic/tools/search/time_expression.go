@@ -11,7 +11,7 @@ import (
 	"github.com/swiftbit/ticketing-platform/pkg/utils"
 )
 
-// errUnparseableTime 时间表述无法解析的内部哨兵；BuildSpec 据此丢弃时间约束并降级检索
+// errUnparseableTime 时间表述无法解析的内部哨兵；SpecAssembler.Build 据此丢弃时间约束并降级检索
 var errUnparseableTime = errors.New("时间表述无法解析")
 
 // specZone 时间解析与比较统一使用的固定东八区

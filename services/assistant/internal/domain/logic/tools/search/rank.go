@@ -85,7 +85,7 @@ func (r *Ranker) Rank(in *RankInput) ([]*vo.ProgramHit, []*vo.RankReason) {
 			Availability: r.availability(hit, in.Spec),
 			OnSale:       r.onSale(hit, showTime, hasTime),
 		}
-		baseScore := r.baseScore(reason, weights)
+		baseScore := r.baseScore(reason, &weights)
 		return &rankEntry{
 			hit:       hit,
 			reason:    reason,
@@ -97,7 +97,7 @@ func (r *Ranker) Rank(in *RankInput) ([]*vo.ProgramHit, []*vo.RankReason) {
 	})
 
 	slices.SortStableFunc(entries, compareRankEntry)
-	r.applyRepeatPenalty(entries, weights)
+	r.applyRepeatPenalty(entries, &weights)
 	slices.SortStableFunc(entries, compareRankEntry)
 
 	for _, entry := range entries {
@@ -257,7 +257,7 @@ func (r *Ranker) onSale(hit *vo.ProgramHit, showTime time.Time, hasTime bool) co
 }
 
 // baseScore 计算六项信号的加权基础分
-func (r *Ranker) baseScore(reason *vo.RankReason, weights RankWeights) common.Decimal {
+func (r *Ranker) baseScore(reason *vo.RankReason, weights *RankWeights) common.Decimal {
 	score := weights.Relevance.Mul(reason.Relevance)
 	score = score.Add(weights.Favorite.Mul(reason.Favorite))
 	score = score.Add(weights.History.Mul(reason.History))
@@ -268,7 +268,7 @@ func (r *Ranker) baseScore(reason *vo.RankReason, weights RankWeights) common.De
 
 // applyRepeatPenalty 按基础分顺序统计同艺人/同场馆自第 3 条起的超出条数，
 // 一条节目同时命中两类时取较大值；只施加一次惩罚并写回最终得分
-func (r *Ranker) applyRepeatPenalty(entries []*rankEntry, weights RankWeights) {
+func (r *Ranker) applyRepeatPenalty(entries []*rankEntry, weights *RankWeights) {
 	artistCounts := make(map[string]int, len(entries))
 	venueCounts := make(map[string]int, len(entries))
 	for _, entry := range entries {

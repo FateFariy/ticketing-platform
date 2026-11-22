@@ -510,8 +510,8 @@ func TestRankWatchedProgramKept(t *testing.T) {
 // TestWatchHistoryIntegration_FromPaidOrders 集成验证：
 // WatchHistory（由已支付订单推导）→ SignalLoader → Ranker 端到端链路
 // 覆盖 change "assistant-watch-history-from-orders" 任务 4.2 的两个场景：
-//   1. 用户有已支付订单 → RankReasons 出现非零 history 分量，权重不归一化
-//   2. 用户无已支付订单 → WatchSignals 可用但为空，history 分量为 0，权重不归一化
+//  1. 用户有已支付订单 → RankReasons 出现非零 history 分量，权重不归一化
+//  2. 用户无已支付订单 → WatchSignals 可用但为空，history 分量为 0，权重不归一化
 func TestWatchHistoryIntegration_FromPaidOrders(t *testing.T) {
 	now := rankTestNow()
 	weights := rankTestWeights()

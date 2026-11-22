@@ -53,9 +53,7 @@ type ProgramSearcher interface {
 type Orchestrator struct {
 	query          adapter.ProgramQueryClient // 节目检索端口
 	signals        *SignalLoader              // 行为信号加载
-	baselines      adapter.AppliedSpecStore   // 生效规格会话缓存
-	memory         memory.PreferenceReader    // 记忆偏好读取端口
-	normalizer     adapter.TagNormalizer      // 标签与城市归一端口，nil 表示不解析
+	specs          *SpecAssembler             // 检索规格装配器
 	filter         *ConstraintFilter          // 硬约束过滤器
 	ranker         *Ranker                    // 七信号排序器
 	relaxer        *Relaxer                   // 三级放宽器
@@ -94,9 +92,7 @@ func NewOrchestrator(query adapter.ProgramQueryClient, signals *SignalLoader,
 	return &Orchestrator{
 		query:          query,
 		signals:        signals,
-		baselines:      baselines,
-		memory:         memory,
-		normalizer:     normalizer,
+		specs:          NewSpecAssembler(baselines, memory, normalizer),
 		weights:        weights,
 		dateWidenDays:  dateWidenDays,
 		metroCities:    metroCities,
@@ -116,21 +112,16 @@ const similarCardLimit = 5
 // Search 执行检索：无锚点与解析失败均不阻断检索，产出领域结果
 func (m *Orchestrator) Search(ctx context.Context, in *SearchInput) (*SearchOutput, error) {
 	now := m.now()
-	baseline := FromApplied(m.baselines.Load(ctx, in.ConversationId))
-
-	var memoryTags []vo.TagCondition
-	if m.memory != nil {
-		memoryTags = m.memory.Tags(ctx, in.UserId)
-	}
-	spec, dropped, err := BuildSpec(ctx, in, baseline, memoryTags, now, m.normalizer)
+	build, err := m.specs.Build(ctx, in, now)
 	if err != nil {
 		return nil, err
 	}
+	spec := build.Spec
 	// 无锚点时 spec 各条件为空，program.SearchPrograms 全条件可选，直接取回已上架全集
 	signals := m.signals.Load(ctx, in.UserId)
 
 	if len(spec.ExcludeProgramIds) > 0 {
-		return m.similar(ctx, spec, dropped, signals, now)
+		return m.similar(ctx, build, signals, now)
 	}
 
 	passed, relaxation, err := m.runSearch(ctx, spec, now, m.minResults)
@@ -145,8 +136,8 @@ func (m *Orchestrator) Search(ctx context.Context, in *SearchInput) (*SearchOutp
 	}
 	ranked, reasons := m.ranker.Rank(rankInput)
 	ranked, reasons = m.finalizeRanking(ranked, reasons, spec, relaxation)
-	m.baselines.Save(ctx, in.ConversationId, spec.ToBaseline())
-	return newOutput(ranked, reasons, relaxation, spec.ToApplied(), dropped), nil
+	m.specs.Save(ctx, in.ConversationId, spec, now)
+	return newOutput(ranked, reasons, relaxation, spec.ToApplied(now), build.Dropped), nil
 }
 
 // finalizeRanking 排序后处理：城市圈放宽时按本城优先稳定分组，再截断到本轮检索条数上界
@@ -162,10 +153,11 @@ func (m *Orchestrator) finalizeRanking(hits []*vo.ProgramHit, reasons []*vo.Rank
 }
 
 // similar 相似推荐路径：先同艺人再同类型，排除当前节目并截断 5 条；不参与阈值翻倍与放宽
-func (m *Orchestrator) similar(ctx context.Context, spec *SearchSpec, dropped []enum.Slot,
+func (m *Orchestrator) similar(ctx context.Context, build *SpecBuildResult,
 	signals *BehaviorSignals, now time.Time) (*SearchOutput, error) {
-	artistTags := selectTags(spec.Tags, enum.TagKindArtist, enum.TagPolarityInclude)
-	genreTags := selectTags(spec.Tags, enum.TagKindGenre, enum.TagPolarityInclude)
+	spec := build.Spec
+	artistTags := spec.selectTags(enum.TagKindArtist, enum.TagPolarityInclude)
+	genreTags := spec.selectTags(enum.TagKindGenre, enum.TagPolarityInclude)
 
 	var (
 		hits    []*vo.ProgramHit
@@ -191,13 +183,13 @@ func (m *Orchestrator) similar(ctx context.Context, spec *SearchSpec, dropped []
 	}
 
 	if len(artistTags) > 0 {
-		phaseSpec := similarPhaseSpec(spec, artistTags)
+		phaseSpec := spec.similarPhase(artistTags)
 		if err := collect(phaseSpec); err != nil {
 			return nil, err
 		}
 	}
 	if len(hits) < similarCardLimit && len(genreTags) > 0 {
-		phaseSpec := similarPhaseSpec(spec, genreTags)
+		phaseSpec := spec.similarPhase(genreTags)
 		phaseSpec.ExcludeProgramIds = utils.AppendUnique(phaseSpec.ExcludeProgramIds, selected...)
 		if err := collect(phaseSpec); err != nil {
 			return nil, err
@@ -208,14 +200,14 @@ func (m *Orchestrator) similar(ctx context.Context, spec *SearchSpec, dropped []
 			return nil, err
 		}
 	}
-	return newOutput(hits, reasons, metRelaxation(0), spec.ToApplied(), dropped), nil
+	return newOutput(hits, reasons, metRelaxation(0), spec.ToApplied(now), build.Dropped), nil
 }
 
 // runSearch 下推检索并按阈值判定供给：低于阈值先翻倍重查到上限，仍不足才逐级放宽；
 // minResults 为 0 表示不参与阈值调节（相似推荐），只按原条件检索一次
 func (m *Orchestrator) runSearch(ctx context.Context, spec *SearchSpec, now time.Time,
 	minResults int32) ([]*vo.ProgramHit, *vo.Relaxation, error) {
-	allowed := allowedCities(spec)
+	allowed := spec.allowedCities()
 	hits, err := m.query.SearchPrograms(ctx, buildProgramQuery(spec, spec.QueryCity(), m.searchLimit))
 	if err != nil {
 		return nil, nil, fmt.Errorf("检索节目: %w", err)
@@ -261,32 +253,4 @@ func newOutput(hits []*vo.ProgramHit, reasons []*vo.RankReason,
 		Relaxation:         relaxation,
 		DroppedConstraints: dropped,
 	}
-}
-
-// allowedCities 未指定城市时返回 nil，表示不限城市；有城市时取内部匹配值
-func allowedCities(spec *SearchSpec) []string {
-	city := spec.QueryCity()
-	if city == "" {
-		return nil
-	}
-	return []string{city}
-}
-
-// selectTags 按维度与极性筛选标签；艺人的记忆偏好只参与排序，不作为相似推荐阶段条件
-func selectTags(tags []vo.TagCondition, kind enum.TagKind, polarity enum.TagPolarity) []vo.TagCondition {
-	return utils.Filter(tags, func(tag vo.TagCondition) bool {
-		return tag.Kind == kind && tag.Polarity == polarity &&
-			!(kind == enum.TagKindArtist && tag.Source == enum.TagSourceMemory)
-	})
-}
-
-// similarPhaseSpec 以基础条件（城市、时间、预算、排除标签）为底，替换为单维度 include 标签
-func similarPhaseSpec(spec *SearchSpec, tags []vo.TagCondition) *SearchSpec {
-	phase := spec.Clone()
-	kept := utils.Filter(spec.Tags, func(tag vo.TagCondition) bool {
-		return tag.Polarity == enum.TagPolarityExclude ||
-			(tag.Kind != enum.TagKindArtist && tag.Kind != enum.TagKindGenre)
-	})
-	phase.Tags = append(kept, tags...)
-	return phase
 }

@@ -693,4 +693,7 @@ func TestConstraintFilter_PushdownPriceSuperset(t *testing.T) {
 	if got, want := filterTestIds(pushedPassed), filterTestIds(localPassed); !reflect.DeepEqual(got, want) {
 		t.Fatalf("下推后通过的节目应为仅本地过滤的超集且顺序一致: got %v, want %v", got, want)
 	}
+	if got := filterTestCategoryIds(pushedPassed[0].Categories); !reflect.DeepEqual(got, []int64{11}) {
+		t.Fatalf("混合票档节目应只保留预算内票档: got %v", got)
+	}
 }
