@@ -65,4 +65,7 @@ type OutboxRepository interface {
 	// UpdateMessageSuperseded 仅在消息仍为待投递时将其置为已消费，作为创建事务与中继的互斥令牌；
 	// 返回受影响行数，0 表示消息已被中继抢占或已进入其他终态
 	UpdateMessageSuperseded(ctx context.Context, messageId string) (int64, error)
+
+	// UpdateMessagePayload 仅在消息仍为待投递时更新 payload 与 next_retry_at，返回受影响行数，0 表示已被抢占或进入其他状态
+	UpdateMessagePayload(ctx context.Context, messageId string, payload []byte, nextRetryAt *time.Time) (int64, error)
 }

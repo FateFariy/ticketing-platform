@@ -9,14 +9,18 @@ import (
 	"github.com/swiftbit/ticketing-platform/services/order/internal/domain/logic/outbox"
 )
 
-const maxProgramLimitCacheTTL = time.Hour // 节目限购阈值缓存过期时间上限
+const (
+	maxProgramLimitCacheTTL = time.Hour       // 节目限购阈值缓存过期时间上限
+	minGateDelay            = 5 * time.Second // 就绪闸门延迟下限，作为锁座耗时上界的启动期近似
+)
 
 // Config order 服务的运行时配置
 type Config struct {
 	pkgconfig.BaseConfig
 	PayTimeout        time.Duration         `json:",default=15m"` // 支付超时，也是延迟取消到期时间
 	IdempotentTTL     time.Duration         `json:",default=3s"`  // 下单幂等窗口
-	GuardGracePeriod  time.Duration         `json:",default=5m"`  // 锁座守卫宽限期：守卫到期后中继才介入释放
+	GateDelay         time.Duration         `json:",default=30s"` // 创建消息就绪闸门延迟，须大于锁座耗时上界
+	LimitReserveTTL   time.Duration         `json:",default=10m"` // 限购预占 TTL，须覆盖 gateDelay 与落库重试窗口
 	ProgramLimitCache ProgramLimitCacheConf // 节目限购阈值缓存配置
 	Outbox            OutboxConf            // outbox 中继配置
 	DelayCancel       DelayCancelConf       // 延迟关单消费者配置
@@ -26,6 +30,16 @@ type Config struct {
 func (c Config) Validate() error {
 	if c.PayTimeout <= 0 || c.IdempotentTTL <= 0 {
 		return fmt.Errorf("支付超时与幂等窗口必须为正数")
+	}
+	if c.GateDelay <= 0 || c.LimitReserveTTL <= 0 {
+		return fmt.Errorf("就绪闸门延迟与限购预占 TTL 必须为正数")
+	}
+	if c.GateDelay < minGateDelay {
+		return fmt.Errorf("order 配置非法: GateDelay 不得小于 %s，实际 %s", minGateDelay, c.GateDelay)
+	}
+	if c.LimitReserveTTL <= c.GateDelay {
+		return fmt.Errorf("order 配置非法: LimitReserveTTL 必须大于 GateDelay，实际 ttl=%s gateDelay=%s",
+			c.LimitReserveTTL, c.GateDelay)
 	}
 	if err := c.ProgramLimitCache.validate(); err != nil {
 		return err

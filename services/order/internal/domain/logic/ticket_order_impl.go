@@ -2,6 +2,7 @@ package logic
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -27,17 +28,19 @@ var errStatusNotApplied = errors.New("订单状态条件更新未命中")
 
 // TicketOrderLogicImpl 订单用例实现，状态写入只经聚合根 TransitTo
 type TicketOrderLogicImpl struct {
-	repo             adapter.TicketOrderRepository // 订单仓储
-	outbox           adapter.OutboxRepository      // outbox 仓储，负责消息落库与状态推进
-	inventory        adapter.SeatInventoryClient   // 座位库存端口
-	programs         adapter.ProgramQueryClient    // 节目查询端口，读取限购阈值
-	pay              adapter.PayClient             // 支付出站端口，发起支付
-	idempotency      adapter.IdempotencyGuard      // 创建订单短窗口幂等守卫，支付回调不使用
-	dispatcher       OutboxDispatcher              // 提交后快路径派发端口，nil 表示关闭
-	now              func() time.Time              // 时钟注入
-	payTimeout       time.Duration                 // 支付超时
-	idempotentTTL    time.Duration                 // 下单幂等窗口
-	guardGracePeriod time.Duration                 // 锁座守卫宽限期，到期后中继介入释放
+	repo            adapter.TicketOrderRepository // 订单仓储
+	outbox          adapter.OutboxRepository      // outbox 仓储，负责消息落库与状态推进
+	inventory       adapter.SeatInventoryClient   // 座位库存端口
+	programs        adapter.ProgramQueryClient    // 节目查询端口，读取限购阈值
+	pay             adapter.PayClient             // 支付出站端口，发起支付
+	idempotency     adapter.IdempotencyGuard      // 创建订单短窗口幂等守卫，支付回调不使用
+	reservation     adapter.LimitReservation      // 创建订单限购预占端口
+	dispatcher      OutboxDispatcher              // 提交后快路径派发端口，nil 表示关闭
+	now             func() time.Time              // 时钟注入
+	payTimeout      time.Duration                 // 支付超时
+	idempotentTTL   time.Duration                 // 下单幂等窗口
+	gateDelay       time.Duration                 // 创建消息就绪闸门延迟
+	limitReserveTTL time.Duration                 // 限购预占 TTL
 }
 
 var _ TicketOrderLogic = (*TicketOrderLogicImpl)(nil)
@@ -45,24 +48,26 @@ var _ TicketOrderLogic = (*TicketOrderLogicImpl)(nil)
 // NewTicketOrderLogic 构造订单用例
 func NewTicketOrderLogic(repo adapter.TicketOrderRepository, outbox adapter.OutboxRepository,
 	inventory adapter.SeatInventoryClient, programs adapter.ProgramQueryClient, pay adapter.PayClient,
-	idempotency adapter.IdempotencyGuard, dispatcher OutboxDispatcher,
-	now func() time.Time, payTimeout, idempotentTTL, guardGracePeriod time.Duration) *TicketOrderLogicImpl {
+	idempotency adapter.IdempotencyGuard, reservation adapter.LimitReservation, dispatcher OutboxDispatcher,
+	now func() time.Time, payTimeout, idempotentTTL, gateDelay, limitReserveTTL time.Duration) *TicketOrderLogicImpl {
 	return &TicketOrderLogicImpl{
-		repo:             repo,
-		outbox:           outbox,
-		inventory:        inventory,
-		programs:         programs,
-		pay:              pay,
-		idempotency:      idempotency,
-		dispatcher:       dispatcher,
-		now:              now,
-		payTimeout:       payTimeout,
-		idempotentTTL:    idempotentTTL,
-		guardGracePeriod: guardGracePeriod,
+		repo:            repo,
+		outbox:          outbox,
+		inventory:       inventory,
+		programs:        programs,
+		pay:             pay,
+		idempotency:     idempotency,
+		reservation:     reservation,
+		dispatcher:      dispatcher,
+		now:             now,
+		payTimeout:      payTimeout,
+		idempotentTTL:   idempotentTTL,
+		gateDelay:       gateDelay,
+		limitReserveTTL: limitReserveTTL,
 	}
 }
 
-// CreateOrder 下单入口：短窗口幂等守卫包裹创建 Saga，窗口内同一请求只执行一次
+// CreateOrder 下单入口：短窗口幂等守卫包裹创建受理，窗口内同一请求只锁座一次
 func (l *TicketOrderLogicImpl) CreateOrder(ctx context.Context, cmd *vo.OrderCommand) (*aggregate.OrderDetail, error) {
 	var detail *aggregate.OrderDetail
 	var orderNo int64
@@ -83,32 +88,51 @@ func (l *TicketOrderLogicImpl) CreateOrder(ctx context.Context, cmd *vo.OrderCom
 	if detail != nil {
 		return detail, nil
 	}
-	return l.loadOrderDetail(ctx, orderNo)
+	// 幂等命中时订单可能尚未落库，返回受理回执而非查库
+	return &aggregate.OrderDetail{Order: &entity.Order{
+		OrderNo: orderNo,
+		UserId:  cmd.UserId,
+	}}, nil
 }
 
-// create 创建 Saga：读取节目限购 → 限购校验 → 普通雪花订单号 → 守卫先落库 → 锁座 → 事务落库并以守卫作互斥令牌
+// create 创建受理：读取限购 → 预占额度 → 写 pending 创建消息 → 锁座 → 条件更新 payload 为 ready → 返回订单号
 func (l *TicketOrderLogicImpl) create(ctx context.Context, cmd *vo.OrderCommand) (*aggregate.OrderDetail, error) {
 	limit, err := l.programs.LimitPerUser(ctx, cmd.ProgramId)
 	if err != nil {
 		return nil, err
 	}
+	bought := int64(0)
 	if limit > 0 {
-		bought, err := l.repo.CountAccountOrders(ctx, cmd.UserId, cmd.ProgramId)
+		bought, err = l.repo.CountAccountOrders(ctx, cmd.UserId, cmd.ProgramId)
 		if err != nil {
 			return nil, err
 		}
 		if bought+cmd.Count > limit {
 			return nil, errorx.ErrPurchaseLimitExceeded
 		}
+		reserved, err := l.reservation.TryReserve(ctx, cmd.UserId, cmd.ProgramId,
+			bought, limit, cmd.Count, l.limitReserveTTL)
+		if err != nil {
+			return nil, fmt.Errorf("预占限购额度: %w", err)
+		}
+		if !reserved {
+			return nil, errorx.ErrPurchaseLimitExceeded
+		}
 	}
 
 	orderNo := utils.GetSnowflakeNextID()
-	// 锁座前独立事务写入守卫：进程崩溃或锁座 RPC 超时但服务端已锁成功时，
-	// 守卫用 MsgTypeSeatRelease + 特殊 message_id <orderNo>:guard，中继按订单标识兜底释放
-	p := utils.Pointer(l.now().Add(l.guardGracePeriod))
-	guardMsg := entity.NewSeatLockGuardMessage(orderNo, cmd.UserId, cmd.ProgramId, cmd.TicketCategoryId, p)
-	if err := l.outbox.InsertMessage(ctx, guardMsg); err != nil {
-		return nil, fmt.Errorf("写入锁座守卫 %d: %w", orderNo, err)
+	payload := &vo.CreateOrderPayload{
+		Stage:            enum.CreateOrderStagePending,
+		OrderNo:          orderNo,
+		UserId:           cmd.UserId,
+		ProgramId:        cmd.ProgramId,
+		TicketCategoryId: cmd.TicketCategoryId,
+		Count:            cmd.Count,
+		Price:            cmd.Price,
+	}
+	message := entity.NewCreateOrderMessage(payload, utils.Pointer(l.now().Add(l.gateDelay)))
+	if err := l.outbox.InsertMessage(ctx, message); err != nil {
+		return nil, fmt.Errorf("写入创建订单消息 %d: %w", orderNo, err)
 	}
 
 	seats, err := l.inventory.LockSeats(ctx, &vo.SeatSelection{
@@ -122,65 +146,31 @@ func (l *TicketOrderLogicImpl) create(ctx context.Context, cmd *vo.OrderCommand)
 		UserId:           cmd.UserId,
 	})
 	if err != nil {
+		// 锁座失败不处理：消息保持 pending，由中继到期后幂等释放
 		return nil, err
 	}
 
-	detail := &aggregate.OrderDetail{
-		Order: &entity.Order{
-			OrderNo:          orderNo,
-			UserId:           cmd.UserId,
-			ProgramId:        cmd.ProgramId,
-			TicketCategoryId: cmd.TicketCategoryId,
-			OrderStatus:      enum.OrderStatusNoPay,
-			OrderPrice:       cmd.Price.Mul(common.NewFromInt(cmd.Count)),
-			CreatedAt:        l.now(),
-		},
-		Tickets: buildOrderTickets(orderNo, cmd, seats),
+	readyPayload := entity.NewReadyCreateOrderPayload(payload, seats, l.now().Add(l.payTimeout))
+	raw, err := json.Marshal(readyPayload)
+	if err != nil {
+		return nil, fmt.Errorf("序列化创建订单消息 %d: %w", orderNo, err)
 	}
-	delayMessage := entity.NewDelayCancelMessage(&vo.DelayCancelPayload{
-		OrderNo: orderNo,
-		DueAt:   l.now().Add(l.payTimeout),
-	})
-	// 守卫置已消费作为创建方与中继的互斥令牌：
-	// 条件更新放在事务最后，避免中继抢占被创建事务行锁阻塞整段时长
-	fn := func(txCtx context.Context) error {
-		if err := l.repo.InsertOrder(txCtx, detail.Order); err != nil {
-			return err
-		}
-		if err := l.repo.InsertOrderTickets(txCtx, detail.Tickets); err != nil {
-			return err
-		}
-		if err := l.outbox.InsertMessage(txCtx, delayMessage); err != nil {
-			return err
-		}
-		rows, err := l.outbox.UpdateMessageSuperseded(txCtx, guardMsg.MessageId)
-		if err != nil {
-			return err
-		}
-		if rows == 0 {
-			return errStatusNotApplied
-		}
-		return nil
+	rows, err := l.outbox.UpdateMessagePayload(ctx, message.MessageId, raw, nil)
+	if err != nil {
+		return nil, fmt.Errorf("更新创建订单消息 %d: %w", orderNo, err)
 	}
-	if err = l.repo.Do(ctx, fn); err != nil {
-		// 创建失败：同步释放座位让用户立即可重试，守卫保留兜底
-		l.releaseByOrderNo(ctx, orderNo, cmd.ProgramId, cmd.TicketCategoryId)
-		return nil, fmt.Errorf("落库订单 %d: %w", orderNo, err)
+	if rows == 0 {
+		return nil, errStatusNotApplied
 	}
-	return detail, nil
-}
 
-// releaseByOrderNo 按订单标识释放库存侧锁定的座位（ReleaseSeats 空 Tickets 时内部按订单标识定位），失败时只记录日志并保留守卫兜底
-func (l *TicketOrderLogicImpl) releaseByOrderNo(ctx context.Context, orderNo, programId, ticketCategoryId int64) {
-	if err := l.inventory.ReleaseSeats(context.WithoutCancel(ctx), &aggregate.OrderDetail{
-		Order: &entity.Order{
-			OrderNo:          orderNo,
-			ProgramId:        programId,
-			TicketCategoryId: ticketCategoryId,
-		},
-	}); err != nil {
-		logx.WithContext(ctx).Errorf("订单 %d 创建失败后同步释放座位失败，守卫将继续兜底: %v", orderNo, err)
-	}
+	return &aggregate.OrderDetail{Order: &entity.Order{
+		OrderNo:          orderNo,
+		UserId:           cmd.UserId,
+		ProgramId:        cmd.ProgramId,
+		TicketCategoryId: cmd.TicketCategoryId,
+		OrderStatus:      enum.OrderStatusNoPay,
+		OrderPrice:       cmd.Price.Mul(common.NewFromInt(cmd.Count)),
+	}}, nil
 }
 
 // GetOrder 按订单号查询详情并校验归属，不存在或不归属均返回 4001

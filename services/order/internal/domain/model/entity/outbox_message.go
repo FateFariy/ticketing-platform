@@ -66,20 +66,29 @@ func NewSeatTaskMessage(payload *vo.SeatTaskPayload, operate enum.SeatOperateTyp
 	}
 }
 
-// NewSeatLockGuardMessage 构造锁座守卫消息，使用 MsgTypeSeatRelease 与 SeatTaskPayload，
-// 通过特殊 message_id "<orderNo>:guard" 与取消订单释放任务区分
-func NewSeatLockGuardMessage(orderNo, userId, programId, ticketCategoryId int64, nextRetryAt *time.Time) *OutboxMessage {
-	raw, _ := json.Marshal(&vo.SeatTaskPayload{
-		OrderNo:          orderNo,
-		UserId:           userId,
-		ProgramId:        programId,
-		TicketCategoryId: ticketCategoryId,
-	})
+// NewCreateOrderMessage 构造创建订单消息，以 <orderNo>:create 为 message_id 并设置就绪闸门
+func NewCreateOrderMessage(payload *vo.CreateOrderPayload, nextRetryAt *time.Time) *OutboxMessage {
+	raw, _ := json.Marshal(payload)
 	return &OutboxMessage{
-		MessageId:   fmt.Sprintf("%d:guard", orderNo),
-		MessageType: enum.MsgTypeSeatRelease,
+		MessageId:   fmt.Sprintf("%d:create", payload.OrderNo),
+		MessageType: enum.MsgTypeCreateOrder,
 		Payload:     raw,
 		Status:      enum.MsgStatusPending,
 		NextRetryAt: nextRetryAt,
+	}
+}
+
+// NewReadyCreateOrderPayload 由受理 payload 与锁座结果生成 ready payload，不修改 base
+func NewReadyCreateOrderPayload(base *vo.CreateOrderPayload, seats []*vo.LockedSeat, dueAt time.Time) *vo.CreateOrderPayload {
+	return &vo.CreateOrderPayload{
+		Stage:            enum.CreateOrderStageReady,
+		OrderNo:          base.OrderNo,
+		UserId:           base.UserId,
+		ProgramId:        base.ProgramId,
+		TicketCategoryId: base.TicketCategoryId,
+		Count:            base.Count,
+		Price:            base.Price,
+		DueAt:            &dueAt,
+		Seats:            seats,
 	}
 }

@@ -67,9 +67,9 @@ type SeatSelection struct {
 
 // LockedSeat 锁座结果中的座位信息
 type LockedSeat struct {
-	SeatId           int64
-	RowNo            int32
-	ColNo            int32
-	Price            common.Decimal
-	TicketCategoryId int64
+	SeatId           int64          `json:"seatId"`           // 座位 ID
+	RowNo            int32          `json:"rowNo"`            // 排号
+	ColNo            int32          `json:"colNo"`            // 列号
+	Price            common.Decimal `json:"price"`            // 座位单价（元）
+	TicketCategoryId int64          `json:"ticketCategoryId"` // 票档 ID
 }

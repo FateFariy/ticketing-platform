@@ -185,3 +185,33 @@ func TestReclaimExpired(t *testing.T) {
 		t.Errorf("回收 SQL 不应按消息类型过滤: %s", lastSQL)
 	}
 }
+
+// TestUpdateMessagePayload 断言条件更新只在待投递时生效，返回受影响行数
+func TestUpdateMessagePayload(t *testing.T) {
+	repo, mock := newTestOutboxRepo(t)
+	payload := []byte(`{"stage":"ready","orderNo":1001}`)
+	next := time.Date(2026, 11, 20, 11, 59, 0, 0, time.UTC)
+
+	mock.ExpectExec(".*").WillReturnResult(sqlmock.NewResult(0, 1))
+	rows, err := repo.UpdateMessagePayload(context.Background(), "1001", payload, &next)
+	if err != nil {
+		t.Fatalf("更新 payload 失败: %v", err)
+	}
+	if rows != 1 {
+		t.Errorf("受影响行数 = %d，期望 1", rows)
+	}
+	for _, part := range []string{"UPDATE", "payload", "next_retry_at", "message_id", "status = ?"} {
+		if !strings.Contains(lastSQL, part) {
+			t.Errorf("条件更新 SQL 缺少 %q: %s", part, lastSQL)
+		}
+	}
+
+	mock.ExpectExec(".*").WillReturnResult(sqlmock.NewResult(0, 0))
+	rows, err = repo.UpdateMessagePayload(context.Background(), "1001", payload, nil)
+	if err != nil || rows != 0 {
+		t.Errorf("未命中应返回 0 行且无错误，rows=%d err=%v", rows, err)
+	}
+	if !strings.Contains(lastSQL, "status = ?") {
+		t.Errorf("非 PENDING 场景 SQL 仍应带 status 条件: %s", lastSQL)
+	}
+}

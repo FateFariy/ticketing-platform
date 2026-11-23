@@ -10,4 +10,5 @@ const (
 	MsgTypeSeatReclaim MsgType = 4 // 退款成功回补已售座位
 	MsgTypePayCancel   MsgType = 5 // 取消订单关闭支付单
 	MsgTypePayRefund   MsgType = 6 // 退款订单发起支付退款
+	MsgTypeCreateOrder MsgType = 7 // 创建订单受理与后台落库
 )

@@ -133,6 +133,17 @@ func (f *fakeOutbox) UpdateMessageSuperseded(_ context.Context, messageId string
 	return 1, nil
 }
 
+func (f *fakeOutbox) UpdateMessagePayload(_ context.Context, messageId string,
+	payload []byte, nextRetryAt *time.Time) (int64, error) {
+	message, ok := f.messages[messageId]
+	if !ok || message.Status != enum.MsgStatusPending {
+		return 0, nil
+	}
+	message.Payload = payload
+	message.NextRetryAt = nextRetryAt
+	return 1, nil
+}
+
 func (f *fakeOutbox) sortedMessages() []*entity.OutboxMessage {
 	messages := make([]*entity.OutboxMessage, 0, len(f.messages))
 	for _, message := range f.messages {

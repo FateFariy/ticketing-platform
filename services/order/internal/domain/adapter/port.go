@@ -75,3 +75,13 @@ type IdempotencyGuard interface {
 	TryAcquire(ctx context.Context, key string, ttl time.Duration,
 		result any, compute func() error) (acquired bool, err error)
 }
+
+// LimitReservation 创建订单限购预占端口，受理时校验并预占，死信时回退
+type LimitReservation interface {
+	// TryReserve 尝试预占限购额度：allowed = limit - bought（limit<=0 表示不限购直接成功）；
+	// 当 Redis 中当前预占数 + count > allowed 时返回 false,nil；成功返回 true,nil
+	TryReserve(ctx context.Context, userId, programId, bought, limit, count int64, ttl time.Duration) (bool, error)
+
+	// Release 回退预占额度，按 count 递减且计数不低于零
+	Release(ctx context.Context, userId, programId, count int64) error
+}

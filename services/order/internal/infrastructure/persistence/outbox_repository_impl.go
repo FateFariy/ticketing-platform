@@ -139,3 +139,15 @@ func (r *OutboxRepositoryImpl) UpdateMessageSuperseded(ctx context.Context, mess
 	}
 	return result.RowsAffected, nil
 }
+
+// UpdateMessagePayload 仅在消息仍为待投递时更新 payload 与 next_retry_at，返回受影响行数
+func (r *OutboxRepositoryImpl) UpdateMessagePayload(ctx context.Context, messageId string,
+	payload []byte, nextRetryAt *time.Time) (int64, error) {
+	result := r.DBWithContext(ctx).Model(&model.OutboxMessage{}).
+		Where("message_id = ? AND status = ?", messageId, enum.MsgStatusPending).
+		Updates(map[string]any{"payload": payload, "next_retry_at": nextRetryAt})
+	if result.Error != nil {
+		return 0, fmt.Errorf("更新本地消息 %s payload: %w", messageId, result.Error)
+	}
+	return result.RowsAffected, nil
+}

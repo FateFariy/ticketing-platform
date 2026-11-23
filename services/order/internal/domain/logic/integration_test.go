@@ -14,7 +14,7 @@ func TestOrderLifecycle(t *testing.T) {
 
 	// 订单 A：创建 → 详情 → 发起支付(状态不变) → 回调 → 重复回调幂等 → 详情为已支付
 	cmdA := sampleCmd()
-	orderA, err := d.logic.CreateOrder(ctx, cmdA)
+	orderA, err := d.createOrder(ctx, cmdA)
 	if err != nil {
 		t.Fatalf("创建订单 A 失败: %v", err)
 	}
@@ -42,7 +42,7 @@ func TestOrderLifecycle(t *testing.T) {
 	// 订单 B：不同票档视为不同请求；创建 → 详情 → 取消 → 迟到回调 → 详情为已退款
 	cmdB := sampleCmd()
 	cmdB.TicketCategoryId = 57
-	orderB, err := d.logic.CreateOrder(ctx, cmdB)
+	orderB, err := d.createOrder(ctx, cmdB)
 	if err != nil {
 		t.Fatalf("创建订单 B 失败: %v", err)
 	}

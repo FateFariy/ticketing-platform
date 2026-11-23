@@ -5,12 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"strconv"
-	"strings"
 	"testing"
 	"time"
 
 	"github.com/swiftbit/ticketing-platform/pkg/common"
-	"github.com/swiftbit/ticketing-platform/pkg/logx"
 	"github.com/swiftbit/ticketing-platform/services/order/internal/domain/adapter"
 	outboxlogic "github.com/swiftbit/ticketing-platform/services/order/internal/domain/logic/outbox"
 	"github.com/swiftbit/ticketing-platform/services/order/internal/domain/model/aggregate"
@@ -154,6 +152,30 @@ type fakeInventory struct {
 }
 
 var _ adapter.SeatInventoryClient = (*fakeInventory)(nil)
+
+// fakeLimitReservation 内存版限购预占，供创建受理测试使用
+type fakeLimitReservation struct {
+	reserveOK    bool
+	reserveErr   error
+	releaseCalls int
+	lastTTL      time.Duration
+}
+
+var _ adapter.LimitReservation = (*fakeLimitReservation)(nil)
+
+func newFakeLimitReservation() *fakeLimitReservation {
+	return &fakeLimitReservation{reserveOK: true}
+}
+
+func (f *fakeLimitReservation) TryReserve(_ context.Context, _, _, _, _, _ int64, ttl time.Duration) (bool, error) {
+	f.lastTTL = ttl
+	return f.reserveOK, f.reserveErr
+}
+
+func (f *fakeLimitReservation) Release(_ context.Context, _, _, _ int64) error {
+	f.releaseCalls++
+	return nil
+}
 
 func (f *fakeInventory) LockSeats(_ context.Context, _ *vo.SeatSelection) ([]*vo.LockedSeat, error) {
 	f.lockCalls++
@@ -312,7 +334,9 @@ func newTestLogic(t *testing.T) *testDeps {
 	pay := &fakePayClient{payUrl: "https://mock.pay.local/pay/1001"}
 	delay := &fakeDelay{}
 	idem := &fakeIdem{values: map[string]int64{}}
+	reservation := newFakeLimitReservation()
 	handlers := []outboxlogic.Handler{
+		outboxlogic.NewCreateOrderHandler(repo, outbox, inventory, reservation, 10, 15*time.Minute, clock),
 		outboxlogic.NewDelayCancelHandler(delay, clock),
 		outboxlogic.NewPayCancelHandler(pay),
 		outboxlogic.NewPayRefundHandler(pay),
@@ -334,11 +358,23 @@ func newTestLogic(t *testing.T) *testDeps {
 	d := &testDeps{repo: repo, outbox: outbox, inventory: inventory, programs: programs,
 		pay: pay, delay: delay, idem: idem, relay: relay}
 	d.logic = NewTicketOrderLogic(
-		repo, outbox, inventory, programs, pay, idem, relay,
+		repo, outbox, inventory, programs, pay, idem, reservation, relay,
 		clock,
-		15*time.Minute, 3*time.Second, 5*time.Minute,
+		15*time.Minute, 3*time.Second, 30*time.Second, 10*time.Minute,
 	)
 	return d
+}
+
+// createOrder 下单并驱动中继完成落库，供生命周期测试使用
+func (d *testDeps) createOrder(ctx context.Context, cmd *vo.OrderCommand) (*aggregate.OrderDetail, error) {
+	detail, err := d.logic.CreateOrder(ctx, cmd)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := d.relay.RunOnce(ctx); err != nil {
+		return nil, err
+	}
+	return detail, nil
 }
 
 func sampleCmd() *vo.OrderCommand {
@@ -351,54 +387,67 @@ func sampleCmd() *vo.OrderCommand {
 
 func createSample(t *testing.T, d *testDeps) *aggregate.OrderDetail {
 	t.Helper()
-	order, err := d.logic.CreateOrder(context.Background(), sampleCmd())
+	order, err := d.createOrder(context.Background(), sampleCmd())
 	if err != nil {
 		t.Fatalf("创建订单失败: %v", err)
 	}
 	return order
 }
 
-// TestCreateOrderSuccess 验证普通雪花订单号、金额、明细与延迟投递
+// TestCreateOrderSuccess 验证受理返回订单号、消息两阶段流转与后台落库
 func TestCreateOrderSuccess(t *testing.T) {
 	d := newTestLogic(t)
-	order := createSample(t, d)
 	ctx := context.Background()
 
+	order, err := d.logic.CreateOrder(ctx, sampleCmd())
+	if err != nil {
+		t.Fatalf("创建订单失败: %v", err)
+	}
 	if order.Order.OrderNo <= 0 {
 		t.Errorf("订单号应为正数普通雪花 ID，实际 %d", order.Order.OrderNo)
 	}
 	if !order.Order.OrderPrice.Equal(common.RequireFromString("19.90")) {
 		t.Errorf("订单金额 = %s，期望 19.90", order.Order.OrderPrice.StringFixed(2))
 	}
-	if len(order.Tickets) != 1 || order.Tickets[0].SeatId != 78 {
-		t.Errorf("座位明细错误: %+v", order.Tickets)
+	if d.inventory.lockCalls != 1 || len(d.repo.orders) != 0 {
+		t.Errorf("受理时应锁座一次且不落库，lock=%d orders=%d", d.inventory.lockCalls, len(d.repo.orders))
 	}
-	if len(d.delay.pushed) != 0 {
-		t.Errorf("创建订单不应直接写延迟队列，实际 %v", d.delay.pushed)
+	readyMessage := d.outbox.messages[strconv.FormatInt(order.Order.OrderNo, 10)+":create"]
+	if readyMessage == nil || readyMessage.MessageType != enum.MsgTypeCreateOrder {
+		t.Fatalf("应存在 ready 创建消息，实际 %+v", readyMessage)
+	}
+	var payload vo.CreateOrderPayload
+	if err := json.Unmarshal(readyMessage.Payload, &payload); err != nil {
+		t.Fatalf("解析创建消息 payload 失败: %v", err)
+	}
+	if payload.Stage != enum.CreateOrderStageReady || payload.DueAt == nil ||
+		len(payload.Seats) != 1 || payload.Seats[0].SeatId != 78 {
+		t.Errorf("ready payload 内容错误: %+v", payload)
+	}
+	wantDue := time.Date(2026, 11, 11, 10, 15, 0, 0, time.UTC)
+	if !payload.DueAt.Equal(wantDue) {
+		t.Errorf("业务截止时间 = %v，期望 %v", payload.DueAt, wantDue)
+	}
+	if _, err := d.logic.GetOrder(ctx, order.Order.OrderNo, 12); !errors.Is(err, errorx.ErrOrderNotFound) {
+		t.Errorf("落库前查询应返回订单不存在，实际 %v", err)
+	}
+
+	if _, err := d.relay.RunOnce(ctx); err != nil {
+		t.Fatalf("中继落库失败: %v", err)
+	}
+	if len(d.repo.orders) != 1 || len(d.repo.orders[order.Order.OrderNo].OrderPrice.StringFixed(2)) == 0 {
+		t.Fatalf("落库后应有一笔订单，实际 %d", len(d.repo.orders))
+	}
+	tickets := d.repo.users[order.Order.OrderNo]
+	if len(tickets) != 1 || tickets[0].SeatId != 78 {
+		t.Errorf("座位明细错误: %+v", tickets)
 	}
 	delayMessage := d.outbox.messages[strconv.FormatInt(order.Order.OrderNo, 10)]
 	if delayMessage == nil || delayMessage.MessageType != enum.MsgTypeDelayCancel {
-		t.Fatalf("延迟取消消息应随下单事务落库，实际 %+v", delayMessage)
-	}
-	wantDue := time.Date(2026, 11, 11, 10, 15, 0, 0, time.UTC)
-	if delayMessage.NextRetryAt != nil {
-		t.Errorf("延迟取消消息不应占用 next_retry_at，实际 %v", delayMessage.NextRetryAt)
-	}
-	if delayMessage.Status != enum.MsgStatusPending {
-		t.Errorf("新消息应为待投递，实际 %d", delayMessage.Status)
-	}
-	var delayPayload vo.DelayCancelPayload
-	if err := json.Unmarshal(delayMessage.Payload, &delayPayload); err != nil {
-		t.Fatalf("解析延迟取消 payload 失败: %v", err)
-	}
-	if !delayPayload.DueAt.Equal(wantDue) {
-		t.Errorf("延迟取消到期时间 = %v，期望 %v", delayPayload.DueAt, wantDue)
-	}
-	if d.inventory.lockCalls != 1 || len(d.repo.orders) != 1 {
-		t.Errorf("应锁座一次且只落一单，lock=%d orders=%d", d.inventory.lockCalls, len(d.repo.orders))
+		t.Fatalf("落库后应写入延迟取消消息，实际 %+v", delayMessage)
 	}
 	if _, err := d.logic.GetOrder(ctx, order.Order.OrderNo, 12); err != nil {
-		t.Errorf("创建后应可查询详情: %v", err)
+		t.Errorf("落库后应可查询详情: %v", err)
 	}
 }
 
@@ -420,7 +469,7 @@ func TestCreateOrderUnlimited(t *testing.T) {
 	d := newTestLogic(t)
 	d.programs.limit = 0
 	d.repo.bought = 100
-	if _, err := d.logic.CreateOrder(context.Background(), sampleCmd()); err != nil {
+	if _, err := d.createOrder(context.Background(), sampleCmd()); err != nil {
 		t.Fatalf("不限购节目不应拦截，实际 %v", err)
 	}
 	if d.inventory.lockCalls != 1 || len(d.repo.orders) != 1 {
@@ -441,7 +490,7 @@ func TestCreateOrderProgramQueryFailed(t *testing.T) {
 	}
 }
 
-// TestCreateOrderLockSeatsFailed 锁座失败不落库，守卫消息已写入并保持待中继兜底
+// TestCreateOrderLockSeatsFailed 锁座失败不落库，pending 创建消息保留待中继兜底释放
 func TestCreateOrderLockSeatsFailed(t *testing.T) {
 	d := newTestLogic(t)
 	d.inventory.lockErr = errors.New("座位已占用")
@@ -451,74 +500,19 @@ func TestCreateOrderLockSeatsFailed(t *testing.T) {
 	if len(d.repo.orders) != 0 {
 		t.Errorf("锁座失败不应落库，orders=%d", len(d.repo.orders))
 	}
-	if countOutboxType(d, enum.MsgTypeSeatRelease) != 1 {
-		t.Errorf("锁座失败应保留 1 条守卫消息(MsgTypeSeatRelease)，实际 %d", countOutboxType(d, enum.MsgTypeSeatRelease))
+	if countOutboxType(d, enum.MsgTypeCreateOrder) != 1 {
+		t.Errorf("锁座失败应保留 1 条 pending 创建消息，实际 %d", countOutboxType(d, enum.MsgTypeCreateOrder))
+	}
+	var payload vo.CreateOrderPayload
+	for _, message := range d.outbox.messages {
+		if err := json.Unmarshal(message.Payload, &payload); err == nil &&
+			payload.Stage != enum.CreateOrderStagePending {
+			t.Errorf("锁座失败消息应保持 pending，实际 %s", payload.Stage)
+		}
 	}
 }
 
-// TestCreateOrderInsertFailedReleasesSeats 落库失败时订单回滚并在返回错误前同步释放座位
-func TestCreateOrderInsertFailedReleasesSeats(t *testing.T) {
-	cases := []struct {
-		name  string
-		setup func(d *testDeps)
-	}{
-		{name: "订单主表写入失败", setup: func(d *testDeps) { d.repo.insertErr = errors.New("唯一键冲突") }},
-		{name: "座位明细写入失败", setup: func(d *testDeps) { d.repo.ticketErr = errors.New("明细写入失败") }},
-	}
-	for _, tt := range cases {
-		t.Run(tt.name, func(t *testing.T) {
-			d := newTestLogic(t)
-			tt.setup(d)
-			_, err := d.logic.CreateOrder(context.Background(), sampleCmd())
-			if err == nil {
-				t.Fatal("落库失败应返回错误")
-			}
-			if len(d.repo.orders) != 0 {
-				t.Errorf("事务回滚后不应残留订单，实际 %d 条", len(d.repo.orders))
-			}
-			if d.inventory.releaseCalls != 1 {
-				t.Errorf("落库失败应在返回前同步释放座位一次，实际 %d", d.inventory.releaseCalls)
-			}
-			// 守卫消息(MsgTypeSeatRelease, message_id <orderNo>:guard)始终写入，
-			// 但不应出现取消释放任务(message_id 以 ":2" 结尾)
-			for id := range d.outbox.messages {
-				if strings.HasSuffix(id, ":2") {
-					t.Errorf("同步释放成功后不应写取消释放任务, 但存在 %s", id)
-					break
-				}
-			}
-			if countOutboxType(d, enum.MsgTypeDelayCancel) != 0 {
-				t.Errorf("落库失败不应写入延迟取消消息")
-			}
-		})
-	}
-}
-
-// TestCompensateReleaseFallback 同步释放失败后写入释放任务兜底，写入连续失败仅告警
-func TestCompensateReleaseFallback(t *testing.T) {
-	var logs strings.Builder
-	logx.SetWriter(logx.NewWriter(&logs))
-	defer logx.Reset()
-
-	d := newTestLogic(t)
-	d.repo.insertErr = errors.New("唯一键冲突")
-	d.inventory.releaseErr = errors.New("program 不可用")
-
-	if _, err := d.logic.CreateOrder(context.Background(), sampleCmd()); err == nil {
-		t.Fatal("落库失败应返回错误")
-	}
-	if d.inventory.releaseCalls != 1 {
-		t.Errorf("同步释放应尝试一次，实际 %d", d.inventory.releaseCalls)
-	}
-	if !strings.Contains(logs.String(), "同步释放座位失败") {
-		t.Errorf("应输出同步释放失败告警日志，实际 %q", logs.String())
-	}
-	if !strings.Contains(logs.String(), "守卫将继续兜底") {
-		t.Errorf("应输出守卫兜底日志，实际 %q", logs.String())
-	}
-}
-
-// TestCreateOrderIdempotent 去重窗口内双击只生成一单与一次锁座
+// TestCreateOrderIdempotent 去重窗口内双击返回同一订单号且只锁座一次
 func TestCreateOrderIdempotent(t *testing.T) {
 	d := newTestLogic(t)
 	ctx := context.Background()
@@ -533,8 +527,14 @@ func TestCreateOrderIdempotent(t *testing.T) {
 	if second.Order.OrderNo != first.Order.OrderNo {
 		t.Errorf("重复请求订单号 %d，期望 %d", second.Order.OrderNo, first.Order.OrderNo)
 	}
-	if d.inventory.lockCalls != 1 || len(d.repo.orders) != 1 {
-		t.Errorf("双击应只锁座一次并生成一单，lock=%d orders=%d", d.inventory.lockCalls, len(d.repo.orders))
+	if d.inventory.lockCalls != 1 {
+		t.Errorf("双击应只锁座一次，实际 %d", d.inventory.lockCalls)
+	}
+	if _, err := d.relay.RunOnce(ctx); err != nil {
+		t.Fatalf("中继落库失败: %v", err)
+	}
+	if len(d.repo.orders) != 1 {
+		t.Errorf("双击应只落一单，实际 %d", len(d.repo.orders))
 	}
 }
 
