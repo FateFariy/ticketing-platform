@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"time"
 
 	"github.com/redis/go-redis/v9"
@@ -25,7 +26,10 @@ type DelayQueueImpl struct {
 	now func() time.Time
 }
 
-var _ adapter.DelayQueue = (*DelayQueueImpl)(nil)
+var (
+	_ adapter.DelayQueue     = (*DelayQueueImpl)(nil)
+	_ adapter.DelayTaskQueue = (*DelayQueueImpl)(nil)
+)
 
 // NewDelayQueue 构造延迟队列，now 由装配层注入以便确定性测试
 func NewDelayQueue(tx *infra.TxManager, rdb *redis.Client, now func() time.Time) *DelayQueueImpl {
@@ -55,6 +59,40 @@ func (q *DelayQueueImpl) Push(ctx context.Context, messageType enum.MsgType, mes
 		Member: messageId,
 	}).Err(); err != nil {
 		return fmt.Errorf("投递延迟任务 %s: %w", messageId, err)
+	}
+	return nil
+}
+
+// ListDue 读取已到期的任务成员，最多 limit 个，不移除任务
+func (q *DelayQueueImpl) ListDue(ctx context.Context, now time.Time, limit int) ([]string, error) {
+	members, err := q.rdb.ZRangeArgs(ctx, redis.ZRangeArgs{
+		Key:     delayTaskKey,
+		Start:   "-inf",
+		Stop:    strconv.FormatInt(now.UnixMilli(), 10),
+		ByScore: true,
+		Count:   int64(limit),
+	}).Result()
+	if err != nil {
+		return nil, fmt.Errorf("读取到期延迟任务: %w", err)
+	}
+	return members, nil
+}
+
+// Reschedule 把任务成员改期到 at 时刻
+func (q *DelayQueueImpl) Reschedule(ctx context.Context, member string, at time.Time) error {
+	if err := q.rdb.ZAdd(ctx, delayTaskKey, redis.Z{
+		Score:  float64(at.UnixMilli()),
+		Member: member,
+	}).Err(); err != nil {
+		return fmt.Errorf("改期延迟任务 %s: %w", member, err)
+	}
+	return nil
+}
+
+// Remove 从延迟队列移除任务成员，重复移除按幂等处理
+func (q *DelayQueueImpl) Remove(ctx context.Context, member string) error {
+	if err := q.rdb.ZRem(ctx, delayTaskKey, member).Err(); err != nil {
+		return fmt.Errorf("移除延迟任务 %s: %w", member, err)
 	}
 	return nil
 }

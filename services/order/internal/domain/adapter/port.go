@@ -31,6 +31,18 @@ type DelayQueue interface {
 	Push(ctx context.Context, messageType enum.MsgType, messageId string, payload any, delay time.Duration) error
 }
 
+// DelayTaskQueue 延迟任务消费端口，成员为订单号字符串
+type DelayTaskQueue interface {
+	// ListDue 读取已到期的任务成员，最多 limit 个，不移除任务
+	ListDue(ctx context.Context, now time.Time, limit int) ([]string, error)
+
+	// Reschedule 把任务成员改期到 at 时刻
+	Reschedule(ctx context.Context, member string, at time.Time) error
+
+	// Remove 从延迟队列移除任务成员，重复移除按幂等处理
+	Remove(ctx context.Context, member string) error
+}
+
 // ProgramQueryClient 节目查询端口，下单前读取限购阈值
 type ProgramQueryClient interface {
 	// LimitPerUser 读取节目级限购阈值，小于等于 0 表示不限购

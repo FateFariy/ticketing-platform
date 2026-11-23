@@ -21,6 +21,7 @@ import (
 	"github.com/swiftbit/ticketing-platform/services/order/internal/infrastructure/port/rpc"
 	orderrpc "github.com/swiftbit/ticketing-platform/services/order/internal/trigger/grpc"
 	"github.com/swiftbit/ticketing-platform/services/order/internal/trigger/handler"
+	orderworker "github.com/swiftbit/ticketing-platform/services/order/internal/trigger/worker"
 )
 
 const programLimitCacheName = "order-limit-cache" // 限购阈值缓存实例名
@@ -101,6 +102,19 @@ func Build(c *config.Config) (*infra.Server, error) {
 	orderLogic := logic.NewTicketOrderLogic(repo, outboxRepo, inventory, programs, pay, createGuard, dispatcher,
 		time.Now, c.PayTimeout, c.IdempotentTTL, c.GuardGracePeriod,
 	)
+
+	var delayCancelTicker *infra.TickerRunner
+	if c.DelayCancel.Enabled {
+		cancelWorker := orderworker.NewDelayCancelWorker(delay, orderLogic, c.DelayCancel.BatchSize,
+			c.DelayCancel.BackoffBase, c.DelayCancel.BackoffMax, time.Now)
+		delayCancelTicker = infra.NewTickerRunner(cancelWorker.RunOnce,
+			infra.WithInterval(c.DelayCancel.Interval))
+		logx.Infof("[order] 延迟关单消费者已装配: interval=%s batch=%d backoff=%s~%s",
+			c.DelayCancel.Interval, c.DelayCancel.BatchSize, c.DelayCancel.BackoffBase, c.DelayCancel.BackoffMax)
+	} else {
+		logx.Infof("[order] 延迟关单消费者已关闭")
+	}
+
 	apiImpl := handler.NewOrderService(orderLogic)
 
 	httpSrv := infra.NewHTTPServer(c.Http, func(s *rest.Server) {
@@ -119,6 +133,7 @@ func Build(c *config.Config) (*infra.Server, error) {
 		infra.CloserComponent(payConn),
 		infra.SqlCloser(db),
 		ticker,
+		delayCancelTicker,
 	}
 	server := infra.NewServer(httpSrv, rpcSrv, components...)
 

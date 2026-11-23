@@ -19,6 +19,7 @@ type Config struct {
 	GuardGracePeriod  time.Duration         `json:",default=5m"`  // 锁座守卫宽限期：守卫到期后中继才介入释放
 	ProgramLimitCache ProgramLimitCacheConf // 节目限购阈值缓存配置
 	Outbox            OutboxConf            // outbox 中继配置
+	DelayCancel       DelayCancelConf       // 延迟关单消费者配置
 }
 
 // Validate 聚合订单服务专属配置校验
@@ -29,7 +30,10 @@ func (c Config) Validate() error {
 	if err := c.ProgramLimitCache.validate(); err != nil {
 		return err
 	}
-	return c.Outbox.validate()
+	if err := c.Outbox.validate(); err != nil {
+		return err
+	}
+	return c.DelayCancel.validate()
 }
 
 // ProgramLimitCacheConf 节目限购阈值缓存配置
@@ -45,6 +49,27 @@ func (c ProgramLimitCacheConf) validate() error {
 	}
 	if c.NotFoundTTL <= 0 || c.NotFoundTTL > maxProgramLimitCacheTTL {
 		return fmt.Errorf("order 配置非法: ProgramLimitCache.NotFoundTTL 必须在 0~%s 之间", maxProgramLimitCacheTTL)
+	}
+	return nil
+}
+
+// DelayCancelConf 延迟关单消费者配置，全部有默认封顶
+type DelayCancelConf struct {
+	Enabled     bool          `json:",default=true"` // 消费者开关，关闭后不启动后台消费
+	Interval    time.Duration `json:",default=1s"`   // 扫描间隔
+	BatchSize   int           `json:",default=200"`  // 单轮扫描上限
+	BackoffBase time.Duration `json:",default=5s"`   // 失败退避基数
+	BackoffMax  time.Duration `json:",default=1m"`   // 失败退避上限
+}
+
+// validate 校验延迟关单配置，关闭时跳过；非正时长或退避倒挂直接拒绝启动
+func (c DelayCancelConf) validate() error {
+	if !c.Enabled {
+		return nil
+	}
+	if c.Interval <= 0 || c.BatchSize <= 0 || c.BackoffBase <= 0 || c.BackoffMax < c.BackoffBase {
+		return fmt.Errorf("delay cancel 配置非法: interval=%s batch=%d backoff=%s~%s",
+			c.Interval, c.BatchSize, c.BackoffBase, c.BackoffMax)
 	}
 	return nil
 }
