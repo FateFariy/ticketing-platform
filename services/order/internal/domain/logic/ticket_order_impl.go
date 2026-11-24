@@ -28,19 +28,18 @@ var errStatusNotApplied = errors.New("订单状态条件更新未命中")
 
 // TicketOrderLogicImpl 订单用例实现，状态写入只经聚合根 TransitTo
 type TicketOrderLogicImpl struct {
-	repo            adapter.TicketOrderRepository // 订单仓储
-	outbox          adapter.OutboxRepository      // outbox 仓储，负责消息落库与状态推进
-	inventory       adapter.SeatInventoryClient   // 座位库存端口
-	programs        adapter.ProgramQueryClient    // 节目查询端口，读取限购阈值
-	pay             adapter.PayClient             // 支付出站端口，发起支付
-	idempotency     adapter.IdempotencyGuard      // 创建订单短窗口幂等守卫，支付回调不使用
-	reservation     adapter.LimitReservation      // 创建订单限购预占端口
-	dispatcher      OutboxDispatcher              // 提交后快路径派发端口，nil 表示关闭
-	now             func() time.Time              // 时钟注入
-	payTimeout      time.Duration                 // 支付超时
-	idempotentTTL   time.Duration                 // 下单幂等窗口
-	gateDelay       time.Duration                 // 创建消息就绪闸门延迟
-	limitReserveTTL time.Duration                 // 限购预占 TTL
+	repo          adapter.TicketOrderRepository // 订单仓储
+	outbox        adapter.OutboxRepository      // outbox 仓储，负责消息落库与状态推进
+	inventory     adapter.SeatInventoryClient   // 座位库存端口
+	programs      adapter.ProgramQueryClient    // 节目查询端口，读取限购阈值
+	pay           adapter.PayClient             // 支付出站端口，发起支付
+	idempotency   adapter.IdempotencyGuard      // 创建订单短窗口幂等守卫，支付回调不使用
+	limitCounter  adapter.LimitCounter          // 限购票数计数端口
+	dispatcher    OutboxDispatcher              // 提交后快路径派发端口，nil 表示关闭
+	now           func() time.Time              // 时钟注入
+	payTimeout    time.Duration                 // 支付超时
+	idempotentTTL time.Duration                 // 下单幂等窗口
+	gateDelay     time.Duration                 // 创建消息就绪闸门延迟
 }
 
 var _ TicketOrderLogic = (*TicketOrderLogicImpl)(nil)
@@ -48,22 +47,21 @@ var _ TicketOrderLogic = (*TicketOrderLogicImpl)(nil)
 // NewTicketOrderLogic 构造订单用例
 func NewTicketOrderLogic(repo adapter.TicketOrderRepository, outbox adapter.OutboxRepository,
 	inventory adapter.SeatInventoryClient, programs adapter.ProgramQueryClient, pay adapter.PayClient,
-	idempotency adapter.IdempotencyGuard, reservation adapter.LimitReservation, dispatcher OutboxDispatcher,
-	now func() time.Time, payTimeout, idempotentTTL, gateDelay, limitReserveTTL time.Duration) *TicketOrderLogicImpl {
+	idempotency adapter.IdempotencyGuard, limitCounter adapter.LimitCounter, dispatcher OutboxDispatcher,
+	now func() time.Time, payTimeout, idempotentTTL, gateDelay time.Duration) *TicketOrderLogicImpl {
 	return &TicketOrderLogicImpl{
-		repo:            repo,
-		outbox:          outbox,
-		inventory:       inventory,
-		programs:        programs,
-		pay:             pay,
-		idempotency:     idempotency,
-		reservation:     reservation,
-		dispatcher:      dispatcher,
-		now:             now,
-		payTimeout:      payTimeout,
-		idempotentTTL:   idempotentTTL,
-		gateDelay:       gateDelay,
-		limitReserveTTL: limitReserveTTL,
+		repo:          repo,
+		outbox:        outbox,
+		inventory:     inventory,
+		programs:      programs,
+		pay:           pay,
+		idempotency:   idempotency,
+		limitCounter:  limitCounter,
+		dispatcher:    dispatcher,
+		now:           now,
+		payTimeout:    payTimeout,
+		idempotentTTL: idempotentTTL,
+		gateDelay:     gateDelay,
 	}
 }
 
@@ -95,32 +93,36 @@ func (l *TicketOrderLogicImpl) CreateOrder(ctx context.Context, cmd *vo.OrderCom
 	}}, nil
 }
 
-// create 创建受理：读取限购 → 预占额度 → 写 pending 创建消息 → 锁座 → 条件更新 payload 为 ready → 返回订单号
+// create 创建受理：读取阈值 → 累加限购 → 写 pending 创建消息 → 锁座 → 条件更新 payload 为 ready → 返回订单号
 func (l *TicketOrderLogicImpl) create(ctx context.Context, cmd *vo.OrderCommand) (*aggregate.OrderDetail, error) {
 	limit, err := l.programs.LimitPerUser(ctx, cmd.ProgramId)
 	if err != nil {
 		return nil, err
 	}
-	bought := int64(0)
+	orderNo := utils.GetSnowflakeNextID()
+	reserved := false
 	if limit > 0 {
-		bought, err = l.repo.CountAccountOrders(ctx, cmd.UserId, cmd.ProgramId)
+		allowed, err := l.limitCounter.TryReserve(ctx, cmd.UserId, cmd.ProgramId, orderNo, cmd.Count, limit)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("累加限购计数: %w", err)
 		}
-		if bought+cmd.Count > limit {
+		if !allowed {
 			return nil, errorx.ErrPurchaseLimitExceeded
 		}
-		reserved, err := l.reservation.TryReserve(ctx, cmd.UserId, cmd.ProgramId,
-			bought, limit, cmd.Count, l.limitReserveTTL)
-		if err != nil {
-			return nil, fmt.Errorf("预占限购额度: %w", err)
-		}
-		if !reserved {
-			return nil, errorx.ErrPurchaseLimitExceeded
-		}
+		reserved = true
 	}
 
-	orderNo := utils.GetSnowflakeNextID()
+	detail, err := l.accept(ctx, cmd, orderNo)
+	if err != nil && reserved {
+		if releaseErr := l.limitCounter.Release(ctx, cmd.UserId, cmd.ProgramId, orderNo, cmd.Count); releaseErr != nil {
+			logx.WithContext(ctx).Errorf("[order] 订单 %d 回滚限购计数失败: %v", orderNo, releaseErr)
+		}
+	}
+	return detail, err
+}
+
+// accept 受理创建：写 pending 创建消息、锁座并推进 payload 为 ready
+func (l *TicketOrderLogicImpl) accept(ctx context.Context, cmd *vo.OrderCommand, orderNo int64) (*aggregate.OrderDetail, error) {
 	payload := &vo.CreateOrderPayload{
 		Stage:            enum.CreateOrderStagePending,
 		OrderNo:          orderNo,
@@ -151,10 +153,7 @@ func (l *TicketOrderLogicImpl) create(ctx context.Context, cmd *vo.OrderCommand)
 	}
 
 	readyPayload := entity.NewReadyCreateOrderPayload(payload, seats, l.now().Add(l.payTimeout))
-	raw, err := json.Marshal(readyPayload)
-	if err != nil {
-		return nil, fmt.Errorf("序列化创建订单消息 %d: %w", orderNo, err)
-	}
+	raw, _ := json.Marshal(readyPayload)
 	rows, err := l.outbox.UpdateMessagePayload(ctx, message.MessageId, raw, nil)
 	if err != nil {
 		return nil, fmt.Errorf("更新创建订单消息 %d: %w", orderNo, err)
@@ -168,6 +167,7 @@ func (l *TicketOrderLogicImpl) create(ctx context.Context, cmd *vo.OrderCommand)
 		UserId:           cmd.UserId,
 		ProgramId:        cmd.ProgramId,
 		TicketCategoryId: cmd.TicketCategoryId,
+		TicketCount:      int32(cmd.Count),
 		OrderStatus:      enum.OrderStatusNoPay,
 		OrderPrice:       cmd.Price.Mul(common.NewFromInt(cmd.Count)),
 	}}, nil

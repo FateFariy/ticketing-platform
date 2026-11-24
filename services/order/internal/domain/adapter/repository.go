@@ -35,8 +35,8 @@ type TicketOrderRepository interface {
 	// UpdateOrderStatus 条件更新订单头状态：仅当前状态等于 expect 时写入 target，返回受影响行数
 	UpdateOrderStatus(ctx context.Context, orderNo int64, expect, target enum.OrderStatus) (int64, error)
 
-	// CountAccountOrders 统计用户在同一节目下未取消、未退款的订单数，供限购判定
-	CountAccountOrders(ctx context.Context, userId, programId int64) (int64, error)
+	// ListActiveTicketCounts 查询用户在同一节目下未取消、未退款订单的票数，键为订单号，值为票数，供计数重建
+	ListActiveTicketCounts(ctx context.Context, userId, programId int64) (map[int64]int64, error)
 }
 
 // OutboxRepository 本地消息 outbox 端口，一次投递生命周期内的读写均在此声明

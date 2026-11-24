@@ -19,29 +19,29 @@ import (
 
 // CreateOrderHandler 处理创建订单消息：ready 落库，pending 幂等释放座位
 type CreateOrderHandler struct {
-	repo        adapter.TicketOrderRepository
-	outbox      adapter.OutboxRepository
-	inventory   adapter.SeatInventoryClient
-	reservation adapter.LimitReservation
-	maxRetry    int8
-	payTimeout  time.Duration
-	now         func() time.Time
+	repo         adapter.TicketOrderRepository
+	outbox       adapter.OutboxRepository
+	inventory    adapter.SeatInventoryClient
+	limitCounter adapter.LimitCounter
+	maxRetry     int8
+	payTimeout   time.Duration
+	now          func() time.Time
 }
 
 var _ Handler = (*CreateOrderHandler)(nil)
 
 // NewCreateOrderHandler 构造创建订单消息处理器
 func NewCreateOrderHandler(repo adapter.TicketOrderRepository, outbox adapter.OutboxRepository,
-	inventory adapter.SeatInventoryClient, reservation adapter.LimitReservation,
+	inventory adapter.SeatInventoryClient, limitCounter adapter.LimitCounter,
 	maxRetry int8, payTimeout time.Duration, now func() time.Time) *CreateOrderHandler {
 	return &CreateOrderHandler{
-		repo:        repo,
-		outbox:      outbox,
-		inventory:   inventory,
-		reservation: reservation,
-		maxRetry:    maxRetry,
-		payTimeout:  payTimeout,
-		now:         now,
+		repo:         repo,
+		outbox:       outbox,
+		inventory:    inventory,
+		limitCounter: limitCounter,
+		maxRetry:     maxRetry,
+		payTimeout:   payTimeout,
+		now:          now,
 	}
 }
 
@@ -92,6 +92,7 @@ func (h *CreateOrderHandler) commitReady(ctx context.Context, message *entity.Ou
 			UserId:           payload.UserId,
 			ProgramId:        payload.ProgramId,
 			TicketCategoryId: payload.TicketCategoryId,
+			TicketCount:      int32(payload.Count),
 			OrderStatus:      enum.OrderStatusNoPay,
 			OrderPrice:       payload.Price.Mul(common.NewFromInt(payload.Count)),
 			CreatedAt:        h.now(),
@@ -118,7 +119,7 @@ func (h *CreateOrderHandler) commitReady(ctx context.Context, message *entity.Ou
 	return nil
 }
 
-// handleCommitFailure 处理落库失败：达重试上限时释放座位并回退预占，交中继标记死信
+// handleCommitFailure 处理落库失败：达重试上限时释放座位并扣减限购计数，交中继标记死信
 func (h *CreateOrderHandler) handleCommitFailure(ctx context.Context, message *entity.OutboxMessage,
 	payload *vo.CreateOrderPayload, cause error) error {
 	if message.RetryCount+1 < h.maxRetry {
@@ -133,8 +134,9 @@ func (h *CreateOrderHandler) handleCommitFailure(ctx context.Context, message *e
 	}}); err != nil {
 		return fmt.Errorf("死信补偿释放座位 %d: %w", payload.OrderNo, err)
 	}
-	if err := h.reservation.Release(compensateCtx, payload.UserId, payload.ProgramId, payload.Count); err != nil {
-		return fmt.Errorf("死信补偿回退预占 %d: %w", payload.OrderNo, err)
+	if err := h.limitCounter.Release(compensateCtx, payload.UserId, payload.ProgramId,
+		payload.OrderNo, payload.Count); err != nil {
+		return fmt.Errorf("死信补偿扣减限购计数 %d: %w", payload.OrderNo, err)
 	}
 	return fmt.Errorf("%w: 落库订单 %d 重试耗尽: %v", ErrUnrecoverable, payload.OrderNo, cause)
 }

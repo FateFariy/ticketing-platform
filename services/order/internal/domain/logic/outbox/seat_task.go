@@ -16,17 +16,20 @@ import (
 // seatOperate 座位库存操作函数，由处理器在装配期绑定
 type seatOperate func(ctx context.Context, detail *aggregate.OrderDetail) error
 
-// SeatTaskHandler 座位任务处理器，按装配时绑定的库存操作执行一次投递
+// SeatTaskHandler 座位任务处理器，按装配时绑定的库存操作执行一次投递；释放与回补附带限购扣减
 type SeatTaskHandler struct {
-	messageType enum.MsgType
-	operate     seatOperate
+	messageType  enum.MsgType
+	operate      seatOperate
+	limitCounter adapter.LimitCounter
 }
 
 var _ Handler = (*SeatTaskHandler)(nil)
 
 // NewSeatReleaseTaskHandler 构造释放座位任务处理器
-func NewSeatReleaseTaskHandler(inventory adapter.SeatInventoryClient) *SeatTaskHandler {
-	return &SeatTaskHandler{messageType: enum.MsgTypeSeatRelease, operate: inventory.ReleaseSeats}
+func NewSeatReleaseTaskHandler(inventory adapter.SeatInventoryClient,
+	limitCounter adapter.LimitCounter) *SeatTaskHandler {
+	return &SeatTaskHandler{messageType: enum.MsgTypeSeatRelease, operate: inventory.ReleaseSeats,
+		limitCounter: limitCounter}
 }
 
 // NewSeatConfirmTaskHandler 构造确认座位任务处理器
@@ -35,8 +38,10 @@ func NewSeatConfirmTaskHandler(inventory adapter.SeatInventoryClient) *SeatTaskH
 }
 
 // NewSeatReclaimTaskHandler 构造回补座位任务处理器
-func NewSeatReclaimTaskHandler(inventory adapter.SeatInventoryClient) *SeatTaskHandler {
-	return &SeatTaskHandler{messageType: enum.MsgTypeSeatReclaim, operate: inventory.ReclaimSeats}
+func NewSeatReclaimTaskHandler(inventory adapter.SeatInventoryClient,
+	limitCounter adapter.LimitCounter) *SeatTaskHandler {
+	return &SeatTaskHandler{messageType: enum.MsgTypeSeatReclaim, operate: inventory.ReclaimSeats,
+		limitCounter: limitCounter}
 }
 
 // MessageType 返回本处理器负责的座位任务消息类型
@@ -64,5 +69,14 @@ func (h *SeatTaskHandler) Handle(ctx context.Context, message *entity.OutboxMess
 			}
 		}),
 	}
-	return h.operate(ctx, detail)
+	if err := h.operate(ctx, detail); err != nil {
+		return err
+	}
+	if h.limitCounter != nil {
+		if err := h.limitCounter.Release(ctx, payload.UserId, payload.ProgramId,
+			payload.OrderNo, int64(len(payload.SeatIds))); err != nil {
+			return fmt.Errorf("扣减限购计数 %d: %w", payload.OrderNo, err)
+		}
+	}
+	return nil
 }

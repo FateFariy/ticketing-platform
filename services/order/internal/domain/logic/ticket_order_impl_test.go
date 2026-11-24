@@ -21,7 +21,6 @@ import (
 type fakeRepo struct {
 	orders       map[int64]*entity.Order
 	users        map[int64][]*entity.OrderTicket
-	bought       int64
 	insertErr    error
 	ticketErr    error
 	list         []*entity.Order
@@ -124,8 +123,8 @@ func (r *fakeRepo) UpdateOrderStatus(_ context.Context, orderNo int64,
 	return 1, nil
 }
 
-func (r *fakeRepo) CountAccountOrders(_ context.Context, _, _ int64) (int64, error) {
-	return r.bought, nil
+func (r *fakeRepo) ListActiveTicketCounts(_ context.Context, _, _ int64) (map[int64]int64, error) {
+	return nil, nil
 }
 
 func (r *fakeRepo) UpdateOrder(_ context.Context, orderNo int64, order *entity.Order) error {
@@ -153,27 +152,65 @@ type fakeInventory struct {
 
 var _ adapter.SeatInventoryClient = (*fakeInventory)(nil)
 
-// fakeLimitReservation 内存版限购预占，供创建受理测试使用
-type fakeLimitReservation struct {
+// fakeLimitCounter 内存版限购计数，按成员集合模拟 SADD/SREM 幂等语义
+type fakeLimitCounter struct {
 	reserveOK    bool
 	reserveErr   error
+	releaseErr   error
+	limit        int64
+	members      map[string]struct{}
+	reserveCalls int
 	releaseCalls int
-	lastTTL      time.Duration
 }
 
-var _ adapter.LimitReservation = (*fakeLimitReservation)(nil)
+var _ adapter.LimitCounter = (*fakeLimitCounter)(nil)
 
-func newFakeLimitReservation() *fakeLimitReservation {
-	return &fakeLimitReservation{reserveOK: true}
+func newFakeLimitCounter() *fakeLimitCounter {
+	return &fakeLimitCounter{reserveOK: true, members: map[string]struct{}{}}
 }
 
-func (f *fakeLimitReservation) TryReserve(_ context.Context, _, _, _, _, _ int64, ttl time.Duration) (bool, error) {
-	f.lastTTL = ttl
-	return f.reserveOK, f.reserveErr
+func (f *fakeLimitCounter) TryReserve(_ context.Context, _, _, orderNo, count, limit int64) (bool, error) {
+	f.reserveCalls++
+	if f.reserveErr != nil {
+		return false, f.reserveErr
+	}
+	if !f.reserveOK {
+		return false, nil
+	}
+	if limit <= 0 || count <= 0 {
+		return true, nil
+	}
+	f.limit = limit
+	for seq := int64(0); seq < count; seq++ {
+		f.members[strconv.FormatInt(orderNo, 10)+":"+strconv.FormatInt(seq, 10)] = struct{}{}
+	}
+	if int64(len(f.members)) > limit {
+		for seq := int64(0); seq < count; seq++ {
+			delete(f.members, strconv.FormatInt(orderNo, 10)+":"+strconv.FormatInt(seq, 10))
+		}
+		return false, nil
+	}
+	return true, nil
 }
 
-func (f *fakeLimitReservation) Release(_ context.Context, _, _, _ int64) error {
+func (f *fakeLimitCounter) Release(_ context.Context, _, _, orderNo, count int64) error {
 	f.releaseCalls++
+	if f.releaseErr != nil {
+		return f.releaseErr
+	}
+	for seq := int64(0); seq < count; seq++ {
+		delete(f.members, strconv.FormatInt(orderNo, 10)+":"+strconv.FormatInt(seq, 10))
+	}
+	return nil
+}
+
+func (f *fakeLimitCounter) Rebuild(_ context.Context, _, _ int64, counts map[int64]int64) error {
+	f.members = map[string]struct{}{}
+	for orderNo, count := range counts {
+		for seq := int64(0); seq < count; seq++ {
+			f.members[strconv.FormatInt(orderNo, 10)+":"+strconv.FormatInt(seq, 10)] = struct{}{}
+		}
+	}
 	return nil
 }
 
@@ -315,6 +352,7 @@ type testDeps struct {
 	pay       *fakePayClient
 	delay     *fakeDelay
 	idem      *fakeIdem
+	limit     *fakeLimitCounter
 	relay     *outboxlogic.Relay
 	sleeps    []time.Duration
 }
@@ -334,15 +372,15 @@ func newTestLogic(t *testing.T) *testDeps {
 	pay := &fakePayClient{payUrl: "https://mock.pay.local/pay/1001"}
 	delay := &fakeDelay{}
 	idem := &fakeIdem{values: map[string]int64{}}
-	reservation := newFakeLimitReservation()
+	limit := newFakeLimitCounter()
 	handlers := []outboxlogic.Handler{
-		outboxlogic.NewCreateOrderHandler(repo, outbox, inventory, reservation, 10, 15*time.Minute, clock),
+		outboxlogic.NewCreateOrderHandler(repo, outbox, inventory, limit, 10, 15*time.Minute, clock),
 		outboxlogic.NewDelayCancelHandler(delay, clock),
 		outboxlogic.NewPayCancelHandler(pay),
 		outboxlogic.NewPayRefundHandler(pay),
-		outboxlogic.NewSeatReleaseTaskHandler(inventory),
+		outboxlogic.NewSeatReleaseTaskHandler(inventory, limit),
 		outboxlogic.NewSeatConfirmTaskHandler(inventory),
-		outboxlogic.NewSeatReclaimTaskHandler(inventory),
+		outboxlogic.NewSeatReclaimTaskHandler(inventory, limit),
 	}
 	relay, err := outboxlogic.NewRelay(outbox, handlers, outboxlogic.RelayOptions{
 		Interval:    time.Second,
@@ -356,11 +394,11 @@ func newTestLogic(t *testing.T) *testDeps {
 		t.Fatalf("构造中继失败: %v", err)
 	}
 	d := &testDeps{repo: repo, outbox: outbox, inventory: inventory, programs: programs,
-		pay: pay, delay: delay, idem: idem, relay: relay}
+		pay: pay, delay: delay, idem: idem, limit: limit, relay: relay}
 	d.logic = NewTicketOrderLogic(
-		repo, outbox, inventory, programs, pay, idem, reservation, relay,
+		repo, outbox, inventory, programs, pay, idem, limit, relay,
 		clock,
-		15*time.Minute, 3*time.Second, 30*time.Second, 10*time.Minute,
+		15*time.Minute, 3*time.Second, 30*time.Second,
 	)
 	return d
 }
@@ -454,7 +492,7 @@ func TestCreateOrderSuccess(t *testing.T) {
 // TestCreateOrderPurchaseLimit 超出节目限购阈值返回 4006 且不锁座、不落库
 func TestCreateOrderPurchaseLimit(t *testing.T) {
 	d := newTestLogic(t)
-	d.repo.bought = 6
+	d.limit.reserveOK = false
 	_, err := d.logic.CreateOrder(context.Background(), sampleCmd())
 	if !errors.Is(err, errorx.ErrPurchaseLimitExceeded) {
 		t.Fatalf("应返回 4006，实际 %v", err)
@@ -464,16 +502,18 @@ func TestCreateOrderPurchaseLimit(t *testing.T) {
 	}
 }
 
-// TestCreateOrderUnlimited 节目限购阈值为 0 时不拦截
+// TestCreateOrderUnlimited 节目限购阈值为 0 时不拦截且不写计数
 func TestCreateOrderUnlimited(t *testing.T) {
 	d := newTestLogic(t)
 	d.programs.limit = 0
-	d.repo.bought = 100
 	if _, err := d.createOrder(context.Background(), sampleCmd()); err != nil {
 		t.Fatalf("不限购节目不应拦截，实际 %v", err)
 	}
 	if d.inventory.lockCalls != 1 || len(d.repo.orders) != 1 {
 		t.Errorf("不限购应正常锁座与落库，lock=%d orders=%d", d.inventory.lockCalls, len(d.repo.orders))
+	}
+	if d.limit.reserveCalls != 0 {
+		t.Errorf("不限购不应累加计数，reserve=%d", d.limit.reserveCalls)
 	}
 }
 
@@ -535,6 +575,71 @@ func TestCreateOrderIdempotent(t *testing.T) {
 	}
 	if len(d.repo.orders) != 1 {
 		t.Errorf("双击应只落一单，实际 %d", len(d.repo.orders))
+	}
+}
+
+// TestCreateOrderLimitByTicketCount 同一订单多张票按票数累加，重复受理不重复计数
+func TestCreateOrderLimitByTicketCount(t *testing.T) {
+	d := newTestLogic(t)
+	d.programs.limit = 2
+	cmd := sampleCmd()
+	cmd.SeatIds = []int64{78, 79}
+	cmd.Count = 2
+
+	if _, err := d.logic.CreateOrder(context.Background(), cmd); err != nil {
+		t.Fatalf("首次创建失败: %v", err)
+	}
+	if got := len(d.limit.members); got != 2 {
+		t.Fatalf("占用成员数 = %d，期望 2", got)
+	}
+	if _, err := d.logic.CreateOrder(context.Background(), cmd); err != nil {
+		t.Fatalf("幂等窗口内重复提交应成功: %v", err)
+	}
+	if got := len(d.limit.members); got != 2 {
+		t.Fatalf("重复提交后成员数 = %d，期望 2", got)
+	}
+}
+
+// TestCreateOrderLockSeatsFailedRollsBackLimit 锁座失败回滚限购计数
+func TestCreateOrderLockSeatsFailedRollsBackLimit(t *testing.T) {
+	d := newTestLogic(t)
+	d.inventory.lockErr = errors.New("座位已占用")
+	if _, err := d.logic.CreateOrder(context.Background(), sampleCmd()); err == nil {
+		t.Fatal("锁座失败应返回错误")
+	}
+	if d.limit.releaseCalls != 1 {
+		t.Fatalf("锁座失败应回滚一次，实际 %d", d.limit.releaseCalls)
+	}
+	if len(d.limit.members) != 0 {
+		t.Fatalf("回滚后成员数应为 0，实际 %d", len(d.limit.members))
+	}
+}
+
+// TestCreateOrderLimitCounterUnavailable Redis 计数不可用时拒绝下单
+func TestCreateOrderLimitCounterUnavailable(t *testing.T) {
+	d := newTestLogic(t)
+	d.limit.reserveErr = errors.New("redis 不可用")
+	if _, err := d.logic.CreateOrder(context.Background(), sampleCmd()); err == nil {
+		t.Fatal("限购计数不可用应拒绝下单")
+	}
+	if d.inventory.lockCalls != 0 || len(d.outbox.messages) != 0 {
+		t.Errorf("计数不可用不应锁座或写消息，lock=%d messages=%d",
+			d.inventory.lockCalls, len(d.outbox.messages))
+	}
+	if d.limit.releaseCalls != 0 {
+		t.Errorf("累加未成功不应执行回滚，release=%d", d.limit.releaseCalls)
+	}
+}
+
+// TestCreateOrderInsertMessageFailedRollsBackLimit 写创建消息失败时回滚限购计数
+func TestCreateOrderInsertMessageFailedRollsBackLimit(t *testing.T) {
+	d := newTestLogic(t)
+	d.outbox.enqueueErr = errors.New("outbox 不可用")
+	if _, err := d.logic.CreateOrder(context.Background(), sampleCmd()); err == nil {
+		t.Fatal("写入创建消息失败应返回错误")
+	}
+	if d.limit.releaseCalls != 1 || len(d.limit.members) != 0 {
+		t.Fatalf("受理失败应回滚限购，release=%d members=%d", d.limit.releaseCalls, len(d.limit.members))
 	}
 }
 

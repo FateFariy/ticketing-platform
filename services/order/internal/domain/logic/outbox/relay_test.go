@@ -35,9 +35,9 @@ func newRelayDeps(t *testing.T, maxRetry int8) *relayDeps {
 		NewDelayCancelHandler(delay, clock),
 		NewPayCancelHandler(pay),
 		NewPayRefundHandler(pay),
-		NewSeatReleaseTaskHandler(inventory),
+		NewSeatReleaseTaskHandler(inventory, newFakeLimitCounter()),
 		NewSeatConfirmTaskHandler(inventory),
-		NewSeatReclaimTaskHandler(inventory),
+		NewSeatReclaimTaskHandler(inventory, newFakeLimitCounter()),
 	}
 	relay, err := NewRelay(outbox, handlers, RelayOptions{
 		Interval:    time.Second,

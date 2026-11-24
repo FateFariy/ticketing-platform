@@ -75,20 +75,15 @@ func (c *ProgramClientImpl) LockSeats(ctx context.Context, sel *vo.SeatSelection
 	if resp.GetCode() != 0 {
 		return nil, common.NewBizError(int(resp.GetCode()), resp.GetMsg())
 	}
-	seats := make([]*vo.LockedSeat, 0, len(resp.GetSeats()))
-	for _, s := range resp.GetSeats() {
-		price, err := common.NewFromString(s.GetPrice())
-		if err != nil {
-			return nil, fmt.Errorf("座位 %d 单价 %q 非法: %w", s.GetSeatId(), s.GetPrice(), err)
-		}
-		seats = append(seats, &vo.LockedSeat{
+	seats := utils.Map(resp.GetSeats(), func(s *pb.SeatInfo) *vo.LockedSeat {
+		return &vo.LockedSeat{
 			SeatId:           s.GetSeatId(),
 			RowNo:            s.GetRowNo(),
 			ColNo:            s.GetColNo(),
-			Price:            price,
+			Price:            sel.Price,
 			TicketCategoryId: resp.GetTicketCategoryId(),
-		})
-	}
+		}
+	})
 	return seats, nil
 }
 

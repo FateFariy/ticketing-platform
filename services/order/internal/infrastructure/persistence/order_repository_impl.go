@@ -37,6 +37,7 @@ func (r *TicketOrderRepositoryImpl) InsertOrder(ctx context.Context, order *enti
 		UserId:                  order.UserId,
 		ProgramId:               order.ProgramId,
 		ProgramTicketCategoryId: order.TicketCategoryId,
+		TicketCount:             order.TicketCount,
 		OrderPrice:              order.OrderPrice,
 		PayChannel:              order.PayChannel,
 		OrderStatus:             int8(order.OrderStatus),
@@ -136,14 +137,22 @@ func (r *TicketOrderRepositoryImpl) UpdateOrderStatus(ctx context.Context, order
 	return result.RowsAffected, nil
 }
 
-// CountAccountOrders 统计同一用户同一节目未取消、未退款的订单数
-func (r *TicketOrderRepositoryImpl) CountAccountOrders(ctx context.Context, userId, programId int64) (int64, error) {
-	var count int64
+// ListActiveTicketCounts 查询同一用户同一节目未取消、未退款订单的票数，键为订单号，值为票数
+func (r *TicketOrderRepositoryImpl) ListActiveTicketCounts(ctx context.Context, userId, programId int64) (map[int64]int64, error) {
+	var rows []*struct {
+		OrderNo     int64 `gorm:"column:order_no"`
+		TicketCount int64 `gorm:"column:ticket_count"`
+	}
 	if err := r.DBWithContext(ctx).Model(&model.Order{}).
 		Where("user_id = ? AND program_id = ? AND order_status IN ?",
 			userId, programId, []enum.OrderStatus{enum.OrderStatusNoPay, enum.OrderStatusPayed}).
-		Count(&count).Error; err != nil {
-		return 0, fmt.Errorf("统计用户 %d 节目 %d 已购订单: %w", userId, programId, err)
+		Select("order_no, ticket_count").
+		Scan(&rows).Error; err != nil {
+		return nil, fmt.Errorf("查询用户 %d 节目 %d 有效订单票数: %w", userId, programId, err)
 	}
-	return count, nil
+	counts := make(map[int64]int64, len(rows))
+	for _, row := range rows {
+		counts[row.OrderNo] = row.TicketCount
+	}
+	return counts, nil
 }

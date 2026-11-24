@@ -76,12 +76,15 @@ type IdempotencyGuard interface {
 		result any, compute func() error) (acquired bool, err error)
 }
 
-// LimitReservation 创建订单限购预占端口，受理时校验并预占，死信时回退
-type LimitReservation interface {
-	// TryReserve 尝试预占限购额度：allowed = limit - bought（limit<=0 表示不限购直接成功）；
-	// 当 Redis 中当前预占数 + count > allowed 时返回 false,nil；成功返回 true,nil
-	TryReserve(ctx context.Context, userId, programId, bought, limit, count int64, ttl time.Duration) (bool, error)
+// LimitCounter 用户节目维度的限购票数计数端口，以订单号加序号的成员表示占用票数
+type LimitCounter interface {
+	// TryReserve 在阈值内累加本次票数：按 orderNo:0..count-1 写入成员，超限则回滚同一批成员；
+	// limit<=0 时直接返回 true 且不写存储；重复同一订单号累加不改变计数
+	TryReserve(ctx context.Context, userId, programId, orderNo, count, limit int64) (bool, error)
 
-	// Release 回退预占额度，按 count 递减且计数不低于零
-	Release(ctx context.Context, userId, programId, count int64) error
+	// Release 按订单号与票数移除成员，重复移除无副作用
+	Release(ctx context.Context, userId, programId, orderNo, count int64) error
+
+	// Rebuild 用给定订单票数替换用户节目维度的全部成员，重复执行结果一致
+	Rebuild(ctx context.Context, userId, programId int64, counts map[int64]int64) error
 }

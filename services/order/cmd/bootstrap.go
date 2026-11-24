@@ -19,6 +19,7 @@ import (
 	"github.com/swiftbit/ticketing-platform/services/order/internal/infrastructure/persistence"
 	"github.com/swiftbit/ticketing-platform/services/order/internal/infrastructure/port/coord"
 	"github.com/swiftbit/ticketing-platform/services/order/internal/infrastructure/port/rpc"
+	"github.com/swiftbit/ticketing-platform/services/order/internal/infrastructure/port/storage"
 	orderrpc "github.com/swiftbit/ticketing-platform/services/order/internal/trigger/grpc"
 	"github.com/swiftbit/ticketing-platform/services/order/internal/trigger/handler"
 	orderworker "github.com/swiftbit/ticketing-platform/services/order/internal/trigger/worker"
@@ -71,7 +72,7 @@ func Build(c *config.Config) (*infra.Server, error) {
 	pay := rpc.NewPayClientFromConn(payConn)
 	delay := coord.NewDelayQueue(tx, rdb, time.Now)
 	createGuard := coord.NewIdempotencyGuard(rdb) // 仅创建订单使用短窗口守卫；支付与取消以订单状态裁定
-	limitReservation := coord.NewLimitReservation(rdb)
+	limitCounter := storage.NewLimitCounter(rdb)
 
 	// outbox 中继：关闭时消息只落库不投递，快路径也随之关闭
 	var (
@@ -80,14 +81,14 @@ func Build(c *config.Config) (*infra.Server, error) {
 	)
 	if c.Outbox.Enabled {
 		handlers := []outbox.Handler{
-			outbox.NewCreateOrderHandler(repo, outboxRepo, inventory, limitReservation,
+			outbox.NewCreateOrderHandler(repo, outboxRepo, inventory, limitCounter,
 				c.Outbox.MaxRetry, c.PayTimeout, time.Now),
 			outbox.NewDelayCancelHandler(delay, time.Now),
 			outbox.NewPayCancelHandler(pay),
 			outbox.NewPayRefundHandler(pay),
-			outbox.NewSeatReleaseTaskHandler(inventory),
+			outbox.NewSeatReleaseTaskHandler(inventory, limitCounter),
 			outbox.NewSeatConfirmTaskHandler(inventory),
-			outbox.NewSeatReclaimTaskHandler(inventory),
+			outbox.NewSeatReclaimTaskHandler(inventory, limitCounter),
 		}
 		relay, err := outbox.NewRelay(outboxRepo, handlers, c.Outbox.RelayOptions(), time.Now)
 		if err != nil {
@@ -103,8 +104,7 @@ func Build(c *config.Config) (*infra.Server, error) {
 	}
 
 	orderLogic := logic.NewTicketOrderLogic(repo, outboxRepo, inventory, programs, pay, createGuard,
-		limitReservation, dispatcher, time.Now, c.PayTimeout, c.IdempotentTTL,
-		c.GateDelay, c.LimitReserveTTL,
+		limitCounter, dispatcher, time.Now, c.PayTimeout, c.IdempotentTTL, c.GateDelay,
 	)
 
 	var delayCancelTicker *infra.TickerRunner

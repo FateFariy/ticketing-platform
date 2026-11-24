@@ -16,6 +16,7 @@ type Order struct {
 	UserId           int64            `gorm:"column:user_id"`                    // 下单用户 ID
 	ProgramId        int64            `gorm:"column:program_id"`                 // 节目 ID
 	TicketCategoryId int64            `gorm:"column:program_ticket_category_id"` // 票档 ID
+	TicketCount      int32            `gorm:"column:ticket_count"`               // 订单票数
 	OrderStatus      enum.OrderStatus `gorm:"column:order_status"`               // 订单状态
 	OrderPrice       common.Decimal   `gorm:"column:order_price"`                // 订单总价（元）
 	PayChannel       string           `gorm:"column:pay_channel"`                // 最近一次选择或尝试支付的渠道

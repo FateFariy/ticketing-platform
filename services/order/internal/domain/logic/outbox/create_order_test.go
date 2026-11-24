@@ -76,32 +76,33 @@ func (f *fakeCreateOrderRepo) UpdateOrderStatus(_ context.Context, _ int64, _, _
 	return 0, nil
 }
 
-func (f *fakeCreateOrderRepo) CountAccountOrders(_ context.Context, _, _ int64) (int64, error) {
-	return 0, nil
+func (f *fakeCreateOrderRepo) ListActiveTicketCounts(_ context.Context, _, _ int64) (map[int64]int64, error) {
+	return nil, nil
 }
 
-// fakeReservation 内存版限购预占，记录预占与回退调用
-type fakeReservation struct {
-	reserveCalls int
+// fakeLimitCounter 内存版限购计数，记录扣减调用
+type fakeLimitCounter struct {
 	releaseCalls int
 	releaseErr   error
-	reserveOK    bool
 }
 
-var _ adapter.LimitReservation = (*fakeReservation)(nil)
+var _ adapter.LimitCounter = (*fakeLimitCounter)(nil)
 
-func newFakeReservation() *fakeReservation {
-	return &fakeReservation{reserveOK: true}
+func newFakeLimitCounter() *fakeLimitCounter {
+	return &fakeLimitCounter{}
 }
 
-func (f *fakeReservation) TryReserve(_ context.Context, _, _, _, _, _ int64, _ time.Duration) (bool, error) {
-	f.reserveCalls++
-	return f.reserveOK, nil
+func (f *fakeLimitCounter) TryReserve(_ context.Context, _, _, _, _, _ int64) (bool, error) {
+	return true, nil
 }
 
-func (f *fakeReservation) Release(_ context.Context, _, _, _ int64) error {
+func (f *fakeLimitCounter) Release(_ context.Context, _, _, _, _ int64) error {
 	f.releaseCalls++
 	return f.releaseErr
+}
+
+func (f *fakeLimitCounter) Rebuild(_ context.Context, _, _ int64, _ map[int64]int64) error {
+	return nil
 }
 
 // newCreateOrderMessage 构造指定阶段的创建订单消息
@@ -148,7 +149,7 @@ func TestCreateOrderHandlerPending(t *testing.T) {
 	repo := newFakeRepoForCreateOrder()
 	inventory := &fakeInventory{}
 	handler := NewCreateOrderHandler(repo, newFakeOutbox(func() time.Time { return time.Now() }),
-		inventory, newFakeReservation(), 10, 15*time.Minute, func() time.Time { return time.Now() })
+		inventory, newFakeLimitCounter(), 10, 15*time.Minute, func() time.Time { return time.Now() })
 
 	if err := handler.Handle(context.Background(), newCreateOrderMessage(t, pendingPayload())); err != nil {
 		t.Fatalf("pending 消息处理失败: %v", err)
@@ -165,7 +166,7 @@ func TestCreateOrderHandlerPending(t *testing.T) {
 func TestCreateOrderHandlerPendingReleaseError(t *testing.T) {
 	inventory := &fakeInventory{releaseErr: errors.New("库存不可用")}
 	handler := NewCreateOrderHandler(newFakeRepoForCreateOrder(),
-		newFakeOutbox(func() time.Time { return time.Now() }), inventory, newFakeReservation(),
+		newFakeOutbox(func() time.Time { return time.Now() }), inventory, newFakeLimitCounter(),
 		10, 15*time.Minute, func() time.Time { return time.Now() })
 
 	if err := handler.Handle(context.Background(), newCreateOrderMessage(t, pendingPayload())); err == nil {
@@ -179,7 +180,7 @@ func TestCreateOrderHandlerReadyCommits(t *testing.T) {
 	outbox := newFakeOutbox(func() time.Time { return time.Now() })
 	now := time.Date(2026, 12, 1, 11, 45, 0, 0, time.UTC)
 	handler := NewCreateOrderHandler(repo, outbox, &fakeInventory{},
-		newFakeReservation(), 10, 15*time.Minute, func() time.Time { return now })
+		newFakeLimitCounter(), 10, 15*time.Minute, func() time.Time { return now })
 
 	if err := handler.Handle(context.Background(), newCreateOrderMessage(t, readyPayload())); err != nil {
 		t.Fatalf("ready 消息处理失败: %v", err)
@@ -211,7 +212,7 @@ func TestCreateOrderHandlerReadyIdempotent(t *testing.T) {
 	repo := newFakeRepoForCreateOrder()
 	repo.orders[2001] = &entity.Order{OrderNo: 2001}
 	handler := NewCreateOrderHandler(repo, newFakeOutbox(func() time.Time { return time.Now() }),
-		&fakeInventory{}, newFakeReservation(), 10, 15*time.Minute, func() time.Time { return time.Now() })
+		&fakeInventory{}, newFakeLimitCounter(), 10, 15*time.Minute, func() time.Time { return time.Now() })
 
 	if err := handler.Handle(context.Background(), newCreateOrderMessage(t, readyPayload())); err != nil {
 		t.Fatalf("重复投递应成功: %v", err)
@@ -221,14 +222,14 @@ func TestCreateOrderHandlerReadyIdempotent(t *testing.T) {
 	}
 }
 
-// TestCreateOrderHandlerDeadLetterCompensates 验证重试耗尽时释放座位并回退预占
+// TestCreateOrderHandlerDeadLetterCompensates 验证重试耗尽时释放座位并扣减限购票数
 func TestCreateOrderHandlerDeadLetterCompensates(t *testing.T) {
 	repo := newFakeRepoForCreateOrder()
 	repo.insertOrderErr = errors.New("数据库不可用")
 	inventory := &fakeInventory{}
-	reservation := newFakeReservation()
+	limitCounter := newFakeLimitCounter()
 	handler := NewCreateOrderHandler(repo, newFakeOutbox(func() time.Time { return time.Now() }),
-		inventory, reservation, 1, 15*time.Minute, func() time.Time { return time.Now() })
+		inventory, limitCounter, 1, 15*time.Minute, func() time.Time { return time.Now() })
 
 	message := newCreateOrderMessage(t, readyPayload())
 	if err := handler.Handle(context.Background(), message); !errors.Is(err, ErrUnrecoverable) {
@@ -237,8 +238,8 @@ func TestCreateOrderHandlerDeadLetterCompensates(t *testing.T) {
 	if inventory.releaseCalls != 1 {
 		t.Errorf("死信释放调用 = %d，期望 1", inventory.releaseCalls)
 	}
-	if reservation.releaseCalls != 1 {
-		t.Errorf("预占回退调用 = %d，期望 1", reservation.releaseCalls)
+	if limitCounter.releaseCalls != 1 {
+		t.Errorf("限购扣减调用 = %d，期望 1", limitCounter.releaseCalls)
 	}
 }
 
@@ -247,14 +248,14 @@ func TestCreateOrderHandlerRetryKeepsMessage(t *testing.T) {
 	repo := newFakeRepoForCreateOrder()
 	repo.insertOrderErr = errors.New("数据库抖动")
 	inventory := &fakeInventory{}
-	reservation := newFakeReservation()
+	limitCounter := newFakeLimitCounter()
 	handler := NewCreateOrderHandler(repo, newFakeOutbox(func() time.Time { return time.Now() }),
-		inventory, reservation, 10, 15*time.Minute, func() time.Time { return time.Now() })
+		inventory, limitCounter, 10, 15*time.Minute, func() time.Time { return time.Now() })
 
 	if err := handler.Handle(context.Background(), newCreateOrderMessage(t, readyPayload())); err == nil {
 		t.Fatal("落库失败应返回错误")
 	}
-	if inventory.releaseCalls != 0 || reservation.releaseCalls != 0 {
+	if inventory.releaseCalls != 0 || limitCounter.releaseCalls != 0 {
 		t.Error("未达重试上限不应补偿")
 	}
 }

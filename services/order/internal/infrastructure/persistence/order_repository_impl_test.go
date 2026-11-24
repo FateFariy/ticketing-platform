@@ -48,6 +48,7 @@ func sampleOrder() *entity.Order {
 		UserId:           12,
 		ProgramId:        34,
 		TicketCategoryId: 56,
+		TicketCount:      2,
 		OrderStatus:      enum.OrderStatusNoPay,
 		OrderPrice:       common.RequireFromString("19.90"),
 		CreatedAt:        time.Date(2026, 11, 11, 10, 0, 0, 0, time.UTC),
@@ -56,9 +57,9 @@ func sampleOrder() *entity.Order {
 
 func orderRows() *sqlmock.Rows {
 	return sqlmock.NewRows([]string{
-		"id", "order_no", "user_id", "program_id", "program_ticket_category_id",
+		"id", "order_no", "user_id", "program_id", "program_ticket_category_id", "ticket_count",
 		"order_price", "pay_channel", "order_status", "created_at", "updated_at", "deleted",
-	}).AddRow(int64(9001), int64(1001), int64(12), int64(34), int64(56),
+	}).AddRow(int64(9001), int64(1001), int64(12), int64(34), int64(56), int64(2),
 		"19.90", "mock", int8(0), time.Date(2026, 11, 11, 10, 0, 0, 0, time.UTC),
 		time.Date(2026, 11, 11, 10, 0, 0, 0, time.UTC), int64(0))
 }
@@ -143,21 +144,22 @@ func TestListOrders(t *testing.T) {
 	}
 }
 
-// TestCountAccountOrders 断言只统计未取消、未退款订单
-func TestCountAccountOrders(t *testing.T) {
+// TestListActiveTicketCounts 断言只查询未取消、未退款订单的订单号与票数
+func TestListActiveTicketCounts(t *testing.T) {
 	repo, mock := newTestRepo(t)
 	mock.ExpectQuery(".*").WithArgs(12, 34, 0, 1, 0).
-		WillReturnRows(sqlmock.NewRows([]string{"count(*)"}).AddRow(int64(3)))
-	count, err := repo.CountAccountOrders(context.Background(), 12, 34)
+		WillReturnRows(sqlmock.NewRows([]string{"order_no", "ticket_count"}).
+			AddRow(int64(5001), int64(2)).AddRow(int64(5002), int64(1)))
+	entries, err := repo.ListActiveTicketCounts(context.Background(), 12, 34)
 	if err != nil {
-		t.Fatalf("统计失败: %v", err)
+		t.Fatalf("查询失败: %v", err)
 	}
-	if count != 3 {
-		t.Errorf("计数 = %d，期望 3", count)
+	if len(entries) != 2 || entries[5001] != 2 || entries[5002] != 1 {
+		t.Fatalf("查询结果不符: %+v", entries)
 	}
-	for _, part := range []string{"count(*)", "user_id", "program_id", "order_status IN (?,?)"} {
+	for _, part := range []string{"order_no", "ticket_count", "user_id", "program_id", "order_status IN (?,?)"} {
 		if !strings.Contains(lastSQL, part) {
-			t.Errorf("计数 SQL 缺少 %q: %s", part, lastSQL)
+			t.Errorf("查询 SQL 缺少 %q: %s", part, lastSQL)
 		}
 	}
 }
