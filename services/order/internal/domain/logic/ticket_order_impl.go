@@ -2,7 +2,6 @@ package logic
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -39,7 +38,6 @@ type TicketOrderLogicImpl struct {
 	now           func() time.Time              // 时钟注入
 	payTimeout    time.Duration                 // 支付超时
 	idempotentTTL time.Duration                 // 下单幂等窗口
-	gateDelay     time.Duration                 // 创建消息就绪闸门延迟
 }
 
 var _ TicketOrderLogic = (*TicketOrderLogicImpl)(nil)
@@ -48,7 +46,7 @@ var _ TicketOrderLogic = (*TicketOrderLogicImpl)(nil)
 func NewTicketOrderLogic(repo adapter.TicketOrderRepository, outbox adapter.OutboxRepository,
 	inventory adapter.SeatInventoryClient, programs adapter.ProgramQueryClient, pay adapter.PayClient,
 	idempotency adapter.IdempotencyGuard, limitCounter adapter.LimitCounter, dispatcher OutboxDispatcher,
-	now func() time.Time, payTimeout, idempotentTTL, gateDelay time.Duration) *TicketOrderLogicImpl {
+	now func() time.Time, payTimeout, idempotentTTL time.Duration) *TicketOrderLogicImpl {
 	return &TicketOrderLogicImpl{
 		repo:          repo,
 		outbox:        outbox,
@@ -61,7 +59,6 @@ func NewTicketOrderLogic(repo adapter.TicketOrderRepository, outbox adapter.Outb
 		now:           now,
 		payTimeout:    payTimeout,
 		idempotentTTL: idempotentTTL,
-		gateDelay:     gateDelay,
 	}
 }
 
@@ -93,7 +90,7 @@ func (l *TicketOrderLogicImpl) CreateOrder(ctx context.Context, cmd *vo.OrderCom
 	}}, nil
 }
 
-// create 创建受理：读取阈值 → 累加限购 → 写 pending 创建消息 → 锁座 → 条件更新 payload 为 ready → 返回订单号
+// create 创建受理：读取阈值 → 累加限购 → 写创建消息 → 锁座 → 返回订单号
 func (l *TicketOrderLogicImpl) create(ctx context.Context, cmd *vo.OrderCommand) (*aggregate.OrderDetail, error) {
 	limit, err := l.programs.LimitPerUser(ctx, cmd.ProgramId)
 	if err != nil {
@@ -121,10 +118,9 @@ func (l *TicketOrderLogicImpl) create(ctx context.Context, cmd *vo.OrderCommand)
 	return detail, err
 }
 
-// accept 受理创建：写 pending 创建消息、锁座并推进 payload 为 ready
+// accept 受理创建：写创建消息并锁座，三态定论交由中继回查 program 侧
 func (l *TicketOrderLogicImpl) accept(ctx context.Context, cmd *vo.OrderCommand, orderNo int64) (*aggregate.OrderDetail, error) {
 	payload := &vo.CreateOrderPayload{
-		Stage:            enum.CreateOrderStagePending,
 		OrderNo:          orderNo,
 		UserId:           cmd.UserId,
 		ProgramId:        cmd.ProgramId,
@@ -132,12 +128,12 @@ func (l *TicketOrderLogicImpl) accept(ctx context.Context, cmd *vo.OrderCommand,
 		Count:            cmd.Count,
 		Price:            cmd.Price,
 	}
-	message := entity.NewCreateOrderMessage(payload, utils.Pointer(l.now().Add(l.gateDelay)))
+	message := entity.NewOrderCreatedMessage(payload)
 	if err := l.outbox.InsertMessage(ctx, message); err != nil {
 		return nil, fmt.Errorf("写入创建订单消息 %d: %w", orderNo, err)
 	}
 
-	seats, err := l.inventory.LockSeats(ctx, &vo.SeatSelection{
+	_, err := l.inventory.LockSeats(ctx, &vo.SeatSelection{
 		OrderNo:          orderNo,
 		ProgramId:        cmd.ProgramId,
 		TicketCategoryId: cmd.TicketCategoryId,
@@ -148,18 +144,8 @@ func (l *TicketOrderLogicImpl) accept(ctx context.Context, cmd *vo.OrderCommand,
 		UserId:           cmd.UserId,
 	})
 	if err != nil {
-		// 锁座失败不处理：消息保持 pending，由中继到期后幂等释放
+		// 失败定论由 program 侧写入，消息保留待中继回查
 		return nil, err
-	}
-
-	readyPayload := entity.NewReadyCreateOrderPayload(payload, seats, l.now().Add(l.payTimeout))
-	raw, _ := json.Marshal(readyPayload)
-	rows, err := l.outbox.UpdateMessagePayload(ctx, message.MessageId, raw, nil)
-	if err != nil {
-		return nil, fmt.Errorf("更新创建订单消息 %d: %w", orderNo, err)
-	}
-	if rows == 0 {
-		return nil, errStatusNotApplied
 	}
 
 	return &aggregate.OrderDetail{Order: &entity.Order{
@@ -217,8 +203,8 @@ func (l *TicketOrderLogicImpl) PayNotify(ctx context.Context, orderNo int64) err
 	}
 	// 待支付先抢占条件更新；未命中说明并发请求已抢先落库，重读终态后由下方同一张状态矩阵收口
 	if detail.Order.OrderStatus == enum.OrderStatusNoPay {
-		current, applied, err := l.transitAndEnqueue(ctx, detail, enum.OrderStatusNoPay,
-			enum.OrderStatusPayed, enum.SeatOperateConfirm, nil)
+		message := l.eventMessage(detail, enum.EventOrderPaid)
+		current, applied, err := l.transitAndEnqueue(ctx, detail, enum.OrderStatusNoPay, enum.OrderStatusPayed, message)
 		if err != nil {
 			return err
 		}
@@ -229,11 +215,11 @@ func (l *TicketOrderLogicImpl) PayNotify(ctx context.Context, orderNo int64) err
 	}
 	switch detail.Order.OrderStatus {
 	case enum.OrderStatusPayed:
-		return l.ensureSeatTask(ctx, detail, enum.SeatOperateConfirm)
+		return l.ensureEventMessage(ctx, detail, enum.EventOrderPaid)
 	case enum.OrderStatusCancelled:
 		return l.doRefund(ctx, detail, enum.OrderStatusCancelled)
 	case enum.OrderStatusRefunded:
-		return l.ensureTerminalTasks(ctx, detail, enum.SeatOperateRefund, detail.Order.PayRefundMessage())
+		return l.ensureEventMessage(ctx, detail, enum.EventOrderRefunded)
 	default:
 		return errorx.ErrOrderStatusInvalid.Format(orderNo)
 	}
@@ -247,8 +233,9 @@ func (l *TicketOrderLogicImpl) CancelOrder(ctx context.Context, orderNo int64) e
 	}
 	// 待支付先抢占条件更新；未命中说明并发请求已抢先落库，重读终态后由下方同一张状态矩阵收口
 	if detail.Order.OrderStatus == enum.OrderStatusNoPay {
+		message := l.eventMessage(detail, enum.EventOrderCancelled)
 		current, applied, err := l.transitAndEnqueue(ctx, detail, enum.OrderStatusNoPay,
-			enum.OrderStatusCancelled, enum.SeatOperateRelease, detail.Order.PayCancelMessage())
+			enum.OrderStatusCancelled, message)
 		if err != nil {
 			return err
 		}
@@ -259,9 +246,9 @@ func (l *TicketOrderLogicImpl) CancelOrder(ctx context.Context, orderNo int64) e
 	}
 	switch detail.Order.OrderStatus {
 	case enum.OrderStatusCancelled:
-		return l.ensureTerminalTasks(ctx, detail, enum.SeatOperateRelease, detail.Order.PayCancelMessage())
+		return l.ensureEventMessage(ctx, detail, enum.EventOrderCancelled)
 	case enum.OrderStatusRefunded:
-		return l.ensureSeatTask(ctx, detail, enum.SeatOperateRelease)
+		return l.ensureEventMessage(ctx, detail, enum.EventOrderRefunded)
 	default:
 		return errorx.ErrOrderStatusInvalid.Format(orderNo)
 	}
@@ -278,7 +265,7 @@ func (l *TicketOrderLogicImpl) RefundOrder(ctx context.Context, orderNo, userId 
 	}
 	switch detail.Order.OrderStatus {
 	case enum.OrderStatusRefunded:
-		return l.ensureTerminalTasks(ctx, detail, enum.SeatOperateRefund, detail.Order.PayRefundMessage())
+		return l.ensureEventMessage(ctx, detail, enum.EventOrderRefunded)
 	case enum.OrderStatusPayed:
 		return l.doRefund(ctx, detail, enum.OrderStatusPayed)
 	default:
@@ -286,10 +273,10 @@ func (l *TicketOrderLogicImpl) RefundOrder(ctx context.Context, orderNo, userId 
 	}
 }
 
-// doRefund 通用退款流程：把订单从 from 流转为已退款，回补任务与支付退款任务同事务写入；幂等返回 nil
+// doRefund 通用退款流程：把订单从 from 流转为已退款，退款事件消息与状态同事务写入；幂等返回 nil
 func (l *TicketOrderLogicImpl) doRefund(ctx context.Context, detail *aggregate.OrderDetail, from enum.OrderStatus) error {
-	current, applied, err := l.transitAndEnqueue(ctx, detail, from, enum.OrderStatusRefunded,
-		enum.SeatOperateRefund, detail.Order.PayRefundMessage())
+	message := l.eventMessage(detail, enum.EventOrderRefunded)
+	current, applied, err := l.transitAndEnqueue(ctx, detail, from, enum.OrderStatusRefunded, message)
 	if err != nil {
 		return err
 	}
@@ -297,21 +284,20 @@ func (l *TicketOrderLogicImpl) doRefund(ctx context.Context, detail *aggregate.O
 		return nil
 	}
 	if current.OrderStatus == enum.OrderStatusRefunded {
-		return l.ensureTerminalTasks(ctx, &aggregate.OrderDetail{Order: current, Tickets: detail.Tickets},
-			enum.SeatOperateRefund, current.PayRefundMessage())
+		return l.ensureEventMessage(ctx, &aggregate.OrderDetail{Order: current, Tickets: detail.Tickets},
+			enum.EventOrderRefunded)
 	}
 	return errorx.ErrOrderStatusInvalid.Format(detail.Order.OrderNo)
 }
 
-// transitAndEnqueue 在同一事务内条件更新订单状态并按 message_id 幂等写入座位任务与可选的支付任务：
+// transitAndEnqueue 在同一事务内条件更新订单状态并按 message_id 幂等写入一条领域事件消息：
 // 状态未命中时回滚且不写消息，命中提交后立即尝试一次投递，失败交由中继重试
 func (l *TicketOrderLogicImpl) transitAndEnqueue(ctx context.Context, detail *aggregate.OrderDetail,
-	from, to enum.OrderStatus, operate enum.SeatOperateType, payMessage *entity.OutboxMessage) (*entity.Order, bool, error) {
+	from, to enum.OrderStatus, message *entity.OutboxMessage) (*entity.Order, bool, error) {
 	order := detail.Order
 	if err := order.TransitTo(to); err != nil {
 		return nil, false, err
 	}
-	message := entity.NewSeatTaskMessage(detail.SeatTaskPayload(), operate)
 	err := l.repo.Do(ctx, func(txCtx context.Context) error {
 		rows, err := l.repo.UpdateOrderStatus(txCtx, order.OrderNo, from, to)
 		if err != nil {
@@ -320,13 +306,7 @@ func (l *TicketOrderLogicImpl) transitAndEnqueue(ctx context.Context, detail *ag
 		if rows == 0 {
 			return errStatusNotApplied
 		}
-		if err = l.outbox.InsertMessage(txCtx, message); err != nil {
-			return err
-		}
-		if payMessage == nil {
-			return nil
-		}
-		return l.outbox.InsertMessage(txCtx, payMessage)
+		return l.outbox.InsertMessage(txCtx, message)
 	})
 	if errors.Is(err, errStatusNotApplied) {
 		fresh, err := l.repo.SelectOrderByNo(ctx, order.OrderNo)
@@ -339,33 +319,28 @@ func (l *TicketOrderLogicImpl) transitAndEnqueue(ctx context.Context, detail *ag
 		return nil, false, err
 	}
 	l.dispatchBestEffort(ctx, message)
-	if payMessage != nil {
-		l.dispatchBestEffort(ctx, payMessage)
-	}
 	return order, true, nil
 }
 
-// ensureTerminalTasks 终态补齐：座位任务与可选支付消息按需写入；payMessage 为 nil 时跳过支付侧
-func (l *TicketOrderLogicImpl) ensureTerminalTasks(ctx context.Context, detail *aggregate.OrderDetail,
-	operate enum.SeatOperateType, payMessage *entity.OutboxMessage) error {
-	if err := l.ensureSeatTask(ctx, detail, operate); err != nil {
-		return err
+// eventMessage 根据事件名称构造固化的领域事件消息
+func (l *TicketOrderLogicImpl) eventMessage(detail *aggregate.OrderDetail, event string) *entity.OutboxMessage {
+	payload := detail.OrderEventSeatPayload()
+	switch event {
+	case enum.EventOrderCancelled:
+		return entity.NewOrderCancelledMessage(payload, detail.Order.PayChannel)
+	case enum.EventOrderPaid:
+		return entity.NewOrderPaidMessage(payload)
+	case enum.EventOrderRefunded:
+		return entity.NewOrderRefundedMessage(payload, detail.Order.OrderPrice, detail.Order.PayChannel)
+	default:
+		panic("未知的订单事件: " + event)
 	}
-	if payMessage == nil {
-		return nil
-	}
-	return l.ensureMessage(ctx, payMessage)
 }
 
-// ensureSeatTask 终态请求补齐座位任务：任务不存在则写入，存在且待投递时立即尝试投递
-func (l *TicketOrderLogicImpl) ensureSeatTask(ctx context.Context, detail *aggregate.OrderDetail,
-	operate enum.SeatOperateType) error {
-	message := entity.NewSeatTaskMessage(detail.SeatTaskPayload(), operate)
-	return l.ensureMessage(ctx, message)
-}
-
-// ensureMessage 终态补齐
-func (l *TicketOrderLogicImpl) ensureMessage(ctx context.Context, message *entity.OutboxMessage) error {
+// ensureEventMessage 终态请求补齐事件消息：消息不存在则写入，存在且待投递时立即尝试投递
+func (l *TicketOrderLogicImpl) ensureEventMessage(ctx context.Context,
+	detail *aggregate.OrderDetail, event string) error {
+	message := l.eventMessage(detail, event)
 	if err := l.outbox.InsertMessage(ctx, message); err != nil {
 		return err
 	}
@@ -375,8 +350,10 @@ func (l *TicketOrderLogicImpl) ensureMessage(ctx context.Context, message *entit
 
 // dispatchBestEffort 事务提交后同步派发一次，失败只记录日志并保留任务待中继重试
 func (l *TicketOrderLogicImpl) dispatchBestEffort(ctx context.Context, message *entity.OutboxMessage) {
-	if err := l.dispatcher.DispatchOne(ctx, message); err != nil {
-		logx.WithContext(ctx).Errorf("outbox 消息 %s 即时投递失败，保留待中继重试: %v", message.MessageId, err)
+	if l.dispatcher != nil {
+		if err := l.dispatcher.DispatchOne(ctx, message); err != nil {
+			logx.WithContext(ctx).Errorf("outbox 消息 %s 即时投递失败，保留待中继重试: %v", message.MessageId, err)
+		}
 	}
 }
 
@@ -391,26 +368,4 @@ func (l *TicketOrderLogicImpl) loadOrderDetail(ctx context.Context, orderNo int6
 		return nil, err
 	}
 	return &aggregate.OrderDetail{Order: order, Tickets: tickets}, nil
-}
-
-func buildOrderTickets(orderNo int64, cmd *vo.OrderCommand, seats []*vo.LockedSeat) []*entity.OrderTicket {
-	tickets := make([]*entity.OrderTicket, 0, len(seats))
-	for _, seat := range seats {
-		price := seat.Price
-		if price.IsZero() {
-			price = cmd.Price
-		}
-		tickets = append(tickets, &entity.OrderTicket{
-			OrderNo:          orderNo,
-			UserId:           cmd.UserId,
-			ProgramId:        cmd.ProgramId,
-			TicketCategoryId: utils.DefaultIfZero(seat.TicketCategoryId, cmd.TicketCategoryId),
-			SeatId:           seat.SeatId,
-			RowNo:            seat.RowNo,
-			ColNo:            seat.ColNo,
-			Price:            price,
-			OrderStatus:      enum.OrderStatusNoPay,
-		})
-	}
-	return tickets
 }

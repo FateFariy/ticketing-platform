@@ -34,16 +34,3 @@ func (o *Order) TransitTo(to enum.OrderStatus) error {
 	o.OrderStatus = to
 	return nil
 }
-
-// PayCancelMessage 构造支付取消消息，未持久化渠道时返回 nil
-func (o *Order) PayCancelMessage() *OutboxMessage {
-	if o.PayChannel == "" {
-		return nil
-	}
-	return NewPayCancelMessage(o.OrderNo, o.PayChannel)
-}
-
-// PayRefundMessage 构造支付退款消息，渠道由写入端保证非空
-func (o *Order) PayRefundMessage() *OutboxMessage {
-	return NewPayRefundMessage(o.OrderNo, o.OrderPrice, o.PayChannel)
-}

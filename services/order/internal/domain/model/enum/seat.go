@@ -36,11 +36,11 @@ const (
 func (t SeatOperateType) MessageType() MsgType {
 	switch t {
 	case SeatOperateRelease:
-		return MsgTypeSeatRelease
+		return MsgTypeOrderCancelled
 	case SeatOperateConfirm:
-		return MsgTypeSeatConfirm
+		return MsgTypeOrderPaid
 	case SeatOperateRefund:
-		return MsgTypeSeatReclaim
+		return MsgTypeOrderRefunded
 	default:
 		panic("未知的 SeatOperateType: " + strconv.Itoa(int(t)))
 	}

@@ -33,62 +33,50 @@ func NewDelayCancelMessage(payload *vo.DelayCancelPayload) *OutboxMessage {
 	}
 }
 
-// NewPayCancelMessage 构造支付取消消息，支付渠道在写入时固化
-func NewPayCancelMessage(orderNo int64, channel string) *OutboxMessage {
-	raw, _ := json.Marshal(&vo.PayTaskPayload{OrderNo: orderNo, Channel: channel})
-	return &OutboxMessage{
-		MessageId:   fmt.Sprintf("%d:%d", orderNo, enum.MsgTypePayCancel),
-		MessageType: enum.MsgTypePayCancel,
-		Payload:     raw,
-		Status:      enum.MsgStatusPending,
-	}
-}
-
-// NewPayRefundMessage 构造支付退款消息，退款金额与渠道在写入时固化
-func NewPayRefundMessage(orderNo int64, amount common.Decimal, channel string) *OutboxMessage {
-	raw, _ := json.Marshal(&vo.PayTaskPayload{OrderNo: orderNo, Amount: amount, Channel: channel})
-	return &OutboxMessage{
-		MessageId:   fmt.Sprintf("%d:%d", orderNo, enum.MsgTypePayRefund),
-		MessageType: enum.MsgTypePayRefund,
-		Payload:     raw,
-		Status:      enum.MsgStatusPending,
-	}
-}
-
-// NewSeatTaskMessage 构造座位任务消息，座位集合在写入时固化
-func NewSeatTaskMessage(payload *vo.SeatTaskPayload, operate enum.SeatOperateType) *OutboxMessage {
+// NewOrderCreatedMessage 构造创建订单消息，以 <orderNo>:Created 为 message_id，不设就绪闸门
+func NewOrderCreatedMessage(payload *vo.CreateOrderPayload) *OutboxMessage {
 	raw, _ := json.Marshal(payload)
 	return &OutboxMessage{
-		MessageId:   fmt.Sprintf("%d:%d", payload.OrderNo, operate),
-		MessageType: operate.MessageType(),
+		MessageId:   fmt.Sprintf("%d:created", payload.OrderNo),
+		MessageType: enum.MsgTypeOrderCreated,
 		Payload:     raw,
 		Status:      enum.MsgStatusPending,
 	}
 }
 
-// NewCreateOrderMessage 构造创建订单消息，以 <orderNo>:create 为 message_id 并设置就绪闸门
-func NewCreateOrderMessage(payload *vo.CreateOrderPayload, nextRetryAt *time.Time) *OutboxMessage {
-	raw, _ := json.Marshal(payload)
+// NewOrderCancelledMessage 构造订单取消事件消息，座位与渠道在写入时固化
+func NewOrderCancelledMessage(payload *vo.OrderEventSeatPayload, payChannel string) *OutboxMessage {
+	raw, _ := json.Marshal(&vo.OrderCancelledEventPayload{Seat: payload, PayChannel: payChannel})
 	return &OutboxMessage{
-		MessageId:   fmt.Sprintf("%d:create", payload.OrderNo),
-		MessageType: enum.MsgTypeCreateOrder,
+		MessageId:   fmt.Sprintf("%d:%s", payload.OrderNo, enum.EventOrderCancelled),
+		MessageType: enum.MsgTypeOrderCancelled,
 		Payload:     raw,
 		Status:      enum.MsgStatusPending,
-		NextRetryAt: nextRetryAt,
 	}
 }
 
-// NewReadyCreateOrderPayload 由受理 payload 与锁座结果生成 ready payload，不修改 base
-func NewReadyCreateOrderPayload(base *vo.CreateOrderPayload, seats []*vo.LockedSeat, dueAt time.Time) *vo.CreateOrderPayload {
-	return &vo.CreateOrderPayload{
-		Stage:            enum.CreateOrderStageReady,
-		OrderNo:          base.OrderNo,
-		UserId:           base.UserId,
-		ProgramId:        base.ProgramId,
-		TicketCategoryId: base.TicketCategoryId,
-		Count:            base.Count,
-		Price:            base.Price,
-		DueAt:            &dueAt,
-		Seats:            seats,
+// NewOrderPaidMessage 构造订单支付成功事件消息
+func NewOrderPaidMessage(payload *vo.OrderEventSeatPayload) *OutboxMessage {
+	raw, _ := json.Marshal(&vo.OrderPaidEventPayload{Seat: payload})
+	return &OutboxMessage{
+		MessageId:   fmt.Sprintf("%d:%s", payload.OrderNo, enum.EventOrderPaid),
+		MessageType: enum.MsgTypeOrderPaid,
+		Payload:     raw,
+		Status:      enum.MsgStatusPending,
+	}
+}
+
+// NewOrderRefundedMessage 构造订单退款事件消息，金额与渠道在写入时固化
+func NewOrderRefundedMessage(payload *vo.OrderEventSeatPayload, amount common.Decimal, channel string) *OutboxMessage {
+	raw, _ := json.Marshal(&vo.OrderRefundedEventPayload{
+		Seat:       payload,
+		PayChannel: channel,
+		Amount:     amount,
+	})
+	return &OutboxMessage{
+		MessageId:   fmt.Sprintf("%d:%s", payload.OrderNo, enum.EventOrderRefunded),
+		MessageType: enum.MsgTypeOrderRefunded,
+		Payload:     raw,
+		Status:      enum.MsgStatusPending,
 	}
 }

@@ -10,6 +10,7 @@ import (
 	"github.com/swiftbit/ticketing-platform/services/order/internal/domain/adapter"
 	"github.com/swiftbit/ticketing-platform/services/order/internal/domain/model/entity"
 	"github.com/swiftbit/ticketing-platform/services/order/internal/domain/model/enum"
+	errorx "github.com/swiftbit/ticketing-platform/services/order/internal/error"
 )
 
 // RelayOptions outbox 中继配置，全部有界
@@ -30,7 +31,7 @@ type RunResult struct {
 	Failed     int   // 本轮投递失败数
 }
 
-// Relay 本地消息中继：扫描到期消息、条件抢占、按注册表派发、失败退避与滞留回收
+// Relay 本地消息中继：扫描到期消息、条件抢占、按类型注册表派发、失败退避与滞留回收
 type Relay struct {
 	outbox   adapter.OutboxRepository
 	handlers map[enum.MsgType]Handler
@@ -38,21 +39,22 @@ type Relay struct {
 	now      func() time.Time
 }
 
-// NewRelay 构造中继并按消息类型注册处理器，空集合或重复类型拒绝装配
-func NewRelay(outbox adapter.OutboxRepository, handlers []Handler,
-	opts RelayOptions, now func() time.Time) (*Relay, error) {
+// NewRelay 构造中继，按 Handler 的 MessageType 建立注册表，无处理器时拒绝装配
+func NewRelay(outbox adapter.OutboxRepository, handlers []Handler, opts RelayOptions, now func() time.Time) (*Relay, error) {
 	if len(handlers) == 0 {
-		return nil, errors.New("outbox 中继至少需要一个消息处理器")
+		return nil, errors.New("outbox 中继需要消息处理器")
 	}
-	registered := make(map[enum.MsgType]Handler, len(handlers))
+	registry := make(map[enum.MsgType]Handler, len(handlers))
 	for _, handler := range handlers {
-		messageType := handler.MessageType()
-		if _, ok := registered[messageType]; ok {
-			return nil, fmt.Errorf("outbox 消息类型 %d 重复注册", messageType)
+		if handler == nil {
+			continue
 		}
-		registered[messageType] = handler
+		registry[handler.MessageType()] = handler
 	}
-	return &Relay{outbox: outbox, handlers: registered, opts: opts, now: now}, nil
+	if len(registry) == 0 {
+		return nil, errors.New("outbox 中继需要有效的消息处理器")
+	}
+	return &Relay{outbox: outbox, handlers: registry, opts: opts, now: now}, nil
 }
 
 // RunOnce 执行一轮：先回收超租约的滞留消息，再扫描到期消息并逐条抢占投递
@@ -96,11 +98,11 @@ func (r *Relay) DispatchOne(ctx context.Context, message *entity.OutboxMessage) 
 	}
 	handler, ok := r.handlers[message.MessageType]
 	if !ok {
-		err = fmt.Errorf("%w: 未知消息类型 %d", ErrUnrecoverable, message.MessageType)
-	} else {
-		err = handler.Handle(ctx, message)
+		err = fmt.Errorf("%w: 未知消息类型 %d", errorx.ErrUnrecoverable, message.MessageType)
+		r.handleFailure(ctx, message, err)
+		return err
 	}
-	if err != nil {
+	if err = handler.Handle(ctx, message); err != nil {
 		r.handleFailure(ctx, message, err)
 		return err
 	}
@@ -114,7 +116,7 @@ func (r *Relay) DispatchOne(ctx context.Context, message *entity.OutboxMessage) 
 func (r *Relay) handleFailure(ctx context.Context, message *entity.OutboxMessage, cause error) {
 	now := r.now()
 	retry := message.RetryCount + 1
-	if errors.Is(cause, ErrUnrecoverable) || retry >= r.opts.MaxRetry {
+	if errors.Is(cause, errorx.ErrUnrecoverable) || retry >= r.opts.MaxRetry {
 		retry = r.opts.MaxRetry
 		if err := r.outbox.UpdateMessageFailed(ctx, message.MessageId, retry, now); err != nil {
 			logx.WithContext(ctx).Errorf("[order] 标记消息 %s 失败态出错: %v", message.MessageId, err)

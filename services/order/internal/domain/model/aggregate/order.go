@@ -13,9 +13,9 @@ type OrderDetail struct {
 	Tickets []*entity.OrderTicket // 座位明细
 }
 
-// SeatTaskPayload 从订单聚合固化座位任务 payload，座位集合在写入时确定
-func (d *OrderDetail) SeatTaskPayload() *vo.SeatTaskPayload {
-	return &vo.SeatTaskPayload{
+// OrderEventSeatPayload 从订单聚合固化领域事件中的座位 payload
+func (d *OrderDetail) OrderEventSeatPayload() *vo.OrderEventSeatPayload {
+	return &vo.OrderEventSeatPayload{
 		OrderNo:          d.Order.OrderNo,
 		UserId:           d.Order.UserId,
 		ProgramId:        d.Order.ProgramId,

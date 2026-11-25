@@ -202,6 +202,11 @@ func outboxMessageId(orderNo int64, typeValue int) string {
 	return strconv.FormatInt(orderNo, 10) + ":" + strconv.Itoa(typeValue)
 }
 
+// eventMessageId 按订单号与事件名称拼出 outbox 业务唯一 ID
+func eventMessageId(orderNo int64, event string) string {
+	return strconv.FormatInt(orderNo, 10) + ":" + event
+}
+
 // outboxGuardId 返回锁座守卫的特殊 message_id
 func outboxGuardId(orderNo int64) string {
 	return strconv.FormatInt(orderNo, 10) + ":guard"
@@ -225,7 +230,7 @@ func TestTransitAndEnqueueRollback(t *testing.T) {
 	if got := d.repo.orders[orderNo].OrderStatus; got != enum.OrderStatusNoPay {
 		t.Errorf("事务应回滚为待支付，实际 %d", got)
 	}
-	if hasOutboxMessage(d, outboxMessageId(orderNo, int(enum.SeatOperateRelease))) {
+	if hasOutboxMessage(d, eventMessageId(orderNo, enum.EventOrderCancelled)) {
 		t.Errorf("回滚后不应残留取消释放任务")
 	}
 	if d.inventory.releaseCalls != 0 {
@@ -243,7 +248,7 @@ func TestTransitAndEnqueueConcurrentMissNoMessage(t *testing.T) {
 	if err := d.logic.CancelOrder(context.Background(), orderNo); !errors.Is(err, errorx.ErrOrderStatusInvalid) {
 		t.Fatalf("并发败者应返回 4003，实际 %v", err)
 	}
-	if hasOutboxMessage(d, outboxMessageId(orderNo, int(enum.SeatOperateRelease))) {
+	if hasOutboxMessage(d, eventMessageId(orderNo, enum.EventOrderCancelled)) {
 		t.Errorf("并发败者不应写入取消释放任务")
 	}
 	if d.inventory.releaseCalls != 0 {
@@ -263,7 +268,7 @@ func TestCancelOrderInventoryFailureStillSucceeds(t *testing.T) {
 	if got := d.repo.orders[orderNo].OrderStatus; got != enum.OrderStatusCancelled {
 		t.Errorf("订单应为已取消，实际 %d", got)
 	}
-	message := d.outbox.messages[strconv.FormatInt(orderNo, 10)+":"+strconv.Itoa(int(enum.SeatOperateRelease))]
+	message := d.outbox.messages[eventMessageId(orderNo, enum.EventOrderCancelled)]
 	if message == nil {
 		t.Fatal("应保留释放任务")
 	}
@@ -280,7 +285,7 @@ func TestEnsureSeatTaskBackfill(t *testing.T) {
 	if err := d.logic.CancelOrder(ctx, orderNo); err != nil {
 		t.Fatalf("取消失败: %v", err)
 	}
-	messageId := outboxMessageId(orderNo, int(enum.SeatOperateRelease))
+	messageId := eventMessageId(orderNo, enum.EventOrderCancelled)
 	delete(d.outbox.messages, messageId) // 模拟释放任务缺失
 	d.outbox.insertTx, d.outbox.claimTx = nil, nil
 
@@ -309,7 +314,7 @@ func TestEnsureSeatTaskInsertFailed(t *testing.T) {
 	if err := d.logic.CancelOrder(ctx, orderNo); err != nil {
 		t.Fatalf("取消失败: %v", err)
 	}
-	delete(d.outbox.messages, outboxMessageId(orderNo, int(enum.SeatOperateRelease)))
+	delete(d.outbox.messages, eventMessageId(orderNo, enum.EventOrderCancelled))
 	d.outbox.enqueueErr = errors.New("消息表不可用")
 
 	if err := d.logic.CancelOrder(ctx, orderNo); err == nil {
@@ -327,7 +332,7 @@ func TestFastPathDispatchConsumes(t *testing.T) {
 	if err := d.logic.CancelOrder(context.Background(), orderNo); err != nil {
 		t.Fatalf("取消失败: %v", err)
 	}
-	message := d.outbox.messages[strconv.FormatInt(orderNo, 10)+":"+strconv.Itoa(int(enum.SeatOperateRelease))]
+	message := d.outbox.messages[eventMessageId(orderNo, enum.EventOrderCancelled)]
 	if message == nil || message.Status != enum.MsgStatusConsumed {
 		t.Errorf("快路径成功应置为已消费，实际 %+v", message)
 	}

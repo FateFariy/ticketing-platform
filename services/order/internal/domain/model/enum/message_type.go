@@ -4,11 +4,15 @@ package enum
 type MsgType int8
 
 const (
-	MsgTypeDelayCancel MsgType = 1 // 延迟取消订单
-	MsgTypeSeatRelease MsgType = 2 // 取消订单释放锁定座位
-	MsgTypeSeatConfirm MsgType = 3 // 支付成功确认已售座位
-	MsgTypeSeatReclaim MsgType = 4 // 退款成功回补已售座位
-	MsgTypePayCancel   MsgType = 5 // 取消订单关闭支付单
-	MsgTypePayRefund   MsgType = 6 // 退款订单发起支付退款
-	MsgTypeCreateOrder MsgType = 7 // 创建订单受理与后台落库
+	MsgTypeDelayCancel    MsgType = 1 // 延迟取消订单
+	MsgTypeOrderCreated   MsgType = 2 // 创建订单受理与后台落库
+	MsgTypeOrderCancelled MsgType = 3 // 订单取消事件
+	MsgTypeOrderPaid      MsgType = 4 // 订单支付成功事件
+	MsgTypeOrderRefunded  MsgType = 5 // 订单退款事件
+)
+
+const (
+	EventOrderCancelled = "cancelled" // 取消事件名称
+	EventOrderPaid      = "paid"      // 支付成功事件名称
+	EventOrderRefunded  = "refunded"  // 退款事件名称
 )
