@@ -2,8 +2,8 @@ package outbox
 
 import (
 	"context"
+	"encoding/json"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -166,20 +166,24 @@ func (f *fakeOutbox) sortedMessages() []*entity.OutboxMessage {
 	return messages
 }
 
-// fakeDelay 内存版延迟队列，记录写入的订单号与延迟
+// fakeDelay 内存版延迟取消 Handler，记录订单号与业务截止时间
 type fakeDelay struct {
 	pushed []int64
-	delays []time.Duration
+	dues   []time.Time
 	err    error
 }
 
-var _ adapter.DelayQueue = (*fakeDelay)(nil)
+var _ Handler = (*fakeDelay)(nil)
 
-func (f *fakeDelay) Push(_ context.Context, _ enum.MsgType, messageId string, _ any, delay time.Duration) error {
-	f.delays = append(f.delays, delay)
-	if orderNo, err := strconv.ParseInt(messageId, 10, 64); err == nil {
-		f.pushed = append(f.pushed, orderNo)
+func (f *fakeDelay) MessageType() enum.MsgType { return enum.MsgTypeDelayCancel }
+
+func (f *fakeDelay) Handle(_ context.Context, message *entity.OutboxMessage) error {
+	var payload vo.DelayCancelPayload
+	if err := json.Unmarshal(message.Payload, &payload); err != nil {
+		return err
 	}
+	f.dues = append(f.dues, payload.DueAt)
+	f.pushed = append(f.pushed, payload.OrderNo)
 	return f.err
 }
 

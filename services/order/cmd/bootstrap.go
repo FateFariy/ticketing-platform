@@ -8,9 +8,10 @@ import (
 	"github.com/zeromicro/go-zero/rest"
 	"google.golang.org/grpc"
 
-	cachepkg "github.com/swiftbit/ticketing-platform/pkg/cache"
 	pb "github.com/swiftbit/ticketing-platform/pkg/grpc/gen/order"
 	"github.com/swiftbit/ticketing-platform/pkg/infra"
+	cachepkg "github.com/swiftbit/ticketing-platform/pkg/infra/cache"
+	mq "github.com/swiftbit/ticketing-platform/pkg/infra/rocketmq"
 	"github.com/swiftbit/ticketing-platform/pkg/logx"
 	"github.com/swiftbit/ticketing-platform/services/order/api"
 	"github.com/swiftbit/ticketing-platform/services/order/internal/config"
@@ -18,11 +19,12 @@ import (
 	"github.com/swiftbit/ticketing-platform/services/order/internal/domain/logic/outbox"
 	"github.com/swiftbit/ticketing-platform/services/order/internal/infrastructure/persistence"
 	"github.com/swiftbit/ticketing-platform/services/order/internal/infrastructure/port/coord"
+	portmq "github.com/swiftbit/ticketing-platform/services/order/internal/infrastructure/port/mq"
 	"github.com/swiftbit/ticketing-platform/services/order/internal/infrastructure/port/rpc"
 	"github.com/swiftbit/ticketing-platform/services/order/internal/infrastructure/port/storage"
 	orderrpc "github.com/swiftbit/ticketing-platform/services/order/internal/trigger/grpc"
 	"github.com/swiftbit/ticketing-platform/services/order/internal/trigger/handler"
-	orderworker "github.com/swiftbit/ticketing-platform/services/order/internal/trigger/worker"
+	triggermq "github.com/swiftbit/ticketing-platform/services/order/internal/trigger/mq"
 )
 
 const programLimitCacheName = "order-limit-cache" // 限购阈值缓存实例名
@@ -70,9 +72,17 @@ func Build(c *config.Config) (*infra.Server, error) {
 	programs := rpc.NewCachedProgramQueryClient(programClient, programCache) // 仅限购阈值走缓存
 	inventory := programClient                                               // 库存写路径不经过缓存装饰
 	pay := rpc.NewPayClientFromConn(payConn)
-	delay := coord.NewDelayQueue(tx, rdb, time.Now)
 	createGuard := coord.NewIdempotencyGuard(rdb) // 仅创建订单使用短窗口守卫；支付与取消以订单状态裁定
 	limitCounter := storage.NewLimitCounter(rdb)
+	producer, err := mq.NewProducer(&c.RocketMQ)
+	if err != nil {
+		return nil, fmt.Errorf("初始化 RocketMQ 生产者失败: %w", err)
+	}
+	logx.Infof("[order] RocketMQ 生产者已装配: topic=%s group=%s", c.RocketMQ.Topic, c.RocketMQ.Group)
+	delayCancelHandler, err := portmq.NewDelayCancelHandler(producer, c.DelayCancelMQ.Topic, time.Now)
+	if err != nil {
+		return nil, fmt.Errorf("初始化延迟取消消息 Handler 失败: %w", err)
+	}
 
 	// outbox 中继：关闭时消息只落库不投递，快路径也随之关闭
 	var (
@@ -80,17 +90,14 @@ func Build(c *config.Config) (*infra.Server, error) {
 		dispatcher logic.OutboxDispatcher
 	)
 	if c.Outbox.Enabled {
-		handlers := []outbox.Handler{
-			outbox.NewCreateOrderHandler(repo, outboxRepo, inventory, limitCounter,
-				c.Outbox.MaxRetry, c.PayTimeout, time.Now),
-			outbox.NewDelayCancelHandler(delay, time.Now),
-			outbox.NewPayCancelHandler(pay),
-			outbox.NewPayRefundHandler(pay),
-			outbox.NewSeatReleaseTaskHandler(inventory, limitCounter),
-			outbox.NewSeatConfirmTaskHandler(inventory),
-			outbox.NewSeatReclaimTaskHandler(inventory, limitCounter),
+		cancelled, paid, refunded, err := portmq.NewOrderEventHandlers(producer, c.RocketMQ.Topic, time.Now)
+		if err != nil {
+			return nil, fmt.Errorf("构造订单事件 Handler 失败: %w", err)
 		}
-		relay, err := outbox.NewRelay(outboxRepo, handlers, c.Outbox.RelayOptions(), time.Now)
+		orderHandler := outbox.NewCreateOrderHandler(repo, outboxRepo, inventory, programs, limitCounter,
+			c.Outbox.MaxRetry, c.PayTimeout, time.Now)
+		relay, err := outbox.NewRelay(outboxRepo, []outbox.Handler{orderHandler, delayCancelHandler,
+			cancelled, paid, refunded}, c.Outbox.RelayOptions(), time.Now)
 		if err != nil {
 			return nil, fmt.Errorf("装配 outbox 中继失败: %w", err)
 		}
@@ -104,20 +111,15 @@ func Build(c *config.Config) (*infra.Server, error) {
 	}
 
 	orderLogic := logic.NewTicketOrderLogic(repo, outboxRepo, inventory, programs, pay, createGuard,
-		limitCounter, dispatcher, time.Now, c.PayTimeout, c.IdempotentTTL, c.GateDelay,
+		limitCounter, dispatcher, time.Now, c.PayTimeout, c.IdempotentTTL,
 	)
 
-	var delayCancelTicker *infra.TickerRunner
-	if c.DelayCancel.Enabled {
-		cancelWorker := orderworker.NewDelayCancelWorker(delay, orderLogic, c.DelayCancel.BatchSize,
-			c.DelayCancel.BackoffBase, c.DelayCancel.BackoffMax, time.Now)
-		delayCancelTicker = infra.NewTickerRunner(cancelWorker.RunOnce,
-			infra.WithInterval(c.DelayCancel.Interval))
-		logx.Infof("[order] 延迟关单消费者已装配: interval=%s batch=%d backoff=%s~%s",
-			c.DelayCancel.Interval, c.DelayCancel.BatchSize, c.DelayCancel.BackoffBase, c.DelayCancel.BackoffMax)
-	} else {
-		logx.Infof("[order] 延迟关单消费者已关闭")
+	delayCancelConsumer := triggermq.NewDelayCancelConsumer(orderLogic)
+	delayConsumer, err := mq.NewConsumer(&c.DelayCancelMQ, delayCancelConsumer.Handle)
+	if err != nil {
+		return nil, fmt.Errorf("初始化延迟取消消费者失败: %w", err)
 	}
+	logx.Infof("[order] 延迟取消消费者已装配: topic=%s group=%s", c.DelayCancelMQ.Topic, c.DelayCancelMQ.Group)
 
 	apiImpl := handler.NewOrderService(orderLogic)
 
@@ -131,15 +133,9 @@ func Build(c *config.Config) (*infra.Server, error) {
 	logx.Infof("[order] gRPC 监听地址: %s", c.Rpc.ListenOn)
 
 	// 聚合生命周期组件：进程退出时按逆序关闭各组件
-	components := []infra.LifecycleComponent{
-		infra.CloserComponent(rdb),
-		infra.CloserComponent(conn),
-		infra.CloserComponent(payConn),
-		infra.SqlCloser(db),
-		ticker,
-		delayCancelTicker,
-	}
-	server := infra.NewServer(httpSrv, rpcSrv, components...)
+	server := infra.NewServer(httpSrv, rpcSrv, infra.CloserComponent(rdb), infra.CloserComponent(conn),
+		infra.CloserComponent(payConn), infra.SqlCloser(db), producer, ticker, delayConsumer,
+	)
 
 	return server, nil
 }

@@ -6,12 +6,12 @@ import (
 	"time"
 
 	pkgconfig "github.com/swiftbit/ticketing-platform/pkg/config"
+	mq "github.com/swiftbit/ticketing-platform/pkg/infra/rocketmq"
 	"github.com/swiftbit/ticketing-platform/services/order/internal/domain/logic/outbox"
 )
 
 const (
-	maxProgramLimitCacheTTL = time.Hour       // 节目限购阈值缓存过期时间上限
-	minGateDelay            = 5 * time.Second // 就绪闸门延迟下限，作为锁座耗时上界的启动期近似
+	maxProgramLimitCacheTTL = time.Hour // 节目限购阈值缓存过期时间上限
 )
 
 // Config order 服务的运行时配置
@@ -19,10 +19,10 @@ type Config struct {
 	pkgconfig.BaseConfig
 	PayTimeout        time.Duration         `json:",default=15m"` // 支付超时，也是延迟取消到期时间
 	IdempotentTTL     time.Duration         `json:",default=3s"`  // 下单幂等窗口
-	GateDelay         time.Duration         `json:",default=30s"` // 创建消息就绪闸门延迟，须大于锁座耗时上界
 	ProgramLimitCache ProgramLimitCacheConf // 节目限购阈值缓存配置
 	Outbox            OutboxConf            // outbox 中继配置
-	DelayCancel       DelayCancelConf       // 延迟关单消费者配置
+	DelayCancelMQ     mq.Config             // 延迟取消定时消息消费配置
+	RocketMQ          mq.Config             // 领域事件发布配置
 }
 
 // Validate 聚合订单服务专属配置校验
@@ -30,19 +30,16 @@ func (c Config) Validate() error {
 	if c.PayTimeout <= 0 || c.IdempotentTTL <= 0 {
 		return fmt.Errorf("支付超时与幂等窗口必须为正数")
 	}
-	if c.GateDelay <= 0 {
-		return fmt.Errorf("就绪闸门延迟必须为正数")
-	}
-	if c.GateDelay < minGateDelay {
-		return fmt.Errorf("order 配置非法: GateDelay 不得小于 %s，实际 %s", minGateDelay, c.GateDelay)
-	}
 	if err := c.ProgramLimitCache.validate(); err != nil {
 		return err
 	}
 	if err := c.Outbox.validate(); err != nil {
 		return err
 	}
-	return c.DelayCancel.validate()
+	if err := c.DelayCancelMQ.Validate(); err != nil {
+		return fmt.Errorf("延迟取消 MQ 配置非法: %w", err)
+	}
+	return c.RocketMQ.Validate()
 }
 
 // ProgramLimitCacheConf 节目限购阈值缓存配置
@@ -58,27 +55,6 @@ func (c ProgramLimitCacheConf) validate() error {
 	}
 	if c.NotFoundTTL <= 0 || c.NotFoundTTL > maxProgramLimitCacheTTL {
 		return fmt.Errorf("order 配置非法: ProgramLimitCache.NotFoundTTL 必须在 0~%s 之间", maxProgramLimitCacheTTL)
-	}
-	return nil
-}
-
-// DelayCancelConf 延迟关单消费者配置，全部有默认封顶
-type DelayCancelConf struct {
-	Enabled     bool          `json:",default=true"` // 消费者开关，关闭后不启动后台消费
-	Interval    time.Duration `json:",default=1s"`   // 扫描间隔
-	BatchSize   int           `json:",default=200"`  // 单轮扫描上限
-	BackoffBase time.Duration `json:",default=5s"`   // 失败退避基数
-	BackoffMax  time.Duration `json:",default=1m"`   // 失败退避上限
-}
-
-// validate 校验延迟关单配置，关闭时跳过；非正时长或退避倒挂直接拒绝启动
-func (c DelayCancelConf) validate() error {
-	if !c.Enabled {
-		return nil
-	}
-	if c.Interval <= 0 || c.BatchSize <= 0 || c.BackoffBase <= 0 || c.BackoffMax < c.BackoffBase {
-		return fmt.Errorf("delay cancel 配置非法: interval=%s batch=%d backoff=%s~%s",
-			c.Interval, c.BatchSize, c.BackoffBase, c.BackoffMax)
 	}
 	return nil
 }

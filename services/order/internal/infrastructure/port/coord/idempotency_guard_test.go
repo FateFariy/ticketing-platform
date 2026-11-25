@@ -6,8 +6,20 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alicebob/miniredis/v2"
+	"github.com/redis/go-redis/v9"
+
 	"github.com/swiftbit/ticketing-platform/pkg/common"
 )
+
+// newTestRedis 构造基于 miniredis 的测试客户端，供同包用例共用
+func newTestRedis(t *testing.T) (*redis.Client, *miniredis.Miniredis) {
+	t.Helper()
+	mr := miniredis.RunT(t)
+	rdb := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+	t.Cleanup(func() { _ = rdb.Close() })
+	return rdb, mr
+}
 
 // TestIdempotencyGuard 表驱动覆盖首次成功、重复命中、pending 并发、compute 失败清除
 func TestIdempotencyGuard(t *testing.T) {

@@ -43,7 +43,7 @@ func messageRows() *sqlmock.Rows {
 	return sqlmock.NewRows([]string{
 		"id", "message_id", "message_type", "payload", "status", "retry_count",
 		"next_retry_at", "created_at", "updated_at", "deleted",
-	}).AddRow(int64(7001), "1001:2", int8(enum.MsgTypeSeatRelease), []byte(`{"orderNo":1001}`),
+	}).AddRow(int64(7001), "1001:2", int8(enum.MsgTypeOrderCancelled), []byte(`{"orderNo":1001}`),
 		int8(enum.MsgStatusFailed), int8(1), next,
 		time.Date(2026, 11, 17, 9, 0, 0, 0, time.UTC),
 		time.Date(2026, 11, 17, 9, 30, 0, 0, time.UTC), int64(0))
@@ -56,7 +56,7 @@ func TestOutboxEnqueue(t *testing.T) {
 	at := time.Date(2026, 11, 17, 10, 0, 0, 0, time.UTC)
 	message := &entity.OutboxMessage{
 		MessageId:   "1001:2",
-		MessageType: enum.MsgTypeSeatRelease,
+		MessageType: enum.MsgTypeOrderCancelled,
 		Payload:     []byte(`{"orderNo":1001}`),
 		Status:      enum.MsgStatusPending,
 		NextRetryAt: &at,
@@ -82,7 +82,7 @@ func TestSelectByMessageId(t *testing.T) {
 	if err != nil {
 		t.Fatalf("查询本地消息失败: %v", err)
 	}
-	if got.MessageId != "1001:2" || got.MessageType != enum.MsgTypeSeatRelease ||
+	if got.MessageId != "1001:2" || got.MessageType != enum.MsgTypeOrderCancelled ||
 		got.Status != enum.MsgStatusFailed || got.RetryCount != 1 || got.NextRetryAt == nil {
 		t.Errorf("本地消息映射错误: %+v", got)
 	}

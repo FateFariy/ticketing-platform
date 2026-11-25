@@ -25,28 +25,13 @@ type SeatInventoryClient interface {
 	ReclaimSeats(ctx context.Context, order *aggregate.OrderDetail) error
 }
 
-// DelayQueue 本地消息投递端口
-type DelayQueue interface {
-	// Push 投递本地消息，payload 由实现序列化，同一 messageId 重复投递幂等
-	Push(ctx context.Context, messageType enum.MsgType, messageId string, payload any, delay time.Duration) error
-}
-
-// DelayTaskQueue 延迟任务消费端口，成员为订单号字符串
-type DelayTaskQueue interface {
-	// ListDue 读取已到期的任务成员，最多 limit 个，不移除任务
-	ListDue(ctx context.Context, now time.Time, limit int) ([]string, error)
-
-	// Reschedule 把任务成员改期到 at 时刻
-	Reschedule(ctx context.Context, member string, at time.Time) error
-
-	// Remove 从延迟队列移除任务成员，重复移除按幂等处理
-	Remove(ctx context.Context, member string) error
-}
-
-// ProgramQueryClient 节目查询端口，下单前读取限购阈值
+// ProgramQueryClient 节目查询端口，下单前读取限购阈值，中继回查创建结果
 type ProgramQueryClient interface {
 	// LimitPerUser 读取节目级限购阈值，小于等于 0 表示不限购
 	LimitPerUser(ctx context.Context, programId int64) (int64, error)
+
+	// GetLockResult 回查锁座结果三态；ticketCategoryId 用于定位订单座位索引，locked 时返回座位明细
+	GetLockResult(ctx context.Context, programId, orderNo, ticketCategoryId int64) (enum.LockResultState, []*vo.LockedSeat, error)
 }
 
 // PayClient 支付出站端口，发起支付、关闭支付单与退款
