@@ -5,8 +5,8 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/swiftbit/ticketing-platform/pkg/cache"
 	"github.com/swiftbit/ticketing-platform/pkg/common"
+	"github.com/swiftbit/ticketing-platform/pkg/infra/cache"
 	"github.com/swiftbit/ticketing-platform/services/order/internal/domain/adapter"
 )
 

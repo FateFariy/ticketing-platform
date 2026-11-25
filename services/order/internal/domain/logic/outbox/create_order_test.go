@@ -105,24 +105,56 @@ func (f *fakeLimitCounter) Rebuild(_ context.Context, _, _ int64, _ map[int64]in
 	return nil
 }
 
-// newCreateOrderMessage 构造指定阶段的创建订单消息
-func newCreateOrderMessage(t *testing.T, payload *vo.CreateOrderPayload) *entity.OutboxMessage {
+// fakePrograms 内存版节目查询端口，可控回查三态、座位与票档
+type fakePrograms struct {
+	state            enum.LockResultState
+	seats            []*vo.LockedSeat
+	ticketCategoryId int64
+	err              error
+	calls            int
+}
+
+var _ adapter.ProgramQueryClient = (*fakePrograms)(nil)
+
+func (f *fakePrograms) LimitPerUser(_ context.Context, _ int64) (int64, error) {
+	return 0, nil
+}
+
+func (f *fakePrograms) GetLockResult(_ context.Context, _, _, _ int64) (enum.LockResultState, []*vo.LockedSeat, error) {
+	f.calls++
+	if f.err != nil {
+		return enum.LockResultStatePending, nil, f.err
+	}
+	return f.state, f.seats, nil
+}
+
+// lockedPrograms 构造回查锁定成功的端口，座位由回查结果提供
+func lockedPrograms() *fakePrograms {
+	return &fakePrograms{
+		state:            enum.LockResultStateLocked,
+		seats:            []*vo.LockedSeat{{SeatId: 78, RowNo: 2, ColNo: 9, Price: decimal.New(1990, -2), TicketCategoryId: 5001}},
+		ticketCategoryId: 5001,
+	}
+}
+
+// newOrderCreatedMessage 构造创建订单消息
+func newOrderCreatedMessage(t *testing.T, payload *vo.CreateOrderPayload) *entity.OutboxMessage {
 	t.Helper()
 	raw, err := json.Marshal(payload)
 	if err != nil {
 		t.Fatalf("序列化 payload 失败: %v", err)
 	}
 	return &entity.OutboxMessage{
-		MessageId:   "2001:create",
-		MessageType: enum.MsgTypeCreateOrder,
+		MessageId:   "2001:Created",
+		MessageType: enum.MsgTypeOrderCreated,
 		Payload:     raw,
 		Status:      enum.MsgStatusDispatched,
 	}
 }
 
-func pendingPayload() *vo.CreateOrderPayload {
+// createPayload 构造创建订单消息 payload，只保留受理参数，阶段由回查决定
+func createPayload() *vo.CreateOrderPayload {
 	return &vo.CreateOrderPayload{
-		Stage:            enum.CreateOrderStagePending,
 		OrderNo:          2001,
 		UserId:           3001,
 		ProgramId:        4001,
@@ -132,58 +164,68 @@ func pendingPayload() *vo.CreateOrderPayload {
 	}
 }
 
-func readyPayload() *vo.CreateOrderPayload {
-	payload := pendingPayload()
-	dueAt := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
-	ready := *payload
-	ready.Stage = enum.CreateOrderStageReady
-	ready.DueAt = &dueAt
-	ready.Seats = []*vo.LockedSeat{
-		{SeatId: 78, RowNo: 2, ColNo: 9, Price: decimal.New(1990, -2), TicketCategoryId: 5001},
-	}
-	return &ready
-}
-
-// TestCreateOrderHandlerPending 验证 pending 消息触发幂等释放且不落库
-func TestCreateOrderHandlerPending(t *testing.T) {
+// TestCreateOrderHandlerFailed 验证回查 failed 时零释放、零落库、静默终结
+// program 侧失败定论意味着未锁定任何座位，限购已在同步链路回滚，无需再调释放 RPC
+func TestCreateOrderHandlerFailed(t *testing.T) {
 	repo := newFakeRepoForCreateOrder()
 	inventory := &fakeInventory{}
+	limitCounter := newFakeLimitCounter()
+	programs := &fakePrograms{state: enum.LockResultStateFailed}
 	handler := NewCreateOrderHandler(repo, newFakeOutbox(func() time.Time { return time.Now() }),
-		inventory, newFakeLimitCounter(), 10, 15*time.Minute, func() time.Time { return time.Now() })
+		inventory, programs, limitCounter, 10, 15*time.Minute, func() time.Time { return time.Now() })
 
-	if err := handler.Handle(context.Background(), newCreateOrderMessage(t, pendingPayload())); err != nil {
-		t.Fatalf("pending 消息处理失败: %v", err)
+	if err := handler.Handle(context.Background(), newOrderCreatedMessage(t, createPayload())); err != nil {
+		t.Fatalf("failed 消息应静默终结: %v", err)
 	}
-	if inventory.releaseCalls != 1 {
-		t.Errorf("释放调用次数 = %d，期望 1", inventory.releaseCalls)
+	if programs.calls != 1 {
+		t.Errorf("回查调用次数 = %d，期望 1", programs.calls)
+	}
+	if inventory.releaseCalls != 0 {
+		t.Errorf("failed 定论下不应调释放座位，实际 %d 次", inventory.releaseCalls)
+	}
+	if limitCounter.releaseCalls != 0 {
+		t.Errorf("failed 定论下不应再回滚限购，实际 %d 次", limitCounter.releaseCalls)
 	}
 	if len(repo.orders) != 0 || len(repo.tickets) != 0 {
-		t.Errorf("pending 消息不应落库，orders=%d tickets=%d", len(repo.orders), len(repo.tickets))
+		t.Errorf("failed 消息不应落库，orders=%d tickets=%d", len(repo.orders), len(repo.tickets))
 	}
 }
 
-// TestCreateOrderHandlerPendingReleaseError 验证 pending 释放失败向上返回，由中继退避
-func TestCreateOrderHandlerPendingReleaseError(t *testing.T) {
-	inventory := &fakeInventory{releaseErr: errors.New("库存不可用")}
-	handler := NewCreateOrderHandler(newFakeRepoForCreateOrder(),
-		newFakeOutbox(func() time.Time { return time.Now() }), inventory, newFakeLimitCounter(),
-		10, 15*time.Minute, func() time.Time { return time.Now() })
+// TestCreateOrderHandlerPendingRetries 验证回查 pending 返回普通可重试错误且不补偿
+func TestCreateOrderHandlerPendingRetries(t *testing.T) {
+	repo := newFakeRepoForCreateOrder()
+	inventory := &fakeInventory{}
+	limitCounter := newFakeLimitCounter()
+	programs := &fakePrograms{state: enum.LockResultStatePending}
+	handler := NewCreateOrderHandler(repo, newFakeOutbox(func() time.Time { return time.Now() }),
+		inventory, programs, limitCounter, 10, 15*time.Minute, func() time.Time { return time.Now() })
 
-	if err := handler.Handle(context.Background(), newCreateOrderMessage(t, pendingPayload())); err == nil {
-		t.Fatal("pending 释放失败应返回错误")
+	err := handler.Handle(context.Background(), newOrderCreatedMessage(t, createPayload()))
+	if err == nil {
+		t.Fatal("pending 应返回可重试错误")
+	}
+	if errors.Is(err, errorx.ErrUnrecoverable) {
+		t.Fatalf("pending 不应是不可重试错误: %v", err)
+	}
+	if inventory.releaseCalls != 0 || limitCounter.releaseCalls != 0 || len(repo.orders) != 0 {
+		t.Error("未达重试上限不应补偿或落库")
 	}
 }
 
-// TestCreateOrderHandlerReadyCommits 验证 ready 消息落库订单头、明细与延迟取消消息
-func TestCreateOrderHandlerReadyCommits(t *testing.T) {
+// TestCreateOrderHandlerLockedCommits 验证回查 locked 时按回查座位落库并写延迟取消消息
+func TestCreateOrderHandlerLockedCommits(t *testing.T) {
 	repo := newFakeRepoForCreateOrder()
 	outbox := newFakeOutbox(func() time.Time { return time.Now() })
 	now := time.Date(2026, 12, 1, 11, 45, 0, 0, time.UTC)
+	programs := lockedPrograms()
 	handler := NewCreateOrderHandler(repo, outbox, &fakeInventory{},
-		newFakeLimitCounter(), 10, 15*time.Minute, func() time.Time { return now })
+		programs, newFakeLimitCounter(), 10, 15*time.Minute, func() time.Time { return now })
 
-	if err := handler.Handle(context.Background(), newCreateOrderMessage(t, readyPayload())); err != nil {
-		t.Fatalf("ready 消息处理失败: %v", err)
+	if err := handler.Handle(context.Background(), newOrderCreatedMessage(t, createPayload())); err != nil {
+		t.Fatalf("locked 消息处理失败: %v", err)
+	}
+	if programs.calls != 1 {
+		t.Errorf("回查调用次数 = %d，期望 1", programs.calls)
 	}
 	order, ok := repo.orders[2001]
 	if !ok {
@@ -195,8 +237,10 @@ func TestCreateOrderHandlerReadyCommits(t *testing.T) {
 	if !order.OrderPrice.Equal(decimal.New(1990, -2)) {
 		t.Errorf("订单金额 = %s，期望 19.90", order.OrderPrice)
 	}
-	if len(repo.tickets) != 1 || repo.tickets[0].SeatId != 78 {
-		t.Errorf("座位明细错误: %+v", repo.tickets)
+	if len(repo.tickets) != 1 || repo.tickets[0].SeatId != 78 ||
+		repo.tickets[0].RowNo != 2 || repo.tickets[0].ColNo != 9 ||
+		repo.tickets[0].TicketCategoryId != 5001 {
+		t.Fatalf("回查座位明细错误: %+v", repo.tickets)
 	}
 	if len(outbox.messages) != 1 {
 		t.Fatalf("延迟取消消息数 = %d，期望 1", len(outbox.messages))
@@ -205,16 +249,24 @@ func TestCreateOrderHandlerReadyCommits(t *testing.T) {
 	if err != nil || delay.MessageType != enum.MsgTypeDelayCancel {
 		t.Fatalf("延迟取消消息类型错误: type=%d err=%v", delay.MessageType, err)
 	}
+	var delayPayload vo.DelayCancelPayload
+	if err := json.Unmarshal(delay.Payload, &delayPayload); err != nil {
+		t.Fatalf("解析延迟取消 payload 失败: %v", err)
+	}
+	if want := now.Add(15 * time.Minute); !delayPayload.DueAt.Equal(want) {
+		t.Errorf("延迟取消到期时间 = %v，期望 %v", delayPayload.DueAt, want)
+	}
 }
 
-// TestCreateOrderHandlerReadyIdempotent 验证订单已存在时直接成功，不重复写入
-func TestCreateOrderHandlerReadyIdempotent(t *testing.T) {
+// TestCreateOrderHandlerLockedIdempotent 验证订单已存在时直接成功，不重复写入
+func TestCreateOrderHandlerLockedIdempotent(t *testing.T) {
 	repo := newFakeRepoForCreateOrder()
 	repo.orders[2001] = &entity.Order{OrderNo: 2001}
 	handler := NewCreateOrderHandler(repo, newFakeOutbox(func() time.Time { return time.Now() }),
-		&fakeInventory{}, newFakeLimitCounter(), 10, 15*time.Minute, func() time.Time { return time.Now() })
+		&fakeInventory{}, lockedPrograms(), newFakeLimitCounter(),
+		10, 15*time.Minute, func() time.Time { return time.Now() })
 
-	if err := handler.Handle(context.Background(), newCreateOrderMessage(t, readyPayload())); err != nil {
+	if err := handler.Handle(context.Background(), newOrderCreatedMessage(t, createPayload())); err != nil {
 		t.Fatalf("重复投递应成功: %v", err)
 	}
 	if len(repo.tickets) != 0 {
@@ -222,25 +274,50 @@ func TestCreateOrderHandlerReadyIdempotent(t *testing.T) {
 	}
 }
 
-// TestCreateOrderHandlerDeadLetterCompensates 验证重试耗尽时释放座位并扣减限购票数
+// TestCreateOrderHandlerDeadLetterCompensates 验证落库失败耗尽与回查 pending 耗尽都走死信补偿
 func TestCreateOrderHandlerDeadLetterCompensates(t *testing.T) {
-	repo := newFakeRepoForCreateOrder()
-	repo.insertOrderErr = errors.New("数据库不可用")
-	inventory := &fakeInventory{}
-	limitCounter := newFakeLimitCounter()
-	handler := NewCreateOrderHandler(repo, newFakeOutbox(func() time.Time { return time.Now() }),
-		inventory, limitCounter, 1, 15*time.Minute, func() time.Time { return time.Now() })
+	t.Run("落库失败耗尽", func(t *testing.T) {
+		repo := newFakeRepoForCreateOrder()
+		repo.insertOrderErr = errors.New("数据库不可用")
+		inventory := &fakeInventory{}
+		limitCounter := newFakeLimitCounter()
+		handler := NewCreateOrderHandler(repo, newFakeOutbox(func() time.Time { return time.Now() }),
+			inventory, lockedPrograms(), limitCounter, 1, 15*time.Minute, func() time.Time { return time.Now() })
 
-	message := newCreateOrderMessage(t, readyPayload())
-	if err := handler.Handle(context.Background(), message); !errors.Is(err, ErrUnrecoverable) {
-		t.Fatalf("重试耗尽应返回不可重试错误，实际 %v", err)
-	}
-	if inventory.releaseCalls != 1 {
-		t.Errorf("死信释放调用 = %d，期望 1", inventory.releaseCalls)
-	}
-	if limitCounter.releaseCalls != 1 {
-		t.Errorf("限购扣减调用 = %d，期望 1", limitCounter.releaseCalls)
-	}
+		message := newOrderCreatedMessage(t, createPayload())
+		if err := handler.Handle(context.Background(), message); !errors.Is(err, errorx.ErrUnrecoverable) {
+			t.Fatalf("落库重试耗尽应返回不可重试错误，实际 %v", err)
+		}
+		if inventory.releaseCalls != 1 {
+			t.Errorf("死信释放调用 = %d，期望 1", inventory.releaseCalls)
+		}
+		if limitCounter.releaseCalls != 1 {
+			t.Errorf("限购扣减调用 = %d，期望 1", limitCounter.releaseCalls)
+		}
+	})
+
+	t.Run("回查 pending 耗尽", func(t *testing.T) {
+		repo := newFakeRepoForCreateOrder()
+		inventory := &fakeInventory{}
+		limitCounter := newFakeLimitCounter()
+		programs := &fakePrograms{state: enum.LockResultStatePending}
+		handler := NewCreateOrderHandler(repo, newFakeOutbox(func() time.Time { return time.Now() }),
+			inventory, programs, limitCounter, 1, 15*time.Minute, func() time.Time { return time.Now() })
+
+		message := newOrderCreatedMessage(t, createPayload())
+		if err := handler.Handle(context.Background(), message); !errors.Is(err, errorx.ErrUnrecoverable) {
+			t.Fatalf("pending 重试耗尽应返回不可重试错误，实际 %v", err)
+		}
+		if programs.calls != 1 {
+			t.Errorf("回查调用次数 = %d，期望 1", programs.calls)
+		}
+		if inventory.releaseCalls != 1 {
+			t.Errorf("死信释放调用 = %d，期望 1", inventory.releaseCalls)
+		}
+		if limitCounter.releaseCalls != 1 {
+			t.Errorf("限购扣减调用 = %d，期望 1", limitCounter.releaseCalls)
+		}
+	})
 }
 
 // TestCreateOrderHandlerRetryKeepsMessage 验证未达上限时不补偿，交中继退避重试
@@ -250,12 +327,29 @@ func TestCreateOrderHandlerRetryKeepsMessage(t *testing.T) {
 	inventory := &fakeInventory{}
 	limitCounter := newFakeLimitCounter()
 	handler := NewCreateOrderHandler(repo, newFakeOutbox(func() time.Time { return time.Now() }),
-		inventory, limitCounter, 10, 15*time.Minute, func() time.Time { return time.Now() })
+		inventory, lockedPrograms(), limitCounter, 10, 15*time.Minute, func() time.Time { return time.Now() })
 
-	if err := handler.Handle(context.Background(), newCreateOrderMessage(t, readyPayload())); err == nil {
+	if err := handler.Handle(context.Background(), newOrderCreatedMessage(t, createPayload())); err == nil {
 		t.Fatal("落库失败应返回错误")
 	}
 	if inventory.releaseCalls != 0 || limitCounter.releaseCalls != 0 {
 		t.Error("未达重试上限不应补偿")
+	}
+}
+
+// TestBuildTicketsFromSeatsFallback 验证座位价格与票档为零时回退到受理 payload
+func TestBuildTicketsFromSeatsFallback(t *testing.T) {
+	payload := createPayload()
+	payload.TicketCategoryId = 6001
+	seats := []*vo.LockedSeat{{SeatId: 79, RowNo: 3, ColNo: 4}}
+	tickets := buildTicketsFromSeats(payload, seats)
+	if len(tickets) != 1 {
+		t.Fatalf("票务数量 = %d，期望 1", len(tickets))
+	}
+	if !tickets[0].Price.Equal(payload.Price) {
+		t.Errorf("零价回退错误: %s，期望 %s", tickets[0].Price, payload.Price)
+	}
+	if tickets[0].TicketCategoryId != 6001 {
+		t.Errorf("零票档回退 = %d，期望 6001", tickets[0].TicketCategoryId)
 	}
 }

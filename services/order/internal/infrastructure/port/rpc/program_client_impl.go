@@ -87,6 +87,37 @@ func (c *ProgramClientImpl) LockSeats(ctx context.Context, sel *vo.SeatSelection
 	return seats, nil
 }
 
+// GetLockResult 回查 program 侧锁座结果三态，locked 时映射座位明细
+func (c *ProgramClientImpl) GetLockResult(ctx context.Context, programId, orderNo, ticketCategoryId int64) (enum.LockResultState, []*vo.LockedSeat, error) {
+	resp, err := c.client.GetLockResult(ctx, &pb.GetLockResultReq{
+		ProgramId:        programId,
+		OrderNo:          orderNo,
+		TicketCategoryId: ticketCategoryId,
+	})
+	if err != nil {
+		return enum.LockResultStatePending, nil, common.ErrUnavailable.Wrap(err)
+	}
+	if resp.GetCode() != 0 {
+		return enum.LockResultStatePending, nil, common.NewBizError(int(resp.GetCode()), resp.GetMsg())
+	}
+	state, err := mapLockResultState(resp.GetState())
+	if err != nil {
+		return enum.LockResultStatePending, nil, fmt.Errorf("订单 %d 锁座结果回查: %w", orderNo, err)
+	}
+	seats := make([]*vo.LockedSeat, 0, len(resp.GetSeats()))
+	for _, seat := range resp.GetSeats() {
+		price, _ := common.NewFromString(seat.GetPrice())
+		seats = append(seats, &vo.LockedSeat{
+			SeatId:           seat.GetSeatId(),
+			RowNo:            seat.GetRowNo(),
+			ColNo:            seat.GetColNo(),
+			Price:            price,
+			TicketCategoryId: ticketCategoryId,
+		})
+	}
+	return state, seats, nil
+}
+
 // ReleaseSeats 取消订单时释放座位
 func (c *ProgramClientImpl) ReleaseSeats(ctx context.Context, order *aggregate.OrderDetail) error {
 	return c.operate(ctx, order, enum.SeatOperateRelease)
@@ -120,4 +151,18 @@ func (c *ProgramClientImpl) operate(ctx context.Context, order *aggregate.OrderD
 		return common.NewBizError(int(resp.GetCode()), resp.GetMsg())
 	}
 	return nil
+}
+
+// mapLockResultState 把 pb 三态映射为领域枚举，未指定状态按异常上抛
+func mapLockResultState(state pb.LockResultState) (enum.LockResultState, error) {
+	switch state {
+	case pb.LockResultState_LOCK_RESULT_STATE_PENDING:
+		return enum.LockResultStatePending, nil
+	case pb.LockResultState_LOCK_RESULT_STATE_LOCKED:
+		return enum.LockResultStateLocked, nil
+	case pb.LockResultState_LOCK_RESULT_STATE_FAILED:
+		return enum.LockResultStateFailed, nil
+	default:
+		return enum.LockResultStatePending, fmt.Errorf("未识别的锁座结果 %d", state)
+	}
 }

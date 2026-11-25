@@ -26,6 +26,10 @@ type fakeProgramServer struct {
 	detail     *pb.ProgramDetail
 	lockReq    *pb.LockSeatsReq
 	operateReq *pb.OperateSeatsReq
+	stateReq   *pb.GetLockResultReq
+	stateCode  int32
+	state      pb.LockResultState
+	stateSeats []*pb.SeatInfo
 	lockCode   int32
 }
 
@@ -51,6 +55,15 @@ func (s *fakeProgramServer) LockSeats(_ context.Context, req *pb.LockSeatsReq) (
 func (s *fakeProgramServer) OperateSeats(_ context.Context, req *pb.OperateSeatsReq) (*pb.OperateSeatsResp, error) {
 	s.operateReq = req
 	return &pb.OperateSeatsResp{Code: 0, Msg: "ok"}, nil
+}
+
+func (s *fakeProgramServer) GetLockResult(_ context.Context, req *pb.GetLockResultReq) (*pb.GetLockResultResp, error) {
+	s.stateReq = req
+	if s.stateCode != 0 {
+		return &pb.GetLockResultResp{Code: s.stateCode, Msg: "回查失败"}, nil
+	}
+	return &pb.GetLockResultResp{Code: 0, Msg: "ok", State: s.state,
+		Seats: s.stateSeats}, nil
 }
 
 func newProgramClient(t *testing.T, fake *fakeProgramServer) *ProgramClientImpl {
@@ -187,5 +200,72 @@ func TestLockSeatsDownstreamBizError(t *testing.T) {
 	_, err := client.LockSeats(context.Background(), &vo.SeatSelection{})
 	if !errors.Is(err, common.NewBizError(3003, "余票不足")) {
 		t.Errorf("应透传 3003，实际 %v", err)
+	}
+}
+
+// TestGetLockResultLocked 断言 locked 三态、请求字段与回查座位映射
+func TestGetLockResultLocked(t *testing.T) {
+	fake := &fakeProgramServer{
+		state:      pb.LockResultState_LOCK_RESULT_STATE_LOCKED,
+		stateSeats: []*pb.SeatInfo{{SeatId: 78, RowNo: 2, ColNo: 9, Price: "19.90"}},
+	}
+	client := newProgramClient(t, fake)
+	state, seats, err := client.GetLockResult(context.Background(), 34, 1001, 56)
+	if err != nil {
+		t.Fatalf("回查锁座结果失败: %v", err)
+	}
+	if fake.stateReq.GetProgramId() != 34 || fake.stateReq.GetOrderNo() != 1001 ||
+		fake.stateReq.GetTicketCategoryId() != 56 {
+		t.Errorf("回查请求字段错误: %+v", fake.stateReq)
+	}
+	if state != enum.LockResultStateLocked {
+		t.Errorf("状态 = %d，期望 locked", state)
+	}
+	if len(seats) != 1 || seats[0].SeatId != 78 || seats[0].RowNo != 2 || seats[0].ColNo != 9 ||
+		seats[0].TicketCategoryId != 56 || !seats[0].Price.Equal(common.RequireFromString("19.90")) {
+		t.Errorf("回查座位映射错误: %+v", seats)
+	}
+}
+
+// TestGetLockResultPendingAndFailed 覆盖 pending 与 failed 三态映射
+func TestGetLockResultPendingAndFailed(t *testing.T) {
+	cases := []struct {
+		name    string
+		pbState pb.LockResultState
+		want    enum.LockResultState
+	}{
+		{"pending", pb.LockResultState_LOCK_RESULT_STATE_PENDING, enum.LockResultStatePending},
+		{"failed", pb.LockResultState_LOCK_RESULT_STATE_FAILED, enum.LockResultStateFailed},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			client := newProgramClient(t, &fakeProgramServer{state: tc.pbState})
+			state, seats, err := client.GetLockResult(context.Background(), 34, 1001, 56)
+			if err != nil {
+				t.Fatalf("回查失败: %v", err)
+			}
+			if state != tc.want {
+				t.Errorf("状态 = %d，期望 %d", state, tc.want)
+			}
+			if len(seats) != 0 {
+				t.Errorf("非 locked 不应返回座位: %+v", seats)
+			}
+		})
+	}
+}
+
+// TestGetLockResultBizError 断言下游业务错误码原样上抛
+func TestGetLockResultBizError(t *testing.T) {
+	client := newProgramClient(t, &fakeProgramServer{stateCode: 3001})
+	if _, _, err := client.GetLockResult(context.Background(), 34, 1001, 56); !errors.Is(err, common.NewBizError(3001, "回查失败")) {
+		t.Errorf("应透传 3001，实际 %v", err)
+	}
+}
+
+// TestGetLockResultUnspecified 下游返回未指定状态时按异常上抛
+func TestGetLockResultUnspecified(t *testing.T) {
+	client := newProgramClient(t, &fakeProgramServer{})
+	if _, _, err := client.GetLockResult(context.Background(), 34, 1001, 56); err == nil {
+		t.Fatal("未指定状态应返回错误")
 	}
 }
