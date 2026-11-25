@@ -13,6 +13,7 @@ import (
 	"github.com/swiftbit/ticketing-platform/pkg/utils"
 	"github.com/swiftbit/ticketing-platform/services/program/internal/domain/adapter"
 	"github.com/swiftbit/ticketing-platform/services/program/internal/domain/model/entity"
+	"github.com/swiftbit/ticketing-platform/services/program/internal/domain/model/enum"
 	"github.com/swiftbit/ticketing-platform/services/program/internal/domain/model/vo"
 	errorx "github.com/swiftbit/ticketing-platform/services/program/internal/error"
 )
@@ -26,6 +27,7 @@ var (
 	releaseSeatsScript = redis.NewScript(mustReadSeatLua("lua/release.lua"))
 	confirmSeatsScript = redis.NewScript(mustReadSeatLua("lua/confirm.lua"))
 	refundSeatsScript  = redis.NewScript(mustReadSeatLua("lua/refund.lua"))
+	lockResultScript   = redis.NewScript(mustReadSeatLua("lua/lock_result.lua"))
 )
 
 // SeatInventoryStoreImpl 基于 Redis Lua 的座位库存实现
@@ -42,13 +44,7 @@ func NewSeatInventoryStore(rdb *redis.Client) *SeatInventoryStoreImpl {
 
 // InitProgram 逐个票档初始化可售池、余量与单价
 func (s *SeatInventoryStoreImpl) InitProgram(ctx context.Context, in *vo.InitProgramInput) error {
-	if in.ProgramId <= 0 {
-		return common.ErrInvalidParam
-	}
 	for _, category := range in.Categories {
-		if category.TicketCategoryId <= 0 || category.Total < 0 {
-			return common.ErrInvalidParam
-		}
 		k := seatKeys{ProgramId: in.ProgramId, TicketCategoryId: category.TicketCategoryId}
 		keys := []string{k.NoSold(), k.Lock(), k.Sold(), k.Remain(), k.Price()}
 		args := []any{
@@ -66,11 +62,11 @@ func (s *SeatInventoryStoreImpl) InitProgram(ctx context.Context, in *vo.InitPro
 
 // LockSeats 调用锁座脚本，返回锁定座位与余量变化
 func (s *SeatInventoryStoreImpl) LockSeats(ctx context.Context, in *vo.LockSeatsInput) (*vo.LockSeatsOutput, error) {
-	if in.ProgramId <= 0 || in.TicketCategoryId <= 0 || in.Count <= 0 {
-		return nil, common.ErrInvalidParam
-	}
 	k := seatKeys{ProgramId: in.ProgramId, TicketCategoryId: in.TicketCategoryId}
-	keys := []string{k.NoSold(), k.Lock(), k.Sold(), k.Remain(), k.Price(), k.OrderIndex(in.Identifier)}
+	keys := []string{
+		k.NoSold(), k.Lock(), k.Sold(), k.Remain(), k.Price(), k.OrderIndex(in.Identifier),
+		k.Failed(in.Identifier),
+	}
 	args := []any{
 		utils.ToString(in.TicketCategoryId),
 		in.Identifier,
@@ -89,7 +85,7 @@ func (s *SeatInventoryStoreImpl) LockSeats(ctx context.Context, in *vo.LockSeats
 	if len(values) < 4 {
 		return nil, fmt.Errorf("锁定票档 %d 座位: 脚本返回值不完整", in.TicketCategoryId)
 	}
-	seats, err := parseLockedSeats(utils.ToString(values[1]), in.TicketCategoryId, in.Price)
+	seats, err := parseSeats(utils.ToString(values[1]), in.TicketCategoryId)
 	if err != nil {
 		return nil, fmt.Errorf("锁定票档 %d 座位: %w", in.TicketCategoryId, err)
 	}
@@ -110,47 +106,65 @@ func (s *SeatInventoryStoreImpl) LockSeats(ctx context.Context, in *vo.LockSeats
 
 // ReleaseSeats 调用释放脚本，把锁定座位迁回可售池
 func (s *SeatInventoryStoreImpl) ReleaseSeats(ctx context.Context, in *vo.OperateSeatsInput) (*vo.OperateSeatsOutput, error) {
-	if in.ProgramId <= 0 || in.TicketCategoryId <= 0 {
-		return nil, common.ErrInvalidParam
-	}
 	identifier := utils.ToString(in.OrderNo)
 	k := (*seatKeys)(in)
 	keys := []string{k.NoSold(), k.Lock(), k.Sold(), k.Remain(), k.OrderIndex(identifier)}
-	args := []interface{}{
-		utils.ToString(in.TicketCategoryId),
-		identifier,
-		utils.Join(in.SeatIds, ","),
-	}
+	args := []any{utils.ToString(in.TicketCategoryId), identifier, utils.Join(in.SeatIds, ",")}
 	return s.runOperate(ctx, releaseSeatsScript, keys, args, in.TicketCategoryId)
 }
 
 // ConfirmSeats 调用确认脚本，把锁定座位迁入已售池
 func (s *SeatInventoryStoreImpl) ConfirmSeats(ctx context.Context, in *vo.OperateSeatsInput) (*vo.OperateSeatsOutput, error) {
-	if in.ProgramId <= 0 || in.TicketCategoryId <= 0 || len(in.SeatIds) == 0 {
-		return nil, common.ErrInvalidParam
-	}
 	identifier := utils.ToString(in.OrderNo)
 	k := (*seatKeys)(in)
 	keys := []string{k.Lock(), k.Sold(), k.Remain(), k.OrderIndex(identifier)}
-	args := []any{
-		utils.ToString(in.TicketCategoryId),
-		utils.Join(in.SeatIds, ","),
-	}
+	args := []any{utils.ToString(in.TicketCategoryId), utils.Join(in.SeatIds, ",")}
 	return s.runOperate(ctx, confirmSeatsScript, keys, args, in.TicketCategoryId)
 }
 
 // RefundSeats 退款回补：把已售池座位迁回可售池并回补余量，非已售座位视为幂等空操作
 func (s *SeatInventoryStoreImpl) RefundSeats(ctx context.Context, in *vo.OperateSeatsInput) (*vo.OperateSeatsOutput, error) {
-	if in.ProgramId <= 0 || in.TicketCategoryId <= 0 || len(in.SeatIds) == 0 {
-		return nil, common.ErrInvalidParam
-	}
 	k := (*seatKeys)(in)
 	keys := []string{k.NoSold(), k.Lock(), k.Sold(), k.Remain()}
-	args := []any{
-		utils.ToString(in.TicketCategoryId),
-		utils.Join(in.SeatIds, ","),
-	}
+	args := []any{utils.ToString(in.TicketCategoryId), utils.Join(in.SeatIds, ",")}
 	return s.runOperate(ctx, refundSeatsScript, keys, args, in.TicketCategoryId)
+}
+
+// GetLockResult 回查锁座结果三态：票档由入参带入，原子读取订单座位索引与失败标记
+func (s *SeatInventoryStoreImpl) GetLockResult(ctx context.Context, in *vo.GetLockResultInput) (*vo.GetLockResultOutput, error) {
+	identifier := utils.ToString(in.OrderNo)
+	k := seatKeys{ProgramId: in.ProgramId, TicketCategoryId: in.TicketCategoryId}
+
+	// 三态是业务状态而非错误码，不走 checkLuaCode
+	values, err := s.eval(ctx, lockResultScript, []string{k.OrderIndex(identifier), k.Failed(identifier)})
+	if err != nil {
+		return nil, fmt.Errorf("回查订单 %d 锁座状态: %w", in.OrderNo, err)
+	}
+	if len(values) == 0 {
+		return nil, fmt.Errorf("回查订单 %d 锁座状态: 脚本未返回状态", in.OrderNo)
+	}
+	stateCode, err := utils.MustConvert[int64](values[0])
+	if err != nil {
+		return nil, fmt.Errorf("回查订单 %d 锁座状态: 解析状态: %w", in.OrderNo, err)
+	}
+	out := &vo.GetLockResultOutput{}
+	switch stateCode {
+	case 0:
+		out.State = enum.LockResultStatePending
+	case 1:
+		if len(values) < 2 {
+			return nil, fmt.Errorf("回查订单 %d 锁座状态: 脚本返回值不完整", in.OrderNo)
+		}
+		seats, parseErr := parseSeats(utils.ToString(values[1]), in.TicketCategoryId)
+		if parseErr != nil {
+			return nil, fmt.Errorf("回查订单 %d 锁座状态: %w", in.OrderNo, parseErr)
+		}
+		out.State = enum.LockResultStateLocked
+		out.Seats = seats
+	case 2:
+		out.State = enum.LockResultStateFailed
+	}
+	return out, nil
 }
 
 // runOperate 执行操作脚本并解析返回的余量变化
@@ -254,8 +268,8 @@ func encodeSeats(seats []*entity.Seat) string {
 	return utils.Join(codes, "|")
 }
 
-// parseLockedSeats 解析 "seatId:row:col|..." 为锁定座位
-func parseLockedSeats(encoded string, ticketCategoryId int64, price common.Decimal) ([]*vo.LockedSeat, error) {
+// parseSeats 解析 "seatId:row:col:price|..." 为锁定座位
+func parseSeats(encoded string, ticketCategoryId int64) ([]*vo.LockedSeat, error) {
 	if encoded == "" {
 		return []*vo.LockedSeat{}, nil
 	}
@@ -263,7 +277,7 @@ func parseLockedSeats(encoded string, ticketCategoryId int64, price common.Decim
 	seats := make([]*vo.LockedSeat, 0, len(parts))
 	for _, part := range parts {
 		fields := strings.Split(part, ":")
-		if len(fields) != 3 {
+		if len(fields) != 4 {
 			return nil, fmt.Errorf("座位编码非法: %q", part)
 		}
 		seatId, err := strconv.ParseInt(fields[0], 10, 64)
@@ -277,6 +291,10 @@ func parseLockedSeats(encoded string, ticketCategoryId int64, price common.Decim
 		colNo, err := strconv.ParseInt(fields[2], 10, 32)
 		if err != nil {
 			return nil, fmt.Errorf("座位列号非法: %q", fields[2])
+		}
+		price, err := common.NewFromString(fields[3])
+		if err != nil {
+			return nil, fmt.Errorf("座位单价非法: %q", fields[3])
 		}
 		seats = append(seats, &vo.LockedSeat{
 			SeatId:           seatId,

@@ -4,8 +4,8 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/swiftbit/ticketing-platform/pkg/cache"
 	"github.com/swiftbit/ticketing-platform/pkg/infra"
+	"github.com/swiftbit/ticketing-platform/pkg/infra/cache"
 	"github.com/swiftbit/ticketing-platform/services/program/internal/domain/adapter"
 	"github.com/swiftbit/ticketing-platform/services/program/internal/domain/model/enum"
 )

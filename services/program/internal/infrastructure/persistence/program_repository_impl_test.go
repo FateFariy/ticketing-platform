@@ -143,6 +143,25 @@ func TestSearchPrograms_MultiValueOr(t *testing.T) {
 	expectMet(t, mock)
 }
 
+// TestSearchPrograms_Keyword 验证 keyword 同时匹配标题、简介、艺人与类型
+func TestSearchPrograms_Keyword(t *testing.T) {
+	db, mock := newTestDB(t)
+	repo := newProgramRepository(infra.NewTxManager(db))
+
+	mock.ExpectQuery(".*").WillReturnRows(sqlmock.NewRows([]string{"count(*)"}).AddRow(int64(1)))
+	mock.ExpectQuery(".*").WillReturnRows(programRows())
+
+	_, total, err := repo.SearchPrograms(context.Background(), &vo.ProgramQuery{Keyword: "周深", Page: 1, PageSize: 20})
+	if err != nil {
+		t.Fatalf("检索失败: %v", err)
+	}
+	if total != 1 {
+		t.Fatalf("期望 total=1，实际 %d", total)
+	}
+	assertSQL(t, "(title LIKE ? OR description LIKE ? OR CAST(artists AS CHAR) LIKE ? OR CAST(genres AS CHAR) LIKE ?)", "LIMIT ?")
+	expectMet(t, mock)
+}
+
 // TestSearchPrograms_DateWindow 验证演出时间窗改为独立反查节目 ID，主查询以 id IN 收敛
 func TestSearchPrograms_DateWindow(t *testing.T) {
 	db, mock := newTestDB(t)
@@ -187,7 +206,10 @@ func TestSearchPrograms_PriceRange(t *testing.T) {
 	if total != 1 {
 		t.Fatalf("期望 total=1，实际 %d", total)
 	}
-	assertSQL(t, "FROM `program`", "min_price >=", "max_price <=", "`program`.`deleted` = ?", "LIMIT ?")
+	assertSQL(t, "FROM `program`", "min_price >=", "min_price <=", "`program`.`deleted` = ?", "LIMIT ?")
+	if strings.Contains(lastSQL, "max_price <=") {
+		t.Fatalf("priceMax 不应按最高票价过滤: %s", lastSQL)
+	}
 	if strings.Contains(lastSQL, "EXISTS") {
 		t.Fatalf("不应再出现 EXISTS 子查询: %s", lastSQL)
 	}

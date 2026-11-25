@@ -52,6 +52,11 @@ func (f *fakeSeatInventoryStore) RefundSeats(_ context.Context, _ *vo.OperateSea
 	return f.operateOut, f.operateErr
 }
 
+func (f *fakeSeatInventoryStore) GetLockResult(_ context.Context,
+	_ *vo.GetLockResultInput) (*vo.GetLockResultOutput, error) {
+	return nil, nil
+}
+
 // TestSeatInventoryImpl_InitProgram 验证票档与座位按票档聚合后交给库存端口
 func TestSeatInventoryImpl_InitProgram(t *testing.T) {
 	repo := &fakeProgramRepo{

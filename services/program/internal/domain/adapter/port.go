@@ -38,4 +38,7 @@ type SeatInventoryStore interface {
 
 	// RefundSeats 退款回补：把已售池座位迁回可售池并回补余量，已售池不存在该座位视为幂等空操作
 	RefundSeats(ctx context.Context, in *vo.OperateSeatsInput) (*vo.OperateSeatsOutput, error)
+
+	// GetLockResult 回查锁座结果三态，纯读且不改变库存
+	GetLockResult(ctx context.Context, in *vo.GetLockResultInput) (*vo.GetLockResultOutput, error)
 }

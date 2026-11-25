@@ -63,3 +63,16 @@ type OperateSeatsOutput struct {
 	BeforeRemain int64 // 变更前余量
 	AfterRemain  int64 // 变更后余量
 }
+
+// GetLockResultInput 锁座结果回查入参
+type GetLockResultInput struct {
+	ProgramId        int64 // 节目 ID
+	OrderNo          int64 // 订单号，与锁座时的 identifier 一致
+	TicketCategoryId int64 // 票档 ID，与锁座时一致，用于定位订单座位索引
+}
+
+// GetLockResultOutput 锁座结果回查出参
+type GetLockResultOutput struct {
+	State enum.LockResultState // 三态结果
+	Seats []*LockedSeat        // 仅 locked 时返回
+}

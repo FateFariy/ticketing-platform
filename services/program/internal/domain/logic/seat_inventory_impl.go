@@ -22,6 +22,9 @@ type SeatInventoryLogic interface {
 
 	// OperateSeats 释放或确认座位
 	OperateSeats(ctx context.Context, in *vo.OperateSeatsInput) (*vo.OperateSeatsOutput, error)
+
+	// GetLockResult 回查锁座结果三态
+	GetLockResult(ctx context.Context, in *vo.GetLockResultInput) (*vo.GetLockResultOutput, error)
 }
 
 // SeatInventoryImpl 座位库存用例实现
@@ -122,4 +125,9 @@ func (s *SeatInventoryImpl) OperateSeats(ctx context.Context, in *vo.OperateSeat
 		return s.store.RefundSeats(ctx, in)
 	}
 	return nil, common.ErrInvalidParam
+}
+
+// GetLockResult 委托库存端口读取回查三态
+func (s *SeatInventoryImpl) GetLockResult(ctx context.Context, in *vo.GetLockResultInput) (*vo.GetLockResultOutput, error) {
+	return s.store.GetLockResult(ctx, in)
 }

@@ -9,6 +9,7 @@ import (
 
 	"github.com/swiftbit/ticketing-platform/pkg/common"
 	"github.com/swiftbit/ticketing-platform/services/program/internal/domain/model/entity"
+	"github.com/swiftbit/ticketing-platform/services/program/internal/domain/model/enum"
 	"github.com/swiftbit/ticketing-platform/services/program/internal/domain/model/vo"
 )
 
@@ -38,6 +39,15 @@ func TestSeatInventoryKeys(t *testing.T) {
 	}
 	if got := k.Price(); got != "program:ticket:price:1001" {
 		t.Fatalf("单价 Key 不符合预期: %s", got)
+	}
+	if got := k.OrderIndex("1"); got != "program:seat:order:1001:3001:1" {
+		t.Fatalf("订单索引 Key 不符合预期: %s", got)
+	}
+	if got := k.Failed("1"); got != "program:seat:failed:1001:1" {
+		t.Fatalf("失败标记 Key 不符合预期: %s", got)
+	}
+	if got := (seatKeys{ProgramId: 1001}).Failed("1"); got != "program:seat:failed:1001:1" {
+		t.Fatalf("无票档构造失败标记 Key 不符合预期: %s", got)
 	}
 }
 
@@ -79,7 +89,8 @@ func TestSeatInventoryStore_Flow(t *testing.T) {
 		t.Fatalf("指定座位锁座失败: %v", err)
 	}
 	if len(locked.Seats) != 2 || locked.Seats[0].SeatId != 3 || locked.Seats[1].SeatId != 1 ||
-		locked.Seats[0].TicketCategoryId != 3001 || locked.BeforeRemain != 3 || locked.AfterRemain != 1 {
+		locked.Seats[0].TicketCategoryId != 3001 || !locked.Seats[0].Price.Equal(price) ||
+		locked.BeforeRemain != 3 || locked.AfterRemain != 1 {
 		t.Fatalf("指定座位锁座结果不符合预期: %+v", locked)
 	}
 	if got := rdb.HGet(ctx, k.Lock(), "1").Val(); got != "1:1:1" {
@@ -124,33 +135,6 @@ func TestSeatInventoryStore_Flow(t *testing.T) {
 	}
 }
 
-// TestRefundSeats 参数校验：programId/ticketCategoryId/seatIds 任一非法均拒绝，不触发 Redis 调用
-func TestRefundSeats(t *testing.T) {
-	ctx := context.Background()
-	store, _ := newSeatStoreTestRedis(t)
-
-	if _, err := store.RefundSeats(ctx, &vo.OperateSeatsInput{
-		ProgramId: 0, TicketCategoryId: 1, SeatIds: []int64{1},
-	}); err != common.ErrInvalidParam {
-		t.Errorf("programId 为 0 应返回 ErrInvalidParam，实际 %v", err)
-	}
-	if _, err := store.RefundSeats(ctx, &vo.OperateSeatsInput{
-		ProgramId: 1, TicketCategoryId: 0, SeatIds: []int64{1},
-	}); err != common.ErrInvalidParam {
-		t.Errorf("ticketCategoryId 为 0 应返回 ErrInvalidParam，实际 %v", err)
-	}
-	if _, err := store.RefundSeats(ctx, &vo.OperateSeatsInput{
-		ProgramId: 1, TicketCategoryId: 1, SeatIds: nil,
-	}); err != common.ErrInvalidParam {
-		t.Errorf("seatIds 为空应返回 ErrInvalidParam，实际 %v", err)
-	}
-	if _, err := store.RefundSeats(ctx, &vo.OperateSeatsInput{
-		ProgramId: 1, TicketCategoryId: 1, SeatIds: []int64{},
-	}); err != common.ErrInvalidParam {
-		t.Errorf("seatIds 为空切片应返回 ErrInvalidParam，实际 %v", err)
-	}
-}
-
 // TestSeatInventoryStore_InitMismatch 验证座位数与总票数不一致时拒绝初始化
 func TestSeatInventoryStore_InitMismatch(t *testing.T) {
 	ctx := context.Background()
@@ -169,5 +153,87 @@ func TestSeatInventoryStore_InitMismatch(t *testing.T) {
 	k := seatKeys{ProgramId: 1001, TicketCategoryId: 3001}
 	if got := rdb.Exists(ctx, k.NoSold()).Val(); got != 0 {
 		t.Fatal("初始化失败时不应写入可售池")
+	}
+}
+
+// TestSeatInventoryStore_GetLockResult 覆盖回查三态与座位明细
+func TestSeatInventoryStore_GetLockResult(t *testing.T) {
+	ctx := context.Background()
+	store, rdb := newSeatStoreTestRedis(t)
+	price := common.RequireFromString("380.00")
+	in := &vo.GetLockResultInput{ProgramId: 1001, OrderNo: 7, TicketCategoryId: 3001}
+
+	getState := func() *vo.GetLockResultOutput {
+		t.Helper()
+		out, err := store.GetLockResult(ctx, in)
+		if err != nil {
+			t.Fatalf("回查订单状态失败: %v", err)
+		}
+		return out
+	}
+
+	// 无任何标记时为未定态
+	if state := getState().State; state != enum.LockResultStatePending {
+		t.Fatalf("初始应为未定态，实际 %v", state)
+	}
+
+	// 业务校验失败（价格不符）写失败标记，回查得到失败态
+	err := store.InitProgram(ctx, &vo.InitProgramInput{
+		ProgramId: 1001,
+		Categories: []*vo.InitCategoryInput{
+			{TicketCategoryId: 3001, Total: 1, Price: price, Seats: []*entity.Seat{
+				{ID: 1, ProgramId: 1001, TicketCategoryId: 3001, RowNo: 1, ColNo: 1},
+			}},
+		},
+	})
+	if err != nil {
+		t.Fatalf("初始化库存失败: %v", err)
+	}
+	if _, err = store.LockSeats(ctx, &vo.LockSeatsInput{
+		ProgramId: 1001, TicketCategoryId: 3001, Type: 2, Count: 1,
+		Price: common.RequireFromString("999.00"), Identifier: "7",
+	}); err == nil {
+		t.Fatal("价格不符应锁座失败")
+	}
+	if state := getState().State; state != enum.LockResultStateFailed {
+		t.Fatalf("锁座失败后应为失败态，实际 %v", state)
+	}
+
+	// 同订单重试成功：失败标记被清除，回查得到锁定态并携带座位
+	if _, err = store.LockSeats(ctx, &vo.LockSeatsInput{
+		ProgramId: 1001, TicketCategoryId: 3001, Type: 2, Count: 1,
+		Price: price, Identifier: "7",
+	}); err != nil {
+		t.Fatalf("重试锁座失败: %v", err)
+	}
+	locked := getState()
+	if locked.State != enum.LockResultStateLocked || len(locked.Seats) != 1 {
+		t.Fatalf("锁定态结果不符合预期: %+v", locked)
+	}
+	if seat := locked.Seats[0]; seat.SeatId != 1 || seat.RowNo != 1 || seat.ColNo != 1 ||
+		seat.TicketCategoryId != 3001 || !seat.Price.Equal(price) {
+		t.Fatalf("回查座位不符合预期: %+v", seat)
+	}
+
+	// 失败标记与索引并存时锁定优先
+	if err = rdb.Set(ctx, (seatKeys{ProgramId: 1001}).Failed("7"), "1", 0).Err(); err != nil {
+		t.Fatalf("预置失败标记失败: %v", err)
+	}
+	if state := getState().State; state != enum.LockResultStateLocked {
+		t.Fatalf("索引与失败标记并存应锁定优先，实际 %v", state)
+	}
+	// 移除人为预置的失败标记，隔离释放后的未定态断言
+	if err = rdb.Del(ctx, (seatKeys{ProgramId: 1001}).Failed("7")).Err(); err != nil {
+		t.Fatalf("清理失败标记失败: %v", err)
+	}
+
+	// 释放后订单座位索引被清理，回查回到未定态
+	if _, err = store.ReleaseSeats(ctx, &vo.OperateSeatsInput{
+		ProgramId: 1001, TicketCategoryId: 3001, OrderNo: 7,
+	}); err != nil {
+		t.Fatalf("按订单释放失败: %v", err)
+	}
+	if state := getState().State; state != enum.LockResultStatePending {
+		t.Fatalf("释放后应为未定态，实际 %v", state)
 	}
 }

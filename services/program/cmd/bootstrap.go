@@ -6,9 +6,10 @@ import (
 	"github.com/zeromicro/go-zero/rest"
 	"google.golang.org/grpc"
 
-	cachepkg "github.com/swiftbit/ticketing-platform/pkg/cache"
 	pb "github.com/swiftbit/ticketing-platform/pkg/grpc/gen/program"
 	"github.com/swiftbit/ticketing-platform/pkg/infra"
+	cachepkg "github.com/swiftbit/ticketing-platform/pkg/infra/cache"
+	mqpkg "github.com/swiftbit/ticketing-platform/pkg/infra/rocketmq"
 	"github.com/swiftbit/ticketing-platform/pkg/logx"
 	"github.com/swiftbit/ticketing-platform/services/program/api"
 	"github.com/swiftbit/ticketing-platform/services/program/internal/config"
@@ -17,6 +18,7 @@ import (
 	"github.com/swiftbit/ticketing-platform/services/program/internal/infrastructure/port/storage"
 	programrpc "github.com/swiftbit/ticketing-platform/services/program/internal/trigger/grpc"
 	"github.com/swiftbit/ticketing-platform/services/program/internal/trigger/handler"
+	programmq "github.com/swiftbit/ticketing-platform/services/program/internal/trigger/mq"
 )
 
 // Build 装配 program 服务依赖：配置校验、存储、仓储、领域逻辑与 HTTP/gRPC 入站；任何依赖失败都返回 error（fail-fast）
@@ -56,9 +58,12 @@ func Build(c *config.Config) (*infra.Server, error) {
 	programLogic := logic.NewProgramQueryImpl(cachedRepo, remainStore)
 	seatInventoryStore := storage.NewSeatInventoryStore(rdb)
 	seatInventoryLogic := logic.NewSeatInventoryImpl(cachedRepo, seatInventoryStore)
-	tagNormalizer := logic.NewTagNormalize(
-		persistence.NewCachedTagDictionary(infra.NewTxManager(db), tagCache),
-	)
+	orderEventConsumer, err := mqpkg.NewConsumer(&c.RocketMQ, programmq.NewOrderEventConsumer(seatInventoryLogic).Handle)
+	if err != nil {
+		return nil, fmt.Errorf("装配订单事件消费者失败: %w", err)
+	}
+	logx.Infof("[program] 订单事件消费者已装配: topic=%s group=%s", c.RocketMQ.Topic, c.RocketMQ.Group)
+	tagNormalizer := logic.NewTagNormalize(persistence.NewCachedTagDictionary(infra.NewTxManager(db), tagCache))
 	programSvc := handler.NewProgramService(programLogic)
 
 	httpSrv := infra.NewHTTPServer(c.Http, func(s *rest.Server) {
@@ -72,7 +77,7 @@ func Build(c *config.Config) (*infra.Server, error) {
 	logx.Infof("[program] gRPC 监听地址: %s", c.Rpc.ListenOn)
 
 	// 聚合生命周期组件：进程退出时按逆序关闭各组件
-	server := infra.NewServer(httpSrv, rpcSrv, infra.CloserComponent(rdb), infra.SqlCloser(db))
+	server := infra.NewServer(httpSrv, rpcSrv, infra.CloserComponent(rdb), infra.SqlCloser(db), orderEventConsumer)
 
 	return server, nil
 }

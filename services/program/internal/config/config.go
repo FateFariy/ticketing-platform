@@ -5,6 +5,7 @@ import (
 	"time"
 
 	pkgconfig "github.com/swiftbit/ticketing-platform/pkg/config"
+	mqconfig "github.com/swiftbit/ticketing-platform/pkg/infra/rocketmq"
 )
 
 const (
@@ -17,6 +18,7 @@ type Config struct {
 	pkgconfig.BaseConfig
 	TagNormalize TagNormalizeConf // 标签归一配置
 	ProgramCache ProgramCacheConf // 节目静态信息缓存配置
+	RocketMQ     mqconfig.Config  // 订单事件订阅配置
 }
 
 // Validate 聚合节目服务专属配置校验
@@ -24,7 +26,10 @@ func (c Config) Validate() error {
 	if err := c.TagNormalize.Validate(); err != nil {
 		return err
 	}
-	return c.ProgramCache.Validate()
+	if err := c.ProgramCache.Validate(); err != nil {
+		return err
+	}
+	return c.RocketMQ.Validate()
 }
 
 // TagNormalizeConf 标签归一配置

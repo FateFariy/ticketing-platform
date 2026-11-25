@@ -42,7 +42,9 @@ func (r *programRepositoryImpl) SearchPrograms(ctx context.Context, q *vo.Progra
 	applyFilters := func(db *gorm.DB, showIds []int64) *gorm.DB {
 		db = db.Where("listed = 1")
 		if q.Keyword != "" {
-			db = db.Where("title LIKE ? OR description LIKE ?", likePattern(q.Keyword), likePattern(q.Keyword))
+			pattern := likePattern(q.Keyword)
+			db = db.Where("(title LIKE ? OR description LIKE ? OR CAST(artists AS CHAR) LIKE ? OR CAST(genres AS CHAR) LIKE ?)",
+				pattern, pattern, pattern, pattern)
 		}
 		if q.City != "" {
 			db = db.Where("city = ?", q.City)
@@ -69,7 +71,7 @@ func (r *programRepositoryImpl) SearchPrograms(ctx context.Context, q *vo.Progra
 			db = db.Where("min_price >= ?", *q.PriceMin)
 		}
 		if q.PriceMax != nil {
-			db = db.Where("max_price <= ?", *q.PriceMax)
+			db = db.Where("min_price <= ?", *q.PriceMax)
 		}
 		return db
 	}

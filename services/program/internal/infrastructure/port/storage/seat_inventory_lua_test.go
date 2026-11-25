@@ -4,7 +4,9 @@ import (
 	"context"
 	"maps"
 	"os"
+	"sort"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/alicebob/miniredis/v2"
@@ -19,6 +21,7 @@ const (
 	luaKeyRemain = "lua-test:ticket:remain"
 	luaKeyPrice  = "lua-test:ticket:price"
 	luaKeyOrder  = "lua-test:seat:order"
+	luaKeyFailed = "lua-test:seat:failed"
 
 	luaCategoryId = "3001"
 	luaPrice      = "19.90"
@@ -94,6 +97,41 @@ func luaStringAt(t *testing.T, got []interface{}, index int) string {
 		t.Fatalf("返回值第 %d 项应为字符串，实际 %T(%v): %v", index, got[index], got[index], got)
 	}
 	return value
+}
+
+// luaAssertStringValue 断言 String Key 的取值，want 为空表示键不存在
+func luaAssertStringValue(t *testing.T, ctx context.Context, rdb *redis.Client, key, want string) {
+	t.Helper()
+	got, err := rdb.Get(ctx, key).Result()
+	if want == "" {
+		if err != redis.Nil {
+			t.Fatalf("%s 期望不存在，实际 %q (err=%v)", key, got, err)
+		}
+		return
+	}
+	if err != nil {
+		t.Fatalf("读取 %s 失败: %v", key, err)
+	}
+	if got != want {
+		t.Fatalf("%s 期望 %q，实际 %q", key, want, got)
+	}
+}
+
+// luaAssertSeats 按座位维度比较回查座位串，避免依赖 HGETALL 顺序
+func luaAssertSeats(t *testing.T, got, want string) {
+	t.Helper()
+	gotParts := strings.Split(got, "|")
+	wantParts := strings.Split(want, "|")
+	if len(gotParts) != len(wantParts) {
+		t.Fatalf("座位数期望 %d，实际 %d: %q", len(wantParts), len(gotParts), got)
+	}
+	sort.Strings(gotParts)
+	sort.Strings(wantParts)
+	for i := range gotParts {
+		if gotParts[i] != wantParts[i] {
+			t.Fatalf("座位串不符合预期\n实际: %v\n期望: %v", gotParts, wantParts)
+		}
+	}
 }
 
 // luaAssertSeatResult 断言 lock 脚本的 {code, seats, before, after} 四元组
@@ -210,7 +248,10 @@ func TestSeatInventoryLuaInit(t *testing.T) {
 func TestSeatInventoryLuaLock(t *testing.T) {
 	ctx := context.Background()
 	script := luaLoadScript(t, "lock.lua")
-	keys := []string{luaKeyNoSold, luaKeyLock, luaKeySold, luaKeyRemain, luaKeyPrice, luaKeyOrder}
+	keys := []string{
+		luaKeyNoSold, luaKeyLock, luaKeySold, luaKeyRemain, luaKeyPrice,
+		luaKeyOrder, luaKeyFailed,
+	}
 
 	tests := []struct {
 		name         string
@@ -246,7 +287,7 @@ func TestSeatInventoryLuaLock(t *testing.T) {
 			count:        "2",
 			seatIds:      "1001,1002",
 			wantCode:     0,
-			wantSeats:    "1001:1:1|1002:1:2",
+			wantSeats:    "1001:1:1:" + luaPrice + "|1002:1:2:" + luaPrice,
 			wantBefore:   3,
 			wantAfter:    1,
 			wantNoSold:   map[string]string{"1003": "2:1"},
@@ -344,7 +385,7 @@ func TestSeatInventoryLuaLock(t *testing.T) {
 			lockType:     "2",
 			count:        "1",
 			wantCode:     0,
-			wantSeats:    "1001:1:1",
+			wantSeats:    "1001:1:1:" + luaPrice,
 			wantBefore:   1,
 			wantAfter:    0,
 			wantNoSold:   map[string]string{},
@@ -404,6 +445,12 @@ func TestSeatInventoryLuaLock(t *testing.T) {
 				luaSeedHash(t, ctx, rdb, luaKeyRemain, map[string]string{luaCategoryId: tt.remain})
 			}
 			luaSeedHash(t, ctx, rdb, luaKeyPrice, map[string]string{luaCategoryId: tt.storedPrice})
+			// 预置失败标记，验证成功分支覆盖清除
+			if tt.wantCode == 0 {
+				if err := rdb.Set(ctx, luaKeyFailed, "1", 0).Err(); err != nil {
+					t.Fatalf("预置失败标记失败: %v", err)
+				}
+			}
 
 			got := luaRun(t, ctx, rdb, script, keys,
 				luaCategoryId, luaIdentifier, tt.lockType, tt.count, tt.seatIds, tt.requestPrice)
@@ -430,6 +477,88 @@ func TestSeatInventoryLuaLock(t *testing.T) {
 				remainHash[luaCategoryId] = wantRemain
 			}
 			luaAssertHash(t, ctx, rdb, luaKeyRemain, remainHash)
+
+			// 业务校验失败写失败标记，参数错误与成功不写；成功还清除既有标记
+			wantFailed := ""
+			if tt.wantCode >= 3002 && tt.wantCode <= 3007 {
+				wantFailed = "1"
+			}
+			luaAssertStringValue(t, ctx, rdb, luaKeyFailed, wantFailed)
+
+			// 订单索引 value 为 row:col:price，票档由 key 与回查入参携带
+			wantOrder := map[string]string{}
+			if tt.wantSeats != "" {
+				for _, item := range strings.Split(tt.wantSeats, "|") {
+					fields := strings.Split(item, ":")
+					wantOrder[fields[0]] = fields[1] + ":" + fields[2] + ":" + luaPrice
+				}
+			}
+			luaAssertHash(t, ctx, rdb, luaKeyOrder, wantOrder)
+		})
+	}
+}
+
+// TestSeatInventoryLuaGetLockResult 覆盖未定、失败、锁定与 locked 优先四态
+func TestSeatInventoryLuaGetLockResult(t *testing.T) {
+	ctx := context.Background()
+	script := luaLoadScript(t, "lock_result.lua")
+	keys := []string{luaKeyOrder, luaKeyFailed}
+
+	tests := []struct {
+		name      string
+		order     map[string]string
+		failed    string
+		wantCode  int64
+		wantSeats string
+	}{
+		{
+			name:     "未定态：无任何标记",
+			wantCode: 0,
+		},
+		{
+			name:     "失败态：仅失败标记",
+			failed:   "1",
+			wantCode: 2,
+		},
+		{
+			name:      "锁定态：从索引解析座位",
+			order:     map[string]string{"1001": "1:1:19.90", "1002": "1:2:19.90"},
+			wantCode:  1,
+			wantSeats: "1001:1:1:" + luaPrice + "|1002:1:2:" + luaPrice,
+		},
+		{
+			name:      "锁定优先：索引与失败标记并存",
+			order:     map[string]string{"1001": "1:1:19.90"},
+			failed:    "1",
+			wantCode:  1,
+			wantSeats: "1001:1:1:" + luaPrice,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rdb := newLuaTestClient(t)
+			luaSeedHash(t, ctx, rdb, luaKeyOrder, tt.order)
+			if tt.failed != "" {
+				if err := rdb.Set(ctx, luaKeyFailed, tt.failed, 0).Err(); err != nil {
+					t.Fatalf("预置失败标记失败: %v", err)
+				}
+			}
+
+			got := luaRun(t, ctx, rdb, script, keys)
+			if code := luaIntAt(t, got, 0); code != tt.wantCode {
+				t.Fatalf("状态码期望 %d，实际 %d: %v", tt.wantCode, code, got)
+			}
+			if tt.wantCode == 1 {
+				if len(got) != 2 {
+					t.Fatalf("锁定态返回值应为 2 项，实际 %d: %v", len(got), got)
+				}
+				luaAssertSeats(t, luaStringAt(t, got, 1), tt.wantSeats)
+				return
+			}
+			if len(got) != 1 {
+				t.Fatalf("非锁定态返回值应只有状态码，实际 %v", got)
+			}
 		})
 	}
 }
