@@ -9,6 +9,7 @@ import (
 
 	pb "github.com/swiftbit/ticketing-platform/pkg/grpc/gen/pay"
 	"github.com/swiftbit/ticketing-platform/pkg/infra"
+	mqpkg "github.com/swiftbit/ticketing-platform/pkg/infra/rocketmq"
 	"github.com/swiftbit/ticketing-platform/pkg/logx"
 	"github.com/swiftbit/ticketing-platform/services/pay/api"
 	svcconfig "github.com/swiftbit/ticketing-platform/services/pay/internal/config"
@@ -17,6 +18,7 @@ import (
 	"github.com/swiftbit/ticketing-platform/services/pay/internal/infrastructure/port/rpc"
 	paygrpc "github.com/swiftbit/ticketing-platform/services/pay/internal/trigger/grpc"
 	"github.com/swiftbit/ticketing-platform/services/pay/internal/trigger/handler"
+	paymq "github.com/swiftbit/ticketing-platform/services/pay/internal/trigger/mq"
 )
 
 // Build 装配 pay 服务依赖：渠道工厂、出站连接、领域用例与 gRPC 入口；任何依赖失败都返回 error（fail-fast）
@@ -52,6 +54,12 @@ func Build(c *svcconfig.Config) (*infra.Server, error) {
 	notifier := rpc.NewOrderNotifierClientFromConn(conn)
 	payLogic := logic.NewPayLogic(factory, notifier, time.Now)
 
+	orderEventConsumer, err := mqpkg.NewConsumer(&c.RocketMQ, paymq.NewOrderEventConsumer(payLogic).Handle)
+	if err != nil {
+		return nil, fmt.Errorf("装配订单事件消费者失败: %w", err)
+	}
+	logx.Infof("[pay] 订单事件消费者已装配: topic=%s group=%s", c.RocketMQ.Topic, c.RocketMQ.Group)
+
 	// 构造 handler / grpc server
 	payService := handler.NewPayService(payLogic)
 	httpSrv := infra.NewHTTPServer(c.Http, func(s *rest.Server) {
@@ -63,5 +71,5 @@ func Build(c *svcconfig.Config) (*infra.Server, error) {
 	logx.Infof("[pay] HTTP 监听地址: %s:%d", c.Http.Host, c.Http.Port)
 	logx.Infof("[pay] gRPC 监听地址: %s", c.Rpc.ListenOn)
 
-	return infra.NewServer(httpSrv, rpcSrv, infra.CloserComponent(conn)), nil
+	return infra.NewServer(httpSrv, rpcSrv, infra.CloserComponent(conn), orderEventConsumer), nil
 }

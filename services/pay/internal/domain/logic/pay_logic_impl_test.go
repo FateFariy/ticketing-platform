@@ -110,8 +110,8 @@ func TestInitiatePay(t *testing.T) {
 	factory.register("mock", fakeCh)
 	l := newTestLogic(factory, &fakeNotifier{})
 
-	// 合法 orderNo + 已注册 channel → 返回 fake output
-	out, err := l.InitiatePay(context.Background(), 1001, "19.90", "mock")
+	// 合法入参 + 已注册 channel → 返回 fake output
+	out, err := l.InitiatePay(context.Background(), 1001, common.RequireFromString("19.90"), "mock")
 	if err != nil {
 		t.Fatalf("发起支付失败: %v", err)
 	}
@@ -122,13 +122,8 @@ func TestInitiatePay(t *testing.T) {
 		t.Errorf("PayUrl = %q, 期望 %q", out.PayUrl, "https://mock.pay.local/pay/123_mock")
 	}
 
-	// 非法 orderNo → ErrInvalidParam
-	if _, err := l.InitiatePay(context.Background(), 0, "19.90", "mock"); !errors.Is(err, common.ErrInvalidParam) {
-		t.Errorf("非法订单号应返回参数错误, 实际 %v", err)
-	}
-
 	// 未注册 channel → ErrChannelNotSupported
-	if _, err := l.InitiatePay(context.Background(), 1001, "19.90", "unknown"); !errors.Is(err, errorx.ErrChannelNotSupported) {
+	if _, err := l.InitiatePay(context.Background(), 1001, common.RequireFromString("19.90"), "unknown"); !errors.Is(err, errorx.ErrChannelNotSupported) {
 		t.Errorf("未注册渠道应返回不支持错误, 实际 %v", err)
 	}
 }
@@ -221,24 +216,6 @@ func TestCancelPay(t *testing.T) {
 		}
 	})
 
-	t.Run("订单号 0 → ErrInvalidParam", func(t *testing.T) {
-		if err := l.CancelPay(context.Background(), 0, "mock"); !errors.Is(err, common.ErrInvalidParam) {
-			t.Errorf("错误 = %v, 期望 ErrInvalidParam", err)
-		}
-	})
-
-	t.Run("订单号负数 → ErrInvalidParam", func(t *testing.T) {
-		if err := l.CancelPay(context.Background(), -1, "mock"); !errors.Is(err, common.ErrInvalidParam) {
-			t.Errorf("错误 = %v, 期望 ErrInvalidParam", err)
-		}
-	})
-
-	t.Run("channel 空 → ErrInvalidParam", func(t *testing.T) {
-		if err := l.CancelPay(context.Background(), 1001, ""); !errors.Is(err, common.ErrInvalidParam) {
-			t.Errorf("错误 = %v, 期望 ErrInvalidParam", err)
-		}
-	})
-
 	t.Run("未注册 channel → ErrChannelNotSupported", func(t *testing.T) {
 		if err := l.CancelPay(context.Background(), 1001, "unknown"); !errors.Is(err, errorx.ErrChannelNotSupported) {
 			t.Errorf("错误 = %v, 期望 ErrChannelNotSupported", err)
@@ -254,37 +231,13 @@ func TestRefundPay(t *testing.T) {
 	l := newTestLogic(factory, &fakeNotifier{})
 
 	t.Run("合法入参 + 已注册 channel → 成功", func(t *testing.T) {
-		if err := l.RefundPay(context.Background(), 1001, "19.90", "mock"); err != nil {
+		if err := l.RefundPay(context.Background(), 1001, common.RequireFromString("19.90"), "mock"); err != nil {
 			t.Errorf("期望无错误, 实际 %v", err)
 		}
 	})
 
-	t.Run("订单号 0 → ErrInvalidParam", func(t *testing.T) {
-		if err := l.RefundPay(context.Background(), 0, "19.90", "mock"); !errors.Is(err, common.ErrInvalidParam) {
-			t.Errorf("错误 = %v, 期望 ErrInvalidParam", err)
-		}
-	})
-
-	t.Run("订单号负数 → ErrInvalidParam", func(t *testing.T) {
-		if err := l.RefundPay(context.Background(), -1, "19.90", "mock"); !errors.Is(err, common.ErrInvalidParam) {
-			t.Errorf("错误 = %v, 期望 ErrInvalidParam", err)
-		}
-	})
-
-	t.Run("amount 空 → ErrInvalidParam", func(t *testing.T) {
-		if err := l.RefundPay(context.Background(), 1001, "", "mock"); !errors.Is(err, common.ErrInvalidParam) {
-			t.Errorf("错误 = %v, 期望 ErrInvalidParam", err)
-		}
-	})
-
-	t.Run("channel 空 → ErrInvalidParam", func(t *testing.T) {
-		if err := l.RefundPay(context.Background(), 1001, "19.90", ""); !errors.Is(err, common.ErrInvalidParam) {
-			t.Errorf("错误 = %v, 期望 ErrInvalidParam", err)
-		}
-	})
-
 	t.Run("未注册 channel → ErrChannelNotSupported", func(t *testing.T) {
-		if err := l.RefundPay(context.Background(), 1001, "19.90", "unknown"); !errors.Is(err, errorx.ErrChannelNotSupported) {
+		if err := l.RefundPay(context.Background(), 1001, common.RequireFromString("19.90"), "unknown"); !errors.Is(err, errorx.ErrChannelNotSupported) {
 			t.Errorf("错误 = %v, 期望 ErrChannelNotSupported", err)
 		}
 	})

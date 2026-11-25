@@ -3,8 +3,8 @@ package logic
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/swiftbit/ticketing-platform/pkg/common"
@@ -27,19 +27,12 @@ func NewPayLogic(factory adapter.PayChannelFactory, notifier adapter.OrderNotifi
 }
 
 // InitiatePay 发起第三方支付，通过 factory 路由到对应渠道
-func (l *PayLogicImpl) InitiatePay(ctx context.Context, orderNo int64, amount, channel string) (*adaptervo.InitiatePayOutput, error) {
-	if orderNo <= 0 || amount == "" || channel == "" {
-		return nil, common.ErrInvalidParam
-	}
-	amountDec, err := common.NewFromString(amount)
-	if err != nil {
-		return nil, common.ErrInvalidParam
-	}
+func (l *PayLogicImpl) InitiatePay(ctx context.Context, orderNo int64, amount common.Decimal, channel string) (*adaptervo.InitiatePayOutput, error) {
 	ch, err := l.factory.Get(channel)
 	if err != nil {
 		return nil, err
 	}
-	return ch.InitiatePay(ctx, &adaptervo.InitiatePayInput{OrderNo: orderNo, Amount: amountDec})
+	return ch.InitiatePay(ctx, &adaptervo.InitiatePayInput{OrderNo: orderNo, Amount: amount})
 }
 
 // PayNotify 处理渠道原始回调：factory.Get → ParseNotify 验签解析 → notifier.NotifyPaid
@@ -64,29 +57,19 @@ func (l *PayLogicImpl) PayNotify(ctx context.Context, channel string, rawBody []
 
 // CancelPay 关闭支付单，通过 factory 路由到对应渠道的 ClosePay
 func (l *PayLogicImpl) CancelPay(ctx context.Context, orderNo int64, channel string) error {
-	if orderNo <= 0 || channel == "" {
-		return common.ErrInvalidParam
-	}
 	ch, err := l.factory.Get(channel)
 	if err != nil {
 		return err
 	}
-	return ch.ClosePay(ctx, &adaptervo.ClosePayInput{TradeNo: fmt.Sprintf("%d", orderNo)})
+	return ch.ClosePay(ctx, &adaptervo.ClosePayInput{TradeNo: strconv.FormatInt(orderNo, 10)})
 }
 
 // RefundPay 发起退款，通过 factory 路由到对应渠道的 Refund
-func (l *PayLogicImpl) RefundPay(ctx context.Context, orderNo int64, amount, channel string) error {
-	if orderNo <= 0 || amount == "" || channel == "" {
-		return common.ErrInvalidParam
-	}
-	amountDec, err := common.NewFromString(amount)
-	if err != nil {
-		return common.ErrInvalidParam
-	}
+func (l *PayLogicImpl) RefundPay(ctx context.Context, orderNo int64, amount common.Decimal, channel string) error {
 	ch, err := l.factory.Get(channel)
 	if err != nil {
 		return err
 	}
-	_, err = ch.Refund(ctx, &adaptervo.RefundPayInput{OrderNo: orderNo, Amount: amountDec})
+	_, err = ch.Refund(ctx, &adaptervo.RefundPayInput{OrderNo: orderNo, Amount: amount})
 	return err
 }

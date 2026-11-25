@@ -1,6 +1,9 @@
 package config
 
-import pkgconfig "github.com/swiftbit/ticketing-platform/pkg/config"
+import (
+	pkgconfig "github.com/swiftbit/ticketing-platform/pkg/config"
+	mqconfig "github.com/swiftbit/ticketing-platform/pkg/infra/rocketmq"
+)
 
 // PayConfig 支付渠道扁平配置
 type PayConfig struct {
@@ -10,5 +13,11 @@ type PayConfig struct {
 // Config pay 服务配置
 type Config struct {
 	pkgconfig.BaseConfig
-	Pay PayConfig
+	Pay      PayConfig
+	RocketMQ mqconfig.Config // 订单事件订阅配置
+}
+
+// Validate 校验支付服务专属配置
+func (c Config) Validate() error {
+	return c.RocketMQ.Validate()
 }
