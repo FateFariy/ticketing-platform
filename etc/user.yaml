@@ -1,0 +1,35 @@
+# user 服务运行时配置
+Http:
+  Name: user
+  Host: 0.0.0.0
+  Port: 8881
+  DevServer:
+    Enabled: true
+    Port: 6001
+    HealthPath: /healthz
+    HealthResponse: OK
+
+Rpc:
+  Name: user
+  ListenOn: 0.0.0.0:9881
+  Mode: dev
+  Timeout: 5000
+  Log:
+    Level: info
+
+Auth:
+  Secret: "ticket-user-jwt-secret"
+
+Mysql:
+  Addr: "127.0.0.1:3306"
+  Username: "root"
+  Password: "root"
+  DbName: "ticket"
+
+Redis:
+  Addr: 127.0.0.1:6379
+  Password: ""
+  DB: 0
+
+Jwt:
+  Expire: 18s

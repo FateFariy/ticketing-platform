@@ -1,0 +1,49 @@
+# program 服务运行时配置
+Http:
+  Name: program
+  Host: 0.0.0.0
+  Port: 8882
+  DevServer:
+    Enabled: true
+    Port: 6002
+    HealthPath: /healthz
+    HealthResponse: OK
+
+Rpc:
+  Name: program
+  ListenOn: 0.0.0.0:9882
+  Mode: dev
+  Timeout: 5000
+  Log:
+    Level: info
+
+Auth:
+  Secret: "ticket-program-jwt-secret"
+
+Mysql:
+  Addr: "127.0.0.1:3306"
+  Username: "root"
+  Password: "root"
+  DbName: "ticket"
+
+Redis:
+  Addr: 127.0.0.1:6379
+  Password: ""
+  DB: 0
+
+# 标签归一：目录取值缓存过期时间，上限 1h
+TagNormalize:
+  CacheTTL: 5m
+
+# 节目静态信息缓存：TTL 上限 1h，票档余量不进入缓存
+ProgramCache:
+  TTL: 5m
+  NotFoundTTL: 1m
+
+RocketMQ:
+  Endpoint: "127.0.0.1:8081"
+  Credentials:
+    AccessKey: "rocketmq"
+    AccessSecret: "rocketmq"
+  Topic: "order-events"
+  Group: "program-seat"

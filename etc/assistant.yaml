@@ -1,0 +1,77 @@
+# assistant 服务运行时配置
+Http:
+  Name: assistant
+  Host: 0.0.0.0
+  Port: 8886
+  # SSE 长连接必须关闭服务端读写超时与超时中间件
+  Timeout: 0
+
+Mysql:
+  Addr: "127.0.0.1:3306"
+  Username: "root"
+  Password: "123456"
+  DbName: "ticket_assistant"
+
+Redis:
+  Addr: 127.0.0.1:6379
+  Password: ""
+  DB: 0
+
+# Program 必连，User / Order 可降级
+Grpc:
+  ProgramAddr: "127.0.0.1:9882"
+  UserAddr: "127.0.0.1:9881"
+  OrderAddr: "127.0.0.1:9883"
+
+LLM:
+  Provider: openai # openai | ark
+  Model: qwen3-max
+  BaseURL: "https://dashscope.aliyuncs.com/compatible-mode/v1"
+  APIKey: "sk-dev-placeholder" # 生产由环境变量注入
+  FallbackModel: ""
+  Timeout: 60s
+  Temperature: 0.7
+  TopP: 0.9
+  MaxTokens: 4096
+  Think: false
+
+Agent:
+  MaxStep: 12
+
+Memory:
+  Enabled: true
+
+Conversation:
+  LeaseTTL: 90s
+  TouchInterval: 30s
+
+History:
+  HistoryRounds: 6
+
+Behavior:
+  CacheTTL: 5m
+  Limit: 20
+  MaxLimit: 50
+
+# Limit 为每次下推的初始 pageSize；过滤后可见节目数低于 MinResults 时翻倍重查，条数不超过 MaxLimit
+# MinResults 是过滤后可见节目数的供给阈值，必须不小于 1 且小于 Limit
+# NormalizeEnabled 为 true 时检索入口把本轮标签、基线标签与城市归一为目录规范值，关闭时按原话检索
+Search:
+  Limit: 20
+  MaxLimit: 50
+  MinResults: 3
+  NormalizeEnabled: true
+# 权重以小数声明
+Rank:
+  Relevance: 0.35
+  Favorite: 0.15
+  History: 0.12
+  Preference: 0.08
+  Availability: 0.20
+  Timing: 0.10
+  Repeat: 0.10
+
+Relax:
+  DateWidenDays: 3
+  # 热门城市池：供给不足时扩展到这些城市检索，最多取前 8 个
+  HotCities: [ "北京", "上海", "广州", "深圳" ]

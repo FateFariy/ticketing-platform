@@ -1,0 +1,68 @@
+# order 服务运行时配置
+Http:
+  Name: order
+  Host: 0.0.0.0
+  Port: 8883
+  DevServer:
+    Enabled: true
+    Port: 6003
+    HealthPath: /healthz
+    HealthResponse: OK
+
+Rpc:
+  Name: order
+  ListenOn: 0.0.0.0:9883
+  Mode: dev
+  Timeout: 5000
+  Log:
+    Level: info
+
+Auth:
+  Secret: "ticket-order-jwt-secret"
+
+Mysql:
+  Addr: "127.0.0.1:3306"
+  Username: "root"
+  Password: "root"
+  DbName: "ticket"
+
+Redis:
+  Addr: 127.0.0.1:6379
+  Password: ""
+  DB: 0
+
+Grpc:
+  ProgramAddr: "127.0.0.1:9882"
+  PayAddr: "127.0.0.1:9884"
+
+PayTimeout: 15m
+IdempotentTTL: 3s
+
+ProgramLimitCache:
+  TTL: 5m
+  NotFoundTTL: 1m
+
+Outbox:
+  Enabled: true
+  Interval: 1s
+  BatchSize: 100
+  Lease: 30s
+  MaxRetry: 10
+  BackoffBase: 1s
+  BackoffMax: 1m
+
+DelayCancelMQ:
+  Endpoint: "127.0.0.1:8081"
+  Credentials:
+    AccessKey: "rocketmq"
+    AccessSecret: "rocketmq"
+  Topic: "order-delay-cancel"
+  Group: "order-delay-cancel"
+
+RocketMQ:
+  Endpoint: "127.0.0.1:8081"
+  Credentials:
+    AccessKey: "rocketmq"
+    AccessSecret: "rocketmq"
+  Topic: "order-events"
+  Group: "order-publisher"
