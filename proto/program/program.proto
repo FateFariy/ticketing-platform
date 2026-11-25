@@ -175,6 +175,27 @@ message NormalizeTagsResp {
   repeated NormalizeTagCandidates items = 3; // 与 values 等长，逐值返回候选
 }
 
+// LockResultState 锁座结果三态
+enum LockResultState {
+  LOCK_RESULT_STATE_UNSPECIFIED = 0; // 未指定，非法
+  LOCK_RESULT_STATE_PENDING = 1;     // 结果未定，锁座在途
+  LOCK_RESULT_STATE_LOCKED = 2;      // 锁定成功，携带座位明细
+  LOCK_RESULT_STATE_FAILED = 3;      // 锁座已确定失败
+}
+
+message GetLockResultReq {
+  int64 programId = 1;
+  int64 orderNo = 2;                  // 订单号，与锁座时的 identifier 一致
+  int64 ticketCategoryId = 3;         // 票档 ID，与锁座时一致，用于定位订单座位索引
+}
+
+message GetLockResultResp {
+  int32 code = 1;
+  string msg = 2;
+  LockResultState state = 3;
+  repeated SeatInfo seats = 4;        // 仅 locked 时返回
+}
+
 service Program {
   rpc LockSeats(LockSeatsReq) returns (LockSeatsResp);
   rpc OperateSeats(OperateSeatsReq) returns (OperateSeatsResp);
@@ -183,4 +204,5 @@ service Program {
   rpc ListPrograms(ListProgramsReq) returns (ListProgramsResp);
   rpc GetProgramDetail(GetProgramDetailReq) returns (GetProgramDetailResp);
   rpc NormalizeTags(NormalizeTagsReq) returns (NormalizeTagsResp);
+  rpc GetLockResult(GetLockResultReq) returns (GetLockResultResp);
 }

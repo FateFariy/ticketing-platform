@@ -1,0 +1,9 @@
+syntax = "proto3";
+package order;
+option go_package = "github.com/swiftbit/ticketing-platform/pkg/grpc/gen/order;order";
+
+// OrderDelayCancel 延迟取消定时消息，orderNo 同时作为消息 key
+message OrderDelayCancel {
+  int64 orderNo = 1;
+  string dueAt = 2;
+}

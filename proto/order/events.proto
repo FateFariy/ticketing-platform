@@ -1,0 +1,44 @@
+syntax = "proto3";
+package order;
+option go_package = "github.com/swiftbit/ticketing-platform/pkg/grpc/gen/order;order";
+
+// OrderEventSeat 订单事件中的座位集合，金额与票档标识在写入事件时固化
+message OrderEventSeat {
+  int64 orderNo = 1;
+  int64 userId = 2;
+  int64 programId = 3;
+  int64 ticketCategoryId = 4;
+  repeated int64 seatIds = 5;
+}
+
+// OrderCancelledPayload 订单取消事实，payChannel 为空时 pay 消费者跳过关单
+message OrderCancelledPayload {
+  OrderEventSeat seat = 1;
+  string payChannel = 2;
+}
+
+// OrderPaidPayload 订单支付成功事实
+message OrderPaidPayload {
+  OrderEventSeat seat = 1;
+}
+
+// OrderRefundedPayload 订单退款事实，金额为十进制字符串（元）
+message OrderRefundedPayload {
+  OrderEventSeat seat = 1;
+  string payChannel = 2;
+  string amount = 3;
+}
+
+// OrderEventEnvelope 订单领域事件信封，orderNo 同时作为消息 key
+message OrderEventEnvelope {
+  string eventId = 1;
+  string eventType = 2;
+  string occurredAt = 3;
+  int64 orderNo = 4;
+
+  oneof payload {
+    OrderCancelledPayload cancelled = 5;
+    OrderPaidPayload paid = 6;
+    OrderRefundedPayload refunded = 7;
+  }
+}

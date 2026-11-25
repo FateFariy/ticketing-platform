@@ -77,6 +77,59 @@ func (TagDimension) EnumDescriptor() ([]byte, []int) {
 	return file_program_program_proto_rawDescGZIP(), []int{0}
 }
 
+// LockResultState 锁座结果三态
+type LockResultState int32
+
+const (
+	LockResultState_LOCK_RESULT_STATE_UNSPECIFIED LockResultState = 0 // 未指定，非法
+	LockResultState_LOCK_RESULT_STATE_PENDING     LockResultState = 1 // 结果未定，锁座在途
+	LockResultState_LOCK_RESULT_STATE_LOCKED      LockResultState = 2 // 锁定成功，携带座位明细
+	LockResultState_LOCK_RESULT_STATE_FAILED      LockResultState = 3 // 锁座已确定失败
+)
+
+// Enum value maps for LockResultState.
+var (
+	LockResultState_name = map[int32]string{
+		0: "LOCK_RESULT_STATE_UNSPECIFIED",
+		1: "LOCK_RESULT_STATE_PENDING",
+		2: "LOCK_RESULT_STATE_LOCKED",
+		3: "LOCK_RESULT_STATE_FAILED",
+	}
+	LockResultState_value = map[string]int32{
+		"LOCK_RESULT_STATE_UNSPECIFIED": 0,
+		"LOCK_RESULT_STATE_PENDING":     1,
+		"LOCK_RESULT_STATE_LOCKED":      2,
+		"LOCK_RESULT_STATE_FAILED":      3,
+	}
+)
+
+func (x LockResultState) Enum() *LockResultState {
+	p := new(LockResultState)
+	*p = x
+	return p
+}
+
+func (x LockResultState) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (LockResultState) Descriptor() protoreflect.EnumDescriptor {
+	return file_program_program_proto_enumTypes[1].Descriptor()
+}
+
+func (LockResultState) Type() protoreflect.EnumType {
+	return &file_program_program_proto_enumTypes[1]
+}
+
+func (x LockResultState) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use LockResultState.Descriptor instead.
+func (LockResultState) EnumDescriptor() ([]byte, []int) {
+	return file_program_program_proto_rawDescGZIP(), []int{1}
+}
+
 // 语义相同的字段与领域实体（ProgramShow / ShowTime / TicketCategory / Seat）同名。
 type SeatInfo struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -1626,6 +1679,134 @@ func (x *NormalizeTagsResp) GetItems() []*NormalizeTagCandidates {
 	return nil
 }
 
+type GetLockResultReq struct {
+	state            protoimpl.MessageState `protogen:"open.v1"`
+	ProgramId        int64                  `protobuf:"varint,1,opt,name=programId,proto3" json:"programId,omitempty"`
+	OrderNo          int64                  `protobuf:"varint,2,opt,name=orderNo,proto3" json:"orderNo,omitempty"`                   // 订单号，与锁座时的 identifier 一致
+	TicketCategoryId int64                  `protobuf:"varint,3,opt,name=ticketCategoryId,proto3" json:"ticketCategoryId,omitempty"` // 票档 ID，与锁座时一致，用于定位订单座位索引
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *GetLockResultReq) Reset() {
+	*x = GetLockResultReq{}
+	mi := &file_program_program_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetLockResultReq) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetLockResultReq) ProtoMessage() {}
+
+func (x *GetLockResultReq) ProtoReflect() protoreflect.Message {
+	mi := &file_program_program_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetLockResultReq.ProtoReflect.Descriptor instead.
+func (*GetLockResultReq) Descriptor() ([]byte, []int) {
+	return file_program_program_proto_rawDescGZIP(), []int{21}
+}
+
+func (x *GetLockResultReq) GetProgramId() int64 {
+	if x != nil {
+		return x.ProgramId
+	}
+	return 0
+}
+
+func (x *GetLockResultReq) GetOrderNo() int64 {
+	if x != nil {
+		return x.OrderNo
+	}
+	return 0
+}
+
+func (x *GetLockResultReq) GetTicketCategoryId() int64 {
+	if x != nil {
+		return x.TicketCategoryId
+	}
+	return 0
+}
+
+type GetLockResultResp struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Code          int32                  `protobuf:"varint,1,opt,name=code,proto3" json:"code,omitempty"`
+	Msg           string                 `protobuf:"bytes,2,opt,name=msg,proto3" json:"msg,omitempty"`
+	State         LockResultState        `protobuf:"varint,3,opt,name=state,proto3,enum=program.LockResultState" json:"state,omitempty"`
+	Seats         []*SeatInfo            `protobuf:"bytes,4,rep,name=seats,proto3" json:"seats,omitempty"` // 仅 locked 时返回
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetLockResultResp) Reset() {
+	*x = GetLockResultResp{}
+	mi := &file_program_program_proto_msgTypes[22]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetLockResultResp) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetLockResultResp) ProtoMessage() {}
+
+func (x *GetLockResultResp) ProtoReflect() protoreflect.Message {
+	mi := &file_program_program_proto_msgTypes[22]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetLockResultResp.ProtoReflect.Descriptor instead.
+func (*GetLockResultResp) Descriptor() ([]byte, []int) {
+	return file_program_program_proto_rawDescGZIP(), []int{22}
+}
+
+func (x *GetLockResultResp) GetCode() int32 {
+	if x != nil {
+		return x.Code
+	}
+	return 0
+}
+
+func (x *GetLockResultResp) GetMsg() string {
+	if x != nil {
+		return x.Msg
+	}
+	return ""
+}
+
+func (x *GetLockResultResp) GetState() LockResultState {
+	if x != nil {
+		return x.State
+	}
+	return LockResultState_LOCK_RESULT_STATE_UNSPECIFIED
+}
+
+func (x *GetLockResultResp) GetSeats() []*SeatInfo {
+	if x != nil {
+		return x.Seats
+	}
+	return nil
+}
+
 var File_program_program_proto protoreflect.FileDescriptor
 
 const file_program_program_proto_rawDesc = "" +
@@ -1768,13 +1949,27 @@ const file_program_program_proto_rawDesc = "" +
 	"\x11NormalizeTagsResp\x12\x12\n" +
 	"\x04code\x18\x01 \x01(\x05R\x04code\x12\x10\n" +
 	"\x03msg\x18\x02 \x01(\tR\x03msg\x125\n" +
-	"\x05items\x18\x03 \x03(\v2\x1f.program.NormalizeTagCandidatesR\x05items*\x91\x01\n" +
+	"\x05items\x18\x03 \x03(\v2\x1f.program.NormalizeTagCandidatesR\x05items\"v\n" +
+	"\x10GetLockResultReq\x12\x1c\n" +
+	"\tprogramId\x18\x01 \x01(\x03R\tprogramId\x12\x18\n" +
+	"\aorderNo\x18\x02 \x01(\x03R\aorderNo\x12*\n" +
+	"\x10ticketCategoryId\x18\x03 \x01(\x03R\x10ticketCategoryId\"\x92\x01\n" +
+	"\x11GetLockResultResp\x12\x12\n" +
+	"\x04code\x18\x01 \x01(\x05R\x04code\x12\x10\n" +
+	"\x03msg\x18\x02 \x01(\tR\x03msg\x12.\n" +
+	"\x05state\x18\x03 \x01(\x0e2\x18.program.LockResultStateR\x05state\x12'\n" +
+	"\x05seats\x18\x04 \x03(\v2\x11.program.SeatInfoR\x05seats*\x91\x01\n" +
 	"\fTagDimension\x12\x1d\n" +
 	"\x19TAG_DIMENSION_UNSPECIFIED\x10\x00\x12\x17\n" +
 	"\x13TAG_DIMENSION_GENRE\x10\x01\x12\x17\n" +
 	"\x13TAG_DIMENSION_VENUE\x10\x02\x12\x18\n" +
 	"\x14TAG_DIMENSION_ARTIST\x10\x03\x12\x16\n" +
-	"\x12TAG_DIMENSION_CITY\x10\x042\xe6\x03\n" +
+	"\x12TAG_DIMENSION_CITY\x10\x04*\x8f\x01\n" +
+	"\x0fLockResultState\x12!\n" +
+	"\x1dLOCK_RESULT_STATE_UNSPECIFIED\x10\x00\x12\x1d\n" +
+	"\x19LOCK_RESULT_STATE_PENDING\x10\x01\x12\x1c\n" +
+	"\x18LOCK_RESULT_STATE_LOCKED\x10\x02\x12\x1c\n" +
+	"\x18LOCK_RESULT_STATE_FAILED\x10\x032\xae\x04\n" +
 	"\aProgram\x12:\n" +
 	"\tLockSeats\x12\x15.program.LockSeatsReq\x1a\x16.program.LockSeatsResp\x12C\n" +
 	"\fOperateSeats\x12\x18.program.OperateSeatsReq\x1a\x19.program.OperateSeatsResp\x121\n" +
@@ -1782,7 +1977,8 @@ const file_program_program_proto_rawDesc = "" +
 	"\x0eSearchPrograms\x12\x1a.program.SearchProgramsReq\x1a\x1b.program.SearchProgramsResp\x12C\n" +
 	"\fListPrograms\x12\x18.program.ListProgramsReq\x1a\x19.program.ListProgramsResp\x12O\n" +
 	"\x10GetProgramDetail\x12\x1c.program.GetProgramDetailReq\x1a\x1d.program.GetProgramDetailResp\x12F\n" +
-	"\rNormalizeTags\x12\x19.program.NormalizeTagsReq\x1a\x1a.program.NormalizeTagsRespBEZCgithub.com/swiftbit/ticketing-platform/pkg/grpc/gen/program;programb\x06proto3"
+	"\rNormalizeTags\x12\x19.program.NormalizeTagsReq\x1a\x1a.program.NormalizeTagsResp\x12F\n" +
+	"\rGetLockResult\x12\x19.program.GetLockResultReq\x1a\x1a.program.GetLockResultRespBEZCgithub.com/swiftbit/ticketing-platform/pkg/grpc/gen/program;programb\x06proto3"
 
 var (
 	file_program_program_proto_rawDescOnce sync.Once
@@ -1796,63 +1992,70 @@ func file_program_program_proto_rawDescGZIP() []byte {
 	return file_program_program_proto_rawDescData
 }
 
-var file_program_program_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_program_program_proto_msgTypes = make([]protoimpl.MessageInfo, 21)
+var file_program_program_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
+var file_program_program_proto_msgTypes = make([]protoimpl.MessageInfo, 23)
 var file_program_program_proto_goTypes = []any{
 	(TagDimension)(0),              // 0: program.TagDimension
-	(*SeatInfo)(nil),               // 1: program.SeatInfo
-	(*LockSeatsReq)(nil),           // 2: program.LockSeatsReq
-	(*LockSeatsResp)(nil),          // 3: program.LockSeatsResp
-	(*CategorySeats)(nil),          // 4: program.CategorySeats
-	(*OperateSeatsReq)(nil),        // 5: program.OperateSeatsReq
-	(*OperateSeatsResp)(nil),       // 6: program.OperateSeatsResp
-	(*RemainReq)(nil),              // 7: program.RemainReq
-	(*RemainResp)(nil),             // 8: program.RemainResp
-	(*ShowTimeInfo)(nil),           // 9: program.ShowTimeInfo
-	(*ProgramCategorySummary)(nil), // 10: program.ProgramCategorySummary
-	(*ProgramSummary)(nil),         // 11: program.ProgramSummary
-	(*SearchProgramsReq)(nil),      // 12: program.SearchProgramsReq
-	(*SearchProgramsResp)(nil),     // 13: program.SearchProgramsResp
-	(*ListProgramsReq)(nil),        // 14: program.ListProgramsReq
-	(*ListProgramsResp)(nil),       // 15: program.ListProgramsResp
-	(*ProgramDetail)(nil),          // 16: program.ProgramDetail
-	(*GetProgramDetailReq)(nil),    // 17: program.GetProgramDetailReq
-	(*GetProgramDetailResp)(nil),   // 18: program.GetProgramDetailResp
-	(*NormalizeTagsReq)(nil),       // 19: program.NormalizeTagsReq
-	(*NormalizeTagCandidates)(nil), // 20: program.NormalizeTagCandidates
-	(*NormalizeTagsResp)(nil),      // 21: program.NormalizeTagsResp
+	(LockResultState)(0),           // 1: program.LockResultState
+	(*SeatInfo)(nil),               // 2: program.SeatInfo
+	(*LockSeatsReq)(nil),           // 3: program.LockSeatsReq
+	(*LockSeatsResp)(nil),          // 4: program.LockSeatsResp
+	(*CategorySeats)(nil),          // 5: program.CategorySeats
+	(*OperateSeatsReq)(nil),        // 6: program.OperateSeatsReq
+	(*OperateSeatsResp)(nil),       // 7: program.OperateSeatsResp
+	(*RemainReq)(nil),              // 8: program.RemainReq
+	(*RemainResp)(nil),             // 9: program.RemainResp
+	(*ShowTimeInfo)(nil),           // 10: program.ShowTimeInfo
+	(*ProgramCategorySummary)(nil), // 11: program.ProgramCategorySummary
+	(*ProgramSummary)(nil),         // 12: program.ProgramSummary
+	(*SearchProgramsReq)(nil),      // 13: program.SearchProgramsReq
+	(*SearchProgramsResp)(nil),     // 14: program.SearchProgramsResp
+	(*ListProgramsReq)(nil),        // 15: program.ListProgramsReq
+	(*ListProgramsResp)(nil),       // 16: program.ListProgramsResp
+	(*ProgramDetail)(nil),          // 17: program.ProgramDetail
+	(*GetProgramDetailReq)(nil),    // 18: program.GetProgramDetailReq
+	(*GetProgramDetailResp)(nil),   // 19: program.GetProgramDetailResp
+	(*NormalizeTagsReq)(nil),       // 20: program.NormalizeTagsReq
+	(*NormalizeTagCandidates)(nil), // 21: program.NormalizeTagCandidates
+	(*NormalizeTagsResp)(nil),      // 22: program.NormalizeTagsResp
+	(*GetLockResultReq)(nil),       // 23: program.GetLockResultReq
+	(*GetLockResultResp)(nil),      // 24: program.GetLockResultResp
 }
 var file_program_program_proto_depIdxs = []int32{
-	1,  // 0: program.LockSeatsResp.seats:type_name -> program.SeatInfo
-	4,  // 1: program.OperateSeatsReq.categorySeats:type_name -> program.CategorySeats
-	9,  // 2: program.ProgramSummary.showTimes:type_name -> program.ShowTimeInfo
-	10, // 3: program.ProgramSummary.categories:type_name -> program.ProgramCategorySummary
-	11, // 4: program.SearchProgramsResp.programs:type_name -> program.ProgramSummary
-	11, // 5: program.ListProgramsResp.programs:type_name -> program.ProgramSummary
-	9,  // 6: program.ProgramDetail.showTimes:type_name -> program.ShowTimeInfo
-	10, // 7: program.ProgramDetail.categories:type_name -> program.ProgramCategorySummary
-	16, // 8: program.GetProgramDetailResp.program:type_name -> program.ProgramDetail
+	2,  // 0: program.LockSeatsResp.seats:type_name -> program.SeatInfo
+	5,  // 1: program.OperateSeatsReq.categorySeats:type_name -> program.CategorySeats
+	10, // 2: program.ProgramSummary.showTimes:type_name -> program.ShowTimeInfo
+	11, // 3: program.ProgramSummary.categories:type_name -> program.ProgramCategorySummary
+	12, // 4: program.SearchProgramsResp.programs:type_name -> program.ProgramSummary
+	12, // 5: program.ListProgramsResp.programs:type_name -> program.ProgramSummary
+	10, // 6: program.ProgramDetail.showTimes:type_name -> program.ShowTimeInfo
+	11, // 7: program.ProgramDetail.categories:type_name -> program.ProgramCategorySummary
+	17, // 8: program.GetProgramDetailResp.program:type_name -> program.ProgramDetail
 	0,  // 9: program.NormalizeTagsReq.dimension:type_name -> program.TagDimension
-	20, // 10: program.NormalizeTagsResp.items:type_name -> program.NormalizeTagCandidates
-	2,  // 11: program.Program.LockSeats:input_type -> program.LockSeatsReq
-	5,  // 12: program.Program.OperateSeats:input_type -> program.OperateSeatsReq
-	7,  // 13: program.Program.Remain:input_type -> program.RemainReq
-	12, // 14: program.Program.SearchPrograms:input_type -> program.SearchProgramsReq
-	14, // 15: program.Program.ListPrograms:input_type -> program.ListProgramsReq
-	17, // 16: program.Program.GetProgramDetail:input_type -> program.GetProgramDetailReq
-	19, // 17: program.Program.NormalizeTags:input_type -> program.NormalizeTagsReq
-	3,  // 18: program.Program.LockSeats:output_type -> program.LockSeatsResp
-	6,  // 19: program.Program.OperateSeats:output_type -> program.OperateSeatsResp
-	8,  // 20: program.Program.Remain:output_type -> program.RemainResp
-	13, // 21: program.Program.SearchPrograms:output_type -> program.SearchProgramsResp
-	15, // 22: program.Program.ListPrograms:output_type -> program.ListProgramsResp
-	18, // 23: program.Program.GetProgramDetail:output_type -> program.GetProgramDetailResp
-	21, // 24: program.Program.NormalizeTags:output_type -> program.NormalizeTagsResp
-	18, // [18:25] is the sub-list for method output_type
-	11, // [11:18] is the sub-list for method input_type
-	11, // [11:11] is the sub-list for extension type_name
-	11, // [11:11] is the sub-list for extension extendee
-	0,  // [0:11] is the sub-list for field type_name
+	21, // 10: program.NormalizeTagsResp.items:type_name -> program.NormalizeTagCandidates
+	1,  // 11: program.GetLockResultResp.state:type_name -> program.LockResultState
+	2,  // 12: program.GetLockResultResp.seats:type_name -> program.SeatInfo
+	3,  // 13: program.Program.LockSeats:input_type -> program.LockSeatsReq
+	6,  // 14: program.Program.OperateSeats:input_type -> program.OperateSeatsReq
+	8,  // 15: program.Program.Remain:input_type -> program.RemainReq
+	13, // 16: program.Program.SearchPrograms:input_type -> program.SearchProgramsReq
+	15, // 17: program.Program.ListPrograms:input_type -> program.ListProgramsReq
+	18, // 18: program.Program.GetProgramDetail:input_type -> program.GetProgramDetailReq
+	20, // 19: program.Program.NormalizeTags:input_type -> program.NormalizeTagsReq
+	23, // 20: program.Program.GetLockResult:input_type -> program.GetLockResultReq
+	4,  // 21: program.Program.LockSeats:output_type -> program.LockSeatsResp
+	7,  // 22: program.Program.OperateSeats:output_type -> program.OperateSeatsResp
+	9,  // 23: program.Program.Remain:output_type -> program.RemainResp
+	14, // 24: program.Program.SearchPrograms:output_type -> program.SearchProgramsResp
+	16, // 25: program.Program.ListPrograms:output_type -> program.ListProgramsResp
+	19, // 26: program.Program.GetProgramDetail:output_type -> program.GetProgramDetailResp
+	22, // 27: program.Program.NormalizeTags:output_type -> program.NormalizeTagsResp
+	24, // 28: program.Program.GetLockResult:output_type -> program.GetLockResultResp
+	21, // [21:29] is the sub-list for method output_type
+	13, // [13:21] is the sub-list for method input_type
+	13, // [13:13] is the sub-list for extension type_name
+	13, // [13:13] is the sub-list for extension extendee
+	0,  // [0:13] is the sub-list for field type_name
 }
 
 func init() { file_program_program_proto_init() }
@@ -1865,8 +2068,8 @@ func file_program_program_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_program_program_proto_rawDesc), len(file_program_program_proto_rawDesc)),
-			NumEnums:      1,
-			NumMessages:   21,
+			NumEnums:      2,
+			NumMessages:   23,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

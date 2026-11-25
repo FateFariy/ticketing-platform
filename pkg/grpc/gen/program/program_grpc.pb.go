@@ -26,6 +26,7 @@ const (
 	Program_ListPrograms_FullMethodName     = "/program.Program/ListPrograms"
 	Program_GetProgramDetail_FullMethodName = "/program.Program/GetProgramDetail"
 	Program_NormalizeTags_FullMethodName    = "/program.Program/NormalizeTags"
+	Program_GetLockResult_FullMethodName    = "/program.Program/GetLockResult"
 )
 
 // ProgramClient is the client API for Program service.
@@ -39,6 +40,7 @@ type ProgramClient interface {
 	ListPrograms(ctx context.Context, in *ListProgramsReq, opts ...grpc.CallOption) (*ListProgramsResp, error)
 	GetProgramDetail(ctx context.Context, in *GetProgramDetailReq, opts ...grpc.CallOption) (*GetProgramDetailResp, error)
 	NormalizeTags(ctx context.Context, in *NormalizeTagsReq, opts ...grpc.CallOption) (*NormalizeTagsResp, error)
+	GetLockResult(ctx context.Context, in *GetLockResultReq, opts ...grpc.CallOption) (*GetLockResultResp, error)
 }
 
 type programClient struct {
@@ -119,6 +121,16 @@ func (c *programClient) NormalizeTags(ctx context.Context, in *NormalizeTagsReq,
 	return out, nil
 }
 
+func (c *programClient) GetLockResult(ctx context.Context, in *GetLockResultReq, opts ...grpc.CallOption) (*GetLockResultResp, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetLockResultResp)
+	err := c.cc.Invoke(ctx, Program_GetLockResult_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // ProgramServer is the server API for Program service.
 // All implementations must embed UnimplementedProgramServer
 // for forward compatibility.
@@ -130,6 +142,7 @@ type ProgramServer interface {
 	ListPrograms(context.Context, *ListProgramsReq) (*ListProgramsResp, error)
 	GetProgramDetail(context.Context, *GetProgramDetailReq) (*GetProgramDetailResp, error)
 	NormalizeTags(context.Context, *NormalizeTagsReq) (*NormalizeTagsResp, error)
+	GetLockResult(context.Context, *GetLockResultReq) (*GetLockResultResp, error)
 	mustEmbedUnimplementedProgramServer()
 }
 
@@ -160,6 +173,9 @@ func (UnimplementedProgramServer) GetProgramDetail(context.Context, *GetProgramD
 }
 func (UnimplementedProgramServer) NormalizeTags(context.Context, *NormalizeTagsReq) (*NormalizeTagsResp, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method NormalizeTags not implemented")
+}
+func (UnimplementedProgramServer) GetLockResult(context.Context, *GetLockResultReq) (*GetLockResultResp, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method GetLockResult not implemented")
 }
 func (UnimplementedProgramServer) mustEmbedUnimplementedProgramServer() {}
 func (UnimplementedProgramServer) testEmbeddedByValue()                 {}
@@ -308,6 +324,24 @@ func _Program_NormalizeTags_Handler(srv interface{}, ctx context.Context, dec fu
 	return interceptor(ctx, in, info, handler)
 }
 
+func _Program_GetLockResult_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetLockResultReq)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ProgramServer).GetLockResult(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Program_GetLockResult_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ProgramServer).GetLockResult(ctx, req.(*GetLockResultReq))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // Program_ServiceDesc is the grpc.ServiceDesc for Program service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -342,6 +376,10 @@ var Program_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "NormalizeTags",
 			Handler:    _Program_NormalizeTags_Handler,
+		},
+		{
+			MethodName: "GetLockResult",
+			Handler:    _Program_GetLockResult_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},
