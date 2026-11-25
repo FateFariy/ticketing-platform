@@ -134,7 +134,7 @@ func (l *assistantLogic) Run(ctx context.Context, emit adapter.Emitter, userId i
 	return nil
 }
 
-// GetRun 按身份查询轮次，未命中由仓储返回 7003
+// GetRun 按身份查询轮次，未命中由仓储返回 6003
 func (l *assistantLogic) GetRun(ctx context.Context, userId int64, runId string) (*entity.AgentRun, error) {
 	return l.runsRepo.SelectAgentRunById(ctx, userId, runId)
 }

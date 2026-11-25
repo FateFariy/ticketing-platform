@@ -10,9 +10,9 @@ import (
 	"github.com/zeromicro/go-zero/rest"
 	"google.golang.org/grpc"
 
-	cachepkg "github.com/swiftbit/ticketing-platform/pkg/cache"
 	"github.com/swiftbit/ticketing-platform/pkg/common"
 	"github.com/swiftbit/ticketing-platform/pkg/infra"
+	cachepkg "github.com/swiftbit/ticketing-platform/pkg/infra/cache"
 	"github.com/swiftbit/ticketing-platform/pkg/logx"
 	"github.com/swiftbit/ticketing-platform/pkg/utils"
 	"github.com/swiftbit/ticketing-platform/services/assistant/api"

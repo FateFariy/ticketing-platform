@@ -213,6 +213,6 @@ func TestRunTerminalWriterReadStatus(t *testing.T) {
 
 	repo.selectErr = errorx.ErrRunNotFound
 	if _, err := w.ReadStatus(context.Background(), run); !errors.Is(err, errorx.ErrRunNotFound) {
-		t.Fatalf("期望透传 7003，实际 %v", err)
+		t.Fatalf("期望透传 6003，实际 %v", err)
 	}
 }

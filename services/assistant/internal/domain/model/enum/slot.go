@@ -1,7 +1,7 @@
 package enum
 
 // Slot 槽位：全部 9 个 SlotKey，appliedSpec 与 droppedConstraints 可用全部取值；
-// forget_preference 只接受带 Prefer/Avoid 后缀的 6 个记忆槽位，其余值返回 7007
+// forget_preference 只接受带 Prefer/Avoid 后缀的 6 个记忆槽位，其余值返回 6007
 type Slot string
 
 const (

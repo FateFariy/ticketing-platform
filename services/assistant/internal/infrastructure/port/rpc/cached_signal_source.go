@@ -6,9 +6,9 @@ import (
 
 	"google.golang.org/grpc"
 
-	"github.com/swiftbit/ticketing-platform/pkg/cache"
 	orderpb "github.com/swiftbit/ticketing-platform/pkg/grpc/gen/order"
 	userpb "github.com/swiftbit/ticketing-platform/pkg/grpc/gen/user"
+	"github.com/swiftbit/ticketing-platform/pkg/infra/cache"
 	"github.com/swiftbit/ticketing-platform/services/assistant/internal/domain/adapter"
 	"github.com/swiftbit/ticketing-platform/services/assistant/internal/domain/model/vo"
 )

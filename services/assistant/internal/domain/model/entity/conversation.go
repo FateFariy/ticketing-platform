@@ -16,7 +16,7 @@ type Conversation struct {
 	ClaimExpireAt  *time.Time `gorm:"column:claim_expire_at"` // 执行权租约到期时间
 }
 
-// Acquire 抢占会话执行权：租约仍有效时返回 7001，否则写入持有者、抢占时间与到期时间
+// Acquire 抢占会话执行权：租约仍有效时返回 6001，否则写入持有者、抢占时间与到期时间
 func (s *Conversation) Acquire(owner string, now time.Time, ttl time.Duration) error {
 	if s.ClaimedBy != nil && s.ClaimExpireAt != nil && s.ClaimExpireAt.After(now) {
 		return errorx.ErrConversationBusy

@@ -135,7 +135,7 @@ func TestForgetPreference_Truncated(t *testing.T) {
 	}
 }
 
-// TestForgetPreference_EmptyItems 断言 items 为空或缺失返回 7007 且不产生删除调用
+// TestForgetPreference_EmptyItems 断言 items 为空或缺失返回 6007 且不产生删除调用
 func TestForgetPreference_EmptyItems(t *testing.T) {
 	cases := []struct {
 		name string
@@ -151,7 +151,7 @@ func TestForgetPreference_EmptyItems(t *testing.T) {
 
 			out, err := tool.Invoke(toolTestCtx(), tc.in)
 			if !errors.Is(err, errorx.ErrSlotRequired) {
-				t.Fatalf("应返回 7007，实际 err=%v", err)
+				t.Fatalf("应返回 6007，实际 err=%v", err)
 			}
 			if out != nil {
 				t.Fatalf("空条目不应产出结果: %+v", out)

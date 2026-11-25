@@ -27,7 +27,7 @@ func IdentityFrom(ctx context.Context) (int64, bool) {
 	return userId, ok
 }
 
-// IdentityMiddleware 从 X-User-Id 解析用户身份写入 ctx；缺失或非数值返回 7002
+// IdentityMiddleware 从 X-User-Id 解析用户身份写入 ctx；缺失或非数值返回 6002
 func IdentityMiddleware(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		userId, err := strconv.ParseInt(strings.TrimSpace(r.Header.Get(IdentityHeader)), 10, 64)

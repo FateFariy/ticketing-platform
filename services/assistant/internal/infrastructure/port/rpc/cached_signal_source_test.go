@@ -9,8 +9,8 @@ import (
 
 	"github.com/alicebob/miniredis/v2"
 
-	"github.com/swiftbit/ticketing-platform/pkg/cache"
 	"github.com/swiftbit/ticketing-platform/pkg/infra"
+	"github.com/swiftbit/ticketing-platform/pkg/infra/cache"
 	"github.com/swiftbit/ticketing-platform/services/assistant/internal/domain/adapter"
 	"github.com/swiftbit/ticketing-platform/services/assistant/internal/domain/model/vo"
 )

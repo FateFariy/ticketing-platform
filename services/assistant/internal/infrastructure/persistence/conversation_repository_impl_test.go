@@ -113,7 +113,7 @@ func TestUpdateConversationClaim_AffectsZeroRow(t *testing.T) {
 	if len(*captured) != 1 {
 		t.Fatalf("期望 1 条 SQL，实际 %d 条", len(*captured))
 	}
-	// 0 行由应用层映射为 7001，SQL 必须保留租约过期后可接管的 CAS 条件。
+	// 0 行由应用层映射为 6001，SQL 必须保留租约过期后可接管的 CAS 条件。
 	assertSQLContains(t, (*captured)[0], "claimed_by IS NULL OR claim_expire_at < ?")
 }
 

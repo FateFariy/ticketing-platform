@@ -44,7 +44,7 @@ type AgentRunRepository interface {
 	// UpsertAgentRun 写入运行记录，冲突时刷新状态与终态字段
 	UpsertAgentRun(ctx context.Context, run *entity.AgentRun) error
 
-	// SelectAgentRunById 按用户与运行 ID 查询运行记录，未命中返回 7003
+	// SelectAgentRunById 按用户与运行 ID 查询运行记录，未命中返回 6003
 	SelectAgentRunById(ctx context.Context, userId int64, runId string) (*entity.AgentRun, error)
 
 	// UpdateAgentRunTerminal 以运行实体更新终态：仅当该轮仍为 running 时按实体状态、最终文本、步数与结束时间条件更新，返回受影响行数

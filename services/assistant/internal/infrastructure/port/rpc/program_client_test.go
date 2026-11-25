@@ -56,6 +56,10 @@ func (f *fakeProgramClient) GetProgramDetail(context.Context, *pb.GetProgramDeta
 	return nil, nil
 }
 
+func (f *fakeProgramClient) GetLockResult(context.Context, *pb.GetLockResultReq, ...grpc.CallOption) (*pb.GetLockResultResp, error) {
+	return nil, nil
+}
+
 // NormalizeTags 记录批量归一入参并返回预设响应
 func (f *fakeProgramClient) NormalizeTags(_ context.Context, in *pb.NormalizeTagsReq,
 	_ ...grpc.CallOption) (*pb.NormalizeTagsResp, error) {

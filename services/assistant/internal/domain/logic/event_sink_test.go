@@ -186,7 +186,7 @@ func TestEventSinkTerminalFrameUnique(t *testing.T) {
 	before := len(rec.frames)
 	err := sink.Emit(context.Background(), &vo.TextMessageContent{MessageId: "m1", Delta: "迟到的片段"})
 	if !errors.Is(err, errorx.ErrRunTerminal) {
-		t.Fatalf("期望收口后返回 7005，实际 %v", err)
+		t.Fatalf("期望收口后返回 6005，实际 %v", err)
 	}
 	if len(rec.frames) != before {
 		t.Fatalf("收口后不应再写帧，帧数由 %d 变为 %d", before, len(rec.frames))

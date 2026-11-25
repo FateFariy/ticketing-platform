@@ -456,7 +456,7 @@ func TestAssistantRunConversationBusy(t *testing.T) {
 	err := f.logic.Run(context.Background(), f.emitter, 1001, "conv-1", "查询演出")
 
 	if !errors.Is(err, errorx.ErrConversationBusy) {
-		t.Fatalf("期望返回 7001，实际 %v", err)
+		t.Fatalf("期望返回 6001，实际 %v", err)
 	}
 	if frames := f.emitter.snapshot(); len(frames) != 0 {
 		t.Fatalf("期望零帧，实际 %v", frameNames(frames))
@@ -654,7 +654,7 @@ func TestAssistantGetRunNotFound(t *testing.T) {
 
 	_, err := f.logic.GetRun(context.Background(), 1001, "run-x")
 	if !errors.Is(err, errorx.ErrRunNotFound) {
-		t.Fatalf("期望透传 7003，实际 %v", err)
+		t.Fatalf("期望透传 6003，实际 %v", err)
 	}
 }
 

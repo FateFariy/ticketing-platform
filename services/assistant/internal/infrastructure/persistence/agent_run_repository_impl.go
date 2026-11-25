@@ -51,7 +51,7 @@ func (r *AgentRunRepositoryImpl) UpsertAgentRun(ctx context.Context, run *entity
 	return nil
 }
 
-// SelectAgentRunById 按用户与运行 ID 查询运行记录，未命中返回 7003
+// SelectAgentRunById 按用户与运行 ID 查询运行记录，未命中返回 6003
 func (r *AgentRunRepositoryImpl) SelectAgentRunById(ctx context.Context, userId int64, runId string) (*entity.AgentRun, error) {
 	var run entity.AgentRun
 	err := r.DBWithContext(ctx).Model(&model.AgentRun{}).
