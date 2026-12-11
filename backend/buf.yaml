@@ -1,0 +1,17 @@
+version: v2
+modules:
+  - path: proto
+# lint 全部关闭：现有契约统一使用 camelCase 字段名、Req/Resp 命名与无版本后缀包名
+lint:
+  use:
+    - STANDARD
+  except:
+    - FIELD_LOWER_SNAKE_CASE
+    - PACKAGE_VERSION_SUFFIX
+    - RPC_REQUEST_RESPONSE_UNIQUE
+    - RPC_REQUEST_STANDARD_NAME
+    - RPC_RESPONSE_STANDARD_NAME
+    - SERVICE_SUFFIX
+breaking:
+  use:
+    - FILE
