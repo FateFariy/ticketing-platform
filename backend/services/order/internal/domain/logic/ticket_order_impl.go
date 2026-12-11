@@ -3,7 +3,6 @@ package logic
 import (
 	"context"
 	"errors"
-	"fmt"
 	"time"
 
 	"github.com/swiftbit/ticketing-platform/services/order/internal/domain/model/enum"
@@ -101,7 +100,7 @@ func (l *TicketOrderLogicImpl) create(ctx context.Context, cmd *vo.OrderCommand)
 	if limit > 0 {
 		allowed, err := l.limitCounter.TryReserve(ctx, cmd.UserId, cmd.ProgramId, orderNo, cmd.Count, limit)
 		if err != nil {
-			return nil, fmt.Errorf("累加限购计数: %w", err)
+			return nil, err
 		}
 		if !allowed {
 			return nil, errorx.ErrPurchaseLimitExceeded
@@ -130,7 +129,7 @@ func (l *TicketOrderLogicImpl) accept(ctx context.Context, cmd *vo.OrderCommand,
 	}
 	message := entity.NewOrderCreatedMessage(payload)
 	if err := l.outbox.InsertMessage(ctx, message); err != nil {
-		return nil, fmt.Errorf("写入创建订单消息 %d: %w", orderNo, err)
+		return nil, err
 	}
 
 	_, err := l.inventory.LockSeats(ctx, &vo.SeatSelection{
@@ -180,11 +179,14 @@ func (l *TicketOrderLogicImpl) ListOrders(ctx context.Context, userId int64, sta
 	return l.repo.ListOrders(ctx, userId, max(status, statusAll), page, pageSize)
 }
 
-// PayOrder 调 pay 发起支付并返回支付链接，先持久化渠道再发起支付，本步骤不流转订单状态
-func (l *TicketOrderLogicImpl) PayOrder(ctx context.Context, orderNo int64, channel string) (string, error) {
+// PayOrder 调 pay 发起支付并返回支付链接，先校验归属再持久化渠道后发起支付，本步骤不流转订单状态
+func (l *TicketOrderLogicImpl) PayOrder(ctx context.Context, orderNo, userId int64, channel string) (string, error) {
 	order, err := l.repo.SelectOrderByNo(ctx, orderNo)
 	if err != nil {
 		return "", err
+	}
+	if order.UserId != userId {
+		return "", errorx.ErrOrderNotFound.Format(orderNo)
 	}
 	if order.OrderStatus != enum.OrderStatusNoPay {
 		return "", errorx.ErrOrderStatusInvalid.Format(orderNo)
@@ -225,12 +227,30 @@ func (l *TicketOrderLogicImpl) PayNotify(ctx context.Context, orderNo int64) err
 	}
 }
 
-// CancelOrder 待支付订单取消：状态、释放任务与支付取消任务同事务落库，座位与关单由中继最终执行
+// CancelOrder 系统内部取消路径：gRPC 取消与延迟取消消费按订单号直接取消，不做归属校验
 func (l *TicketOrderLogicImpl) CancelOrder(ctx context.Context, orderNo int64) error {
 	detail, err := l.loadOrderDetail(ctx, orderNo)
 	if err != nil {
 		return err
 	}
+	return l.cancel(ctx, detail)
+}
+
+// CancelOrderByUser 用户取消路径：先校验订单归属，不属于当前用户统一返回 4001，再复用同一取消实现
+func (l *TicketOrderLogicImpl) CancelOrderByUser(ctx context.Context, orderNo, userId int64) error {
+	detail, err := l.loadOrderDetail(ctx, orderNo)
+	if err != nil {
+		return err
+	}
+	if detail.Order.UserId != userId {
+		return errorx.ErrOrderNotFound.Format(orderNo)
+	}
+	return l.cancel(ctx, detail)
+}
+
+// cancel 待支付订单取消：状态、释放任务与支付取消任务同事务落库，座位与关单由中继最终执行
+func (l *TicketOrderLogicImpl) cancel(ctx context.Context, detail *aggregate.OrderDetail) error {
+	orderNo := detail.Order.OrderNo
 	// 待支付先抢占条件更新；未命中说明并发请求已抢先落库，重读终态后由下方同一张状态矩阵收口
 	if detail.Order.OrderStatus == enum.OrderStatusNoPay {
 		message := l.eventMessage(detail, enum.EventOrderCancelled)

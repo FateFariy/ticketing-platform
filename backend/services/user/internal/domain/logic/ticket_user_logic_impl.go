@@ -2,8 +2,6 @@ package logic
 
 import (
 	"context"
-	"errors"
-	"fmt"
 
 	"github.com/swiftbit/ticketing-platform/pkg/utils"
 	"github.com/swiftbit/ticketing-platform/services/user/internal/domain/adapter"
@@ -28,7 +26,7 @@ func NewTicketUserLogicImpl(repo adapter.UserRepository) *TicketUserLogicImpl {
 func (l *TicketUserLogicImpl) Add(ctx context.Context, ticketUser *entity.TicketUser) (int64, error) {
 	ticketUser.ID = utils.DefaultIfZero(ticketUser.ID, utils.GetSnowflakeNextID())
 	if err := l.repo.InsertTicketUser(ctx, ticketUser); err != nil {
-		return 0, fmt.Errorf("新增购票人（用户 %d）: %w", ticketUser.UserId, err)
+		return 0, err
 	}
 	return ticketUser.ID, nil
 }
@@ -37,20 +35,14 @@ func (l *TicketUserLogicImpl) Add(ctx context.Context, ticketUser *entity.Ticket
 func (l *TicketUserLogicImpl) List(ctx context.Context, UserId int64) ([]*entity.TicketUser, error) {
 	list, err := l.repo.SelectTicketUsersByUserId(ctx, UserId)
 	if err != nil {
-		return nil, fmt.Errorf("查询购票人列表（用户 %d）: %w", UserId, err)
+		return nil, err
 	}
 	return list, nil
 }
 
-// Delete 逻辑删除购票人；记录不存在时原样透传 ErrTicketUserNotFound
-func (l *TicketUserLogicImpl) Delete(ctx context.Context, TicketUserId int64) error {
-	if err := l.repo.DeleteTicketUserById(ctx, TicketUserId); err != nil {
-		if errors.Is(err, errorx.ErrTicketUserNotFound) {
-			return err
-		}
-		return fmt.Errorf("删除购票人 %d: %w", TicketUserId, err)
-	}
-	return nil
+// Delete 按归属用户逻辑删除购票人；记录不存在、已删除或不属于该用户时返回 ErrTicketUserNotFound
+func (l *TicketUserLogicImpl) Delete(ctx context.Context, UserId, TicketUserId int64) error {
+	return l.repo.DeleteTicketUserById(ctx, UserId, TicketUserId)
 }
 
 // VerifyTicketUser 校验购票人集合全部归属于该用户且有效；任一无效返回 ErrTicketUserNotFound
@@ -59,7 +51,7 @@ func (l *TicketUserLogicImpl) VerifyTicketUser(ctx context.Context, UserId int64
 	ids := utils.Distinct(TicketUserIds)
 	count, err := l.repo.CountValidTicketUserByIds(ctx, UserId, ids)
 	if err != nil {
-		return fmt.Errorf("校验购票人归属（用户 %d）: %w", UserId, err)
+		return err
 	}
 	if count != int64(len(ids)) {
 		return errorx.ErrTicketUserNotFound

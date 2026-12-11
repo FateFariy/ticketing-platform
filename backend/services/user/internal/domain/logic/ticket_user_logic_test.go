@@ -6,6 +6,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/swiftbit/ticketing-platform/services/user/internal/domain/adapter"
 	"github.com/swiftbit/ticketing-platform/services/user/internal/domain/model/entity"
 	errorx "github.com/swiftbit/ticketing-platform/services/user/internal/error"
 )
@@ -31,6 +32,8 @@ type fakeTicketRepo struct {
 	countErr   error
 	countCalls int
 }
+
+var _ adapter.UserRepository = (*fakeTicketRepo)(nil)
 
 // newFakeTicketRepo 构造 ID 从 1000 起的假仓储，模拟仓储负责生成雪花 ID。
 func newFakeTicketRepo() *fakeTicketRepo {
@@ -87,17 +90,16 @@ func (f *fakeTicketRepo) SelectTicketUsersByUserId(ctx context.Context, UserId i
 	return out, nil
 }
 
-func (f *fakeTicketRepo) DeleteTicketUserById(ctx context.Context, TicketUserId int64) error {
+func (f *fakeTicketRepo) DeleteTicketUserById(ctx context.Context, UserId, TicketUserId int64) error {
 	if f.deleteErr != nil {
 		return f.deleteErr
 	}
-	for _, list := range f.users {
-		for _, ticketUser := range list {
-			if ticketUser.ID == TicketUserId && !f.deleted[TicketUserId] {
-				f.deleted[TicketUserId] = true
-				f.deletedIDs = append(f.deletedIDs, TicketUserId)
-				return nil
-			}
+	// 归属条件由仓储强制：只在该用户名下的记录中查找，找不到即视为不存在
+	for _, ticketUser := range f.users[UserId] {
+		if ticketUser.ID == TicketUserId && !f.deleted[TicketUserId] {
+			f.deleted[TicketUserId] = true
+			f.deletedIDs = append(f.deletedIDs, TicketUserId)
+			return nil
 		}
 	}
 	return errorx.ErrTicketUserNotFound
@@ -186,9 +188,41 @@ func TestTicketUser_Delete_NotFound(t *testing.T) {
 	repo := newFakeTicketRepo()
 	instance := NewTicketUserLogicImpl(repo)
 
-	err := instance.Delete(context.Background(), 404)
+	err := instance.Delete(context.Background(), 1, 404)
 	if !errors.Is(err, errorx.ErrTicketUserNotFound) {
 		t.Fatalf("err = %v, want ErrTicketUserNotFound", err)
+	}
+}
+
+// TestTicketUser_Delete_OthersTicketUser 验证用户 A 删除属于用户 B 的购票人返回 2009，且 B 的记录保持有效
+func TestTicketUser_Delete_OthersTicketUser(t *testing.T) {
+	repo := newFakeTicketRepo()
+	repo.seed(2, 21, false)
+	instance := NewTicketUserLogicImpl(repo)
+
+	err := instance.Delete(context.Background(), 1, 21)
+	if !errors.Is(err, errorx.ErrTicketUserNotFound) {
+		t.Fatalf("err = %v, want ErrTicketUserNotFound", err)
+	}
+	if repo.deleted[21] {
+		t.Fatal("用户 B 的购票人不应被删除")
+	}
+	if len(repo.deletedIDs) != 0 {
+		t.Fatalf("deletedIDs = %v, want 空", repo.deletedIDs)
+	}
+}
+
+// TestTicketUser_Delete_OwnTicketUser 验证用户只能删除本人购票人，删除后记录标记为已删除
+func TestTicketUser_Delete_OwnTicketUser(t *testing.T) {
+	repo := newFakeTicketRepo()
+	repo.seed(1, 11, false)
+	instance := NewTicketUserLogicImpl(repo)
+
+	if err := instance.Delete(context.Background(), 1, 11); err != nil {
+		t.Fatalf("Delete: %v", err)
+	}
+	if !slices.Equal(repo.deletedIDs, []int64{11}) {
+		t.Fatalf("deletedIDs = %v, want [11]", repo.deletedIDs)
 	}
 }
 

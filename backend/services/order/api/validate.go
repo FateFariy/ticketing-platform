@@ -10,9 +10,9 @@ const (
 	maxSeatsPerOrder      int64 = 6
 )
 
-// Validate 校验创建订单参数：购买方式、座位/随机分配数量约束、购票人与 userId
+// Validate 校验创建订单参数：购买方式、座位/随机分配数量约束与购票人
 func (r *CreateOrderReq) Validate() error {
-	if r.UserId <= 0 || r.ProgramId <= 0 || r.TicketCategoryId <= 0 {
+	if r.ProgramId <= 0 || r.TicketCategoryId <= 0 {
 		return common.ErrInvalidParam
 	}
 	if r.Type != purchaseTypeSpecified && r.Type != purchaseTypeRandom {
@@ -32,7 +32,7 @@ func (r *CreateOrderReq) Validate() error {
 
 // Validate 校验列表参数
 func (r *ListOrdersReq) Validate() error {
-	if r.UserId <= 0 || r.Page <= 0 {
+	if r.Page <= 0 {
 		return common.ErrInvalidParam
 	}
 	return nil
@@ -40,7 +40,7 @@ func (r *ListOrdersReq) Validate() error {
 
 // Validate 校验详情参数
 func (r *GetOrderReq) Validate() error {
-	if r.OrderNo <= 0 || r.UserId <= 0 {
+	if r.OrderNo <= 0 {
 		return common.ErrInvalidParam
 	}
 	return nil
@@ -64,7 +64,7 @@ func (r *CancelOrderReq) Validate() error {
 
 // Validate 校验主动退款参数
 func (r *RefundOrderReq) Validate() error {
-	if r.OrderNo <= 0 || r.UserId <= 0 {
+	if r.OrderNo <= 0 {
 		return common.ErrInvalidParam
 	}
 	return nil

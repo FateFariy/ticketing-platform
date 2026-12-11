@@ -37,8 +37,8 @@ type TicketUserLogic interface {
 	// List 列出用户名下未删除的购票人
 	List(ctx context.Context, UserId int64) ([]*entity.TicketUser, error)
 
-	// Delete 逻辑删除购票人；不存在返回 ErrTicketUserNotFound
-	Delete(ctx context.Context, TicketUserId int64) error
+	// Delete 按归属用户逻辑删除购票人；不存在、已删除或不属于该用户返回 ErrTicketUserNotFound
+	Delete(ctx context.Context, UserId, TicketUserId int64) error
 
 	// VerifyTicketUser 校验购票人集合全部归属该用户且有效；空列表返回 ErrParamInvalid，数量不足返回 ErrTicketUserNotFound
 	VerifyTicketUser(ctx context.Context, UserId int64, TicketUserIds []int64) error

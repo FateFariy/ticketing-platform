@@ -19,8 +19,8 @@ type HTTPServer interface {
 	// Logout 用户登出
 	Logout(ctx context.Context, req *LogoutReq) error
 
-	// GetUser 查询用户
-	GetUser(ctx context.Context, req *GetUserReq) (*GetUserResp, error)
+	// GetUser 查询当前登录用户信息
+	GetUser(ctx context.Context) (*GetUserResp, error)
 
 	// UpdatePassword 修改密码
 	UpdatePassword(ctx context.Context, req *UpdatePasswordReq) error
@@ -28,8 +28,8 @@ type HTTPServer interface {
 	// AddTicketUser 新增购票人
 	AddTicketUser(ctx context.Context, req *AddTicketUserReq) (*AddTicketUserResp, error)
 
-	// ListTicketUser 购票人列表
-	ListTicketUser(ctx context.Context, req *ListTicketUserReq) (*ListTicketUserResp, error)
+	// ListTicketUser 查询当前登录用户名下购票人列表
+	ListTicketUser(ctx context.Context) (*ListTicketUserResp, error)
 
 	// DeleteTicketUser 删除购票人
 	DeleteTicketUser(ctx context.Context, req *DeleteTicketUserReq) error
@@ -53,9 +53,9 @@ func LoginHandler(srv HTTPServer) http.HandlerFunc { return common.BindHandler(s
 // LogoutHandler POST /user/logout —— 用户登出
 func LogoutHandler(srv HTTPServer) http.HandlerFunc { return common.BindErrHandler(srv.Logout) }
 
-// GetUserHandler POST /user/get/id —— 查询用户
+// GetUserHandler GET /users/me —— 当前登录用户信息，无请求参数
 func GetUserHandler(srv HTTPServer) http.HandlerFunc {
-	return common.BindHandler(srv.GetUser)
+	return common.BindNoReqHandler(srv.GetUser)
 }
 
 // UpdatePasswordHandler POST /user/update/password —— 修改登录密码
@@ -68,9 +68,9 @@ func AddTicketUserHandler(srv HTTPServer) http.HandlerFunc {
 	return common.BindHandler(srv.AddTicketUser)
 }
 
-// ListTicketUserHandler POST /ticket/user/list —— 购票人列表
+// ListTicketUserHandler GET /ticket-users —— 当前登录用户购票人列表，无请求参数
 func ListTicketUserHandler(srv HTTPServer) http.HandlerFunc {
-	return common.BindHandler(srv.ListTicketUser)
+	return common.BindNoReqHandler(srv.ListTicketUser)
 }
 
 // DeleteTicketUserHandler POST /ticket/user/delete —— 删除购票人

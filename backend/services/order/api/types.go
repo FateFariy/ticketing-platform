@@ -3,9 +3,8 @@ package api
 
 import "github.com/swiftbit/ticketing-platform/pkg/common"
 
-// CreateOrderReq 创建订单请求
+// CreateOrderReq 创建订单请求，用户标识取自身份上下文
 type CreateOrderReq struct {
-	UserId           int64          `json:"userId"`
 	ProgramId        int64          `json:"programId"`
 	TicketCategoryId int64          `json:"ticketCategoryId"`
 	Type             int32          `json:"type"` // 1 指定座位 2 随机分配（count 固定 1）
@@ -22,9 +21,8 @@ type CreateOrderResp struct {
 	OrderPrice common.Decimal `json:"orderPrice"`
 }
 
-// ListOrdersReq 订单列表请求
+// ListOrdersReq 订单列表请求，用户标识取自身份上下文
 type ListOrdersReq struct {
-	UserId   int64 `form:"userId"`
 	Status   int32 `form:"status,default=-1"`   // -1 表示全部状态
 	PageSize int32 `form:"pageSize,default=20"` // 每页条数，默认 20，上限 50
 	Page     int32 `form:"page,default=1"`      // 页码，从 1 开始，默认 1
@@ -45,10 +43,9 @@ type ListOrdersResp struct {
 	List []*OrderItem `json:"list"`
 }
 
-// GetOrderReq 订单详情请求
+// GetOrderReq 订单详情请求，用户标识取自身份上下文
 type GetOrderReq struct {
 	OrderNo int64 `path:"orderNo"`
-	UserId  int64 `form:"userId"`
 }
 
 // OrderTicketItem 订单座位明细条目
@@ -81,10 +78,9 @@ type PayOrderResp struct {
 	PayUrl string `json:"payUrl"`
 }
 
-// CancelOrderReq 取消订单请求
+// CancelOrderReq 取消订单请求，用户标识取自身份上下文
 type CancelOrderReq struct {
 	OrderNo int64 `path:"orderNo"`
-	UserId  int64 `json:"userId,optional"`
 }
 
 // CancelOrderResp 取消订单响应
@@ -92,10 +88,9 @@ type CancelOrderResp struct {
 	OrderNo int64 `json:"orderNo"`
 }
 
-// RefundOrderReq 主动退款请求
+// RefundOrderReq 主动退款请求，用户标识取自身份上下文
 type RefundOrderReq struct {
 	OrderNo int64 `path:"orderNo"`
-	UserId  int64 `json:"userId"`
 }
 
 // RefundOrderResp 主动退款响应

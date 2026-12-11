@@ -4,6 +4,7 @@ package handler
 import (
 	"context"
 
+	"github.com/swiftbit/ticketing-platform/pkg/auth"
 	"github.com/swiftbit/ticketing-platform/pkg/utils"
 	"github.com/swiftbit/ticketing-platform/services/order/api"
 	"github.com/swiftbit/ticketing-platform/services/order/internal/domain/logic"
@@ -24,10 +25,11 @@ func NewOrderService(orderLogic logic.TicketOrderLogic) *OrderService {
 	return &OrderService{orderLogic: orderLogic}
 }
 
-// CreateOrder 创建订单
+// CreateOrder 创建订单，用户标识取自鉴权上下文
 func (s *OrderService) CreateOrder(ctx context.Context, req *api.CreateOrderReq) (*api.CreateOrderResp, error) {
+	userId, _ := auth.UserIdFrom(ctx)
 	order, err := s.orderLogic.CreateOrder(ctx, &vo.OrderCommand{
-		UserId:           req.UserId,
+		UserId:           userId,
 		ProgramId:        req.ProgramId,
 		TicketCategoryId: req.TicketCategoryId,
 		Type:             enum.SeatSelectType(req.Type),
@@ -44,18 +46,20 @@ func (s *OrderService) CreateOrder(ctx context.Context, req *api.CreateOrderReq)
 	}, nil
 }
 
-// ListOrders 查询订单列表
+// ListOrders 查询当前登录用户的订单列表
 func (s *OrderService) ListOrders(ctx context.Context, req *api.ListOrdersReq) (*api.ListOrdersResp, error) {
-	orders, err := s.orderLogic.ListOrders(ctx, req.UserId, req.Status, req.Page, req.PageSize)
+	userId, _ := auth.UserIdFrom(ctx)
+	orders, err := s.orderLogic.ListOrders(ctx, userId, req.Status, req.Page, req.PageSize)
 	if err != nil {
 		return nil, err
 	}
 	return &api.ListOrdersResp{List: utils.Map(orders, toOrderItem)}, nil
 }
 
-// GetOrder 查询订单详情
+// GetOrder 查询当前登录用户的订单详情
 func (s *OrderService) GetOrder(ctx context.Context, req *api.GetOrderReq) (*api.OrderResp, error) {
-	order, err := s.orderLogic.GetOrder(ctx, req.OrderNo, req.UserId)
+	userId, _ := auth.UserIdFrom(ctx)
+	order, err := s.orderLogic.GetOrder(ctx, req.OrderNo, userId)
 	if err != nil {
 		return nil, err
 	}
@@ -68,26 +72,29 @@ func (s *OrderService) GetOrder(ctx context.Context, req *api.GetOrderReq) (*api
 	}, nil
 }
 
-// PayOrder 调 pay 发起支付，返回支付链接
+// PayOrder 调 pay 发起支付，返回支付链接；归属按上下文用户校验
 func (s *OrderService) PayOrder(ctx context.Context, req *api.PayOrderReq) (*api.PayOrderResp, error) {
-	payUrl, err := s.orderLogic.PayOrder(ctx, req.OrderNo, req.Channel)
+	userId, _ := auth.UserIdFrom(ctx)
+	payUrl, err := s.orderLogic.PayOrder(ctx, req.OrderNo, userId, req.Channel)
 	if err != nil {
 		return nil, err
 	}
 	return &api.PayOrderResp{PayUrl: payUrl}, nil
 }
 
-// CancelOrder 取消订单
+// CancelOrder 取消当前登录用户的订单
 func (s *OrderService) CancelOrder(ctx context.Context, req *api.CancelOrderReq) (*api.CancelOrderResp, error) {
-	if err := s.orderLogic.CancelOrder(ctx, req.OrderNo); err != nil {
+	userId, _ := auth.UserIdFrom(ctx)
+	if err := s.orderLogic.CancelOrderByUser(ctx, req.OrderNo, userId); err != nil {
 		return nil, err
 	}
 	return &api.CancelOrderResp{OrderNo: req.OrderNo}, nil
 }
 
-// RefundOrder 主动退款
+// RefundOrder 对当前登录用户的订单主动退款
 func (s *OrderService) RefundOrder(ctx context.Context, req *api.RefundOrderReq) (*api.RefundOrderResp, error) {
-	if err := s.orderLogic.RefundOrder(ctx, req.OrderNo, req.UserId); err != nil {
+	userId, _ := auth.UserIdFrom(ctx)
+	if err := s.orderLogic.RefundOrder(ctx, req.OrderNo, userId); err != nil {
 		return nil, err
 	}
 	return &api.RefundOrderResp{OrderNo: req.OrderNo}, nil

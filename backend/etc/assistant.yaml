@@ -23,6 +23,10 @@ Grpc:
   UserAddr: "127.0.0.1:9881"
   OrderAddr: "127.0.0.1:9883"
 
+# 必须与 user 服务签发密钥一致，生产由环境变量注入
+Auth:
+  Secret: "ticket-user-jwt-secret"
+
 LLM:
   Provider: openai # openai | ark
   Model: qwen3-max

@@ -8,6 +8,7 @@ import (
 	"github.com/zeromicro/go-zero/rest"
 	"google.golang.org/grpc"
 
+	"github.com/swiftbit/ticketing-platform/pkg/auth"
 	pb "github.com/swiftbit/ticketing-platform/pkg/grpc/gen/order"
 	"github.com/swiftbit/ticketing-platform/pkg/infra"
 	cachepkg "github.com/swiftbit/ticketing-platform/pkg/infra/cache"
@@ -31,6 +32,9 @@ const programLimitCacheName = "order-limit-cache" // 限购阈值缓存实例名
 
 // Build 装配 order 服务依赖：配置校验、存储、下游、领域用例与 HTTP/gRPC 入站；任何依赖失败都返回 error（fail-fast）
 func Build(c *config.Config) (*infra.Server, error) {
+	if err := auth.ValidateSecret(c.Auth.Secret); err != nil {
+		return nil, fmt.Errorf("鉴权密钥配置非法: %w", err)
+	}
 	logx.Infof("[order] 配置加载完成")
 
 	db := infra.NewMySQL(c.Mysql)
@@ -124,7 +128,7 @@ func Build(c *config.Config) (*infra.Server, error) {
 	apiImpl := handler.NewOrderService(orderLogic)
 
 	httpSrv := infra.NewHTTPServer(c.Http, func(s *rest.Server) {
-		api.RegisterHandlers(s, apiImpl)
+		api.RegisterHandlers(s, apiImpl, c.Auth.Secret)
 	})
 	rpcSrv := infra.NewRPCServer(c.Rpc, func(g *grpc.Server) {
 		pb.RegisterOrderServer(g, orderrpc.NewOrderRpcServer(orderLogic))

@@ -57,7 +57,7 @@ func (f *fakeInfoRepo) SelectTicketUsersByUserId(ctx context.Context, UserId int
 	return nil, nil
 }
 
-func (f *fakeInfoRepo) DeleteTicketUserById(ctx context.Context, TicketUserId int64) error {
+func (f *fakeInfoRepo) DeleteTicketUserById(ctx context.Context, UserId, TicketUserId int64) error {
 	return nil
 }
 

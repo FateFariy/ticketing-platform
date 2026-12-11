@@ -175,14 +175,35 @@ func TestDeleteTicketUserById_NotAffected(t *testing.T) {
 	db, mock := newTestDB(t)
 	repo := NewUserRepository(infra.NewTxManager(db))
 
-	mock.ExpectExec("UPDATE .ticket_user. SET .+ WHERE id = \\? AND .+ = \\?").
-		// SET 的 deleted 时间戳由 GORM 软删除自动写入，无法预知具体值；随后是 WHERE 的 id 与 deleted 条件
-		WithArgs(sqlmock.AnyArg(), int64(9001), int64(0)).
+	// 断言条件含归属用户：GORM 生成的 SQL 形如 WHERE (id = ? AND user_id = ?) AND deleted = ?
+	mock.ExpectExec("UPDATE .ticket_user. SET .+ WHERE .*id = \\? AND user_id = \\?").
+		// SET 的 deleted 时间戳由 GORM 软删除自动写入，无法预知具体值；随后是 WHERE 的 id、user_id 与 deleted 条件
+		WithArgs(sqlmock.AnyArg(), int64(9001), int64(1001), int64(0)).
 		WillReturnResult(sqlmock.NewResult(0, 0))
 
-	err := repo.DeleteTicketUserById(context.Background(), 9001)
+	err := repo.DeleteTicketUserById(context.Background(), 1001, 9001)
 	if !errors.Is(err, errorx.ErrTicketUserNotFound) {
 		t.Fatalf("期望 ErrTicketUserNotFound，实际: %v", err)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("未满足的 SQL 期望: %v", err)
+	}
+}
+
+// TestDeleteTicketUserById_ScopedByUserId 验证删除条件带归属用户：仅命中归属当前用户的未删除记录，
+// 影响 0 行（含「他人购票人」场景）统一返回 ErrTicketUserNotFound
+func TestDeleteTicketUserById_ScopedByUserId(t *testing.T) {
+	db, mock := newTestDB(t)
+	repo := NewUserRepository(infra.NewTxManager(db))
+
+	// 用户 1 试图删除属于用户 2 的购票人 21：SQL 的 user_id 条件使其命中 0 行
+	mock.ExpectExec("UPDATE .ticket_user. SET .+ WHERE .*id = \\? AND user_id = \\?").
+		WithArgs(sqlmock.AnyArg(), int64(21), int64(1), int64(0)).
+		WillReturnResult(sqlmock.NewResult(0, 0))
+
+	err := repo.DeleteTicketUserById(context.Background(), 1, 21)
+	if !errors.Is(err, errorx.ErrTicketUserNotFound) {
+		t.Fatalf("跨用户删除应返回 ErrTicketUserNotFound，实际: %v", err)
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatalf("未满足的 SQL 期望: %v", err)

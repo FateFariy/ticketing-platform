@@ -27,8 +27,8 @@ type UserRepository interface {
 	// SelectTicketUsersByUserId 列出用户名下未删除的购票人，按 id 升序
 	SelectTicketUsersByUserId(ctx context.Context, UserId int64) ([]*entity.TicketUser, error)
 
-	// DeleteTicketUserById 软删除购票人；不存在返回 ErrTicketUserNotFound
-	DeleteTicketUserById(ctx context.Context, TicketUserId int64) error
+	// DeleteTicketUserById 按归属用户软删除购票人；记录不存在、已删除或不属于该用户返回 ErrTicketUserNotFound
+	DeleteTicketUserById(ctx context.Context, UserId int64, TicketUserId int64) error
 
 	// CountValidTicketUserByIds 统计给定 ID 中归属该 UserId 且未删除的购票人数量
 	CountValidTicketUserByIds(ctx context.Context, UserId int64, TicketUserIds []int64) (int64, error)

@@ -2,7 +2,6 @@ package memory
 
 import (
 	"context"
-	"fmt"
 	"slices"
 	"strings"
 
@@ -352,7 +351,7 @@ func (m *Manager) resolve(ctx context.Context, userId int64, writes []*resolveWr
 			Content:      write.Content,
 		})
 		if err != nil {
-			failures[draftKey(write.Slot, write.Value)] = fmt.Errorf("写入用户偏好 slot=%s value=%s: %w", write.Slot, write.Value, err)
+			failures[draftKey(write.Slot, write.Value)] = err
 		}
 	}
 	for _, target := range plan.deletes {

@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/swiftbit/ticketing-platform/pkg/auth"
 	"github.com/swiftbit/ticketing-platform/pkg/common"
 	"github.com/swiftbit/ticketing-platform/pkg/logx"
 	"github.com/swiftbit/ticketing-platform/pkg/utils"
@@ -33,8 +34,8 @@ func NewAssistantService(l logic.AssistantLogic) *AssistantService {
 
 // GetRun 查询单轮快照
 func (s *AssistantService) GetRun(ctx context.Context, req *api.GetRunReq) (*api.RunResp, error) {
-	userId, _ := IdentityFrom(ctx)
-	if userId == 0 {
+	userId, ok := auth.UserIdFrom(ctx)
+	if !ok {
 		return nil, errorx.ErrIdentityRequired
 	}
 	run, err := s.logic.GetRun(ctx, userId, req.RunId)
@@ -46,8 +47,8 @@ func (s *AssistantService) GetRun(ctx context.Context, req *api.GetRunReq) (*api
 
 // CancelRun 取消运行中的单轮
 func (s *AssistantService) CancelRun(ctx context.Context, req *api.CancelRunReq) (*api.RunResp, error) {
-	userId, _ := IdentityFrom(ctx)
-	if userId == 0 {
+	userId, ok := auth.UserIdFrom(ctx)
+	if !ok {
 		return nil, errorx.ErrIdentityRequired
 	}
 	run, err := s.logic.CancelRun(ctx, userId, req.RunId)
@@ -59,8 +60,8 @@ func (s *AssistantService) CancelRun(ctx context.Context, req *api.CancelRunReq)
 
 // ListMessages 查询会话消息列表
 func (s *AssistantService) ListMessages(ctx context.Context, req *api.MessagesReq) (*api.MessagesResp, error) {
-	userId, _ := IdentityFrom(ctx)
-	if userId == 0 {
+	userId, ok := auth.UserIdFrom(ctx)
+	if !ok {
 		return nil, errorx.ErrIdentityRequired
 	}
 	list, err := s.logic.ListMessages(ctx, userId, req.ConversationId, int(req.Limit))
@@ -80,8 +81,8 @@ func (s *AssistantService) ListMessages(ctx context.Context, req *api.MessagesRe
 
 // ListPreferences 查询当前用户偏好列表，身份只取上下文，返回空数组而非 null
 func (s *AssistantService) ListPreferences(ctx context.Context, req *api.PreferencesReq) (*api.PreferencesResp, error) {
-	userId, _ := IdentityFrom(ctx)
-	if userId == 0 {
+	userId, ok := auth.UserIdFrom(ctx)
+	if !ok {
 		return nil, errorx.ErrIdentityRequired
 	}
 	list, err := s.logic.ListPreferences(ctx, userId, int(req.Limit))
@@ -101,8 +102,8 @@ func (s *AssistantService) ListPreferences(ctx context.Context, req *api.Prefere
 
 // DeletePreference 按偏好 ID 与当前用户归属物理删除单条，0 行视为幂等成功
 func (s *AssistantService) DeletePreference(ctx context.Context, req *api.DeletePreferenceReq) (*api.DeletePreferenceResp, error) {
-	userId, _ := IdentityFrom(ctx)
-	if userId == 0 {
+	userId, ok := auth.UserIdFrom(ctx)
+	if !ok {
 		return nil, errorx.ErrIdentityRequired
 	}
 	deleted, err := s.logic.DeleteUserPreferenceById(ctx, userId, req.PreferenceId)
@@ -133,8 +134,8 @@ const (
 
 // RunStream POST /runs 的 SSE 裸流处理；参数已在 RunStreamHandler 解析，进入流前的错误仍走统一信封
 func (s *AssistantService) RunStream(w http.ResponseWriter, r *http.Request, req *api.RunReq) {
-	userId, _ := IdentityFrom(r.Context())
-	if userId == 0 {
+	userId, ok := auth.UserIdFrom(r.Context())
+	if !ok {
 		common.Error(w, errorx.ErrIdentityRequired)
 		return
 	}

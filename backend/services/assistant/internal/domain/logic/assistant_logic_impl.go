@@ -83,7 +83,7 @@ func (l *assistantLogic) Run(ctx context.Context, emit adapter.Emitter, userId i
 	}
 	rows, err := l.conversationsRepo.UpdateConversationClaim(ctx, conv)
 	if err != nil {
-		return fmt.Errorf("抢占会话 %s 执行权: %w", conversationId, err)
+		return err
 	}
 	if rows == 0 {
 		return errorx.ErrConversationBusy
@@ -92,7 +92,7 @@ func (l *assistantLogic) Run(ctx context.Context, emit adapter.Emitter, userId i
 
 	run := entity.NewAgentRun(l.newId(), conversationId, userId)
 	if err = l.runsRepo.UpsertAgentRun(ctx, run); err != nil {
-		return fmt.Errorf("创建轮次: %w", err)
+		return err
 	}
 
 	l.emitFrame(ctx, emit, &vo.RunStarted{RunId: run.RunId, ConversationId: conversationId})
@@ -160,7 +160,7 @@ func (l *assistantLogic) CancelRun(ctx context.Context, userId int64, runId stri
 func (l *assistantLogic) ListMessages(ctx context.Context, userId int64, conversationId string, limit int) ([]*entity.ConversationTurn, error) {
 	list, err := l.turnsRepo.ListTurnByConversation(ctx, userId, conversationId, limit)
 	if err != nil {
-		return nil, fmt.Errorf("查询会话 %s 轮次: %w", conversationId, err)
+		return nil, err
 	}
 	ascending := make([]*entity.ConversationTurn, 0, len(list))
 	for i := len(list) - 1; i >= 0; i-- {
@@ -176,7 +176,7 @@ func (l *assistantLogic) ListPreferences(ctx context.Context, userId int64, limi
 	}
 	list, err := l.preferences.ListUserPreferenceByUser(ctx, userId, limit)
 	if err != nil {
-		return nil, fmt.Errorf("查询用户 %d 偏好: %w", userId, err)
+		return nil, err
 	}
 	if list == nil {
 		return []*entity.UserPreference{}, nil
@@ -191,7 +191,7 @@ func (l *assistantLogic) DeleteUserPreferenceById(ctx context.Context, userId in
 	}
 	deleted, err := l.preferences.DeleteUserPreferenceById(ctx, userId, preferenceId)
 	if err != nil {
-		return 0, fmt.Errorf("删除用户 %d 偏好 %s: %w", userId, preferenceId, err)
+		return 0, err
 	}
 	return deleted, nil
 }
@@ -201,7 +201,7 @@ func (l *assistantLogic) resolveConversation(ctx context.Context, userId int64, 
 	if conversationId == "" {
 		conv := &entity.Conversation{ConversationId: l.newId(), UserId: userId}
 		if err := l.conversationsRepo.UpsertConversation(ctx, conv); err != nil {
-			return nil, fmt.Errorf("创建会话: %w", err)
+			return nil, err
 		}
 		return conv, nil
 	}
@@ -261,7 +261,7 @@ func (l *assistantLogic) startLeaseTicker(ctx context.Context, conversationId st
 func (l *assistantLogic) loadHistory(ctx context.Context, userId int64, conversationId string) ([]*vo.MessagePair, error) {
 	list, err := l.turnsRepo.ListTurnByConversation(ctx, userId, conversationId, l.historyRounds)
 	if err != nil {
-		return nil, fmt.Errorf("查询会话 %s 历史: %w", conversationId, err)
+		return nil, err
 	}
 	pairs := make([]*vo.MessagePair, 0, len(list))
 	for i := len(list) - 1; i >= 0; i-- {
@@ -283,7 +283,7 @@ func (l *assistantLogic) insertTurn(ctx context.Context, userId int64, conversat
 		Question:       question,
 	}
 	if err := l.turnsRepo.InsertTurn(ctx, turn); err != nil {
-		return nil, fmt.Errorf("写入用户发言: %w", err)
+		return nil, err
 	}
 	return turn, nil
 }

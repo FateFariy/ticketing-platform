@@ -4,6 +4,7 @@ package handler
 import (
 	"context"
 
+	"github.com/swiftbit/ticketing-platform/pkg/auth"
 	"github.com/swiftbit/ticketing-platform/pkg/utils"
 	"github.com/swiftbit/ticketing-platform/services/user/api"
 	"github.com/swiftbit/ticketing-platform/services/user/internal/domain/logic"
@@ -45,9 +46,10 @@ func (s *UserService) Logout(ctx context.Context, req *api.LogoutReq) error {
 	return s.userLogic.Logout(ctx, req.Token)
 }
 
-// GetUser 查询用户
-func (s *UserService) GetUser(ctx context.Context, req *api.GetUserReq) (*api.GetUserResp, error) {
-	info, err := s.userLogic.GetUserById(ctx, req.UserId)
+// GetUser 查询当前登录用户信息
+func (s *UserService) GetUser(ctx context.Context) (*api.GetUserResp, error) {
+	userId, _ := auth.UserIdFrom(ctx)
+	info, err := s.userLogic.GetUserById(ctx, userId)
 	if err != nil {
 		return nil, err
 	}
@@ -62,15 +64,17 @@ func (s *UserService) GetUser(ctx context.Context, req *api.GetUserReq) (*api.Ge
 	}, nil
 }
 
-// UpdatePassword 修改登录密码：无数据体，仅返回错误
+// UpdatePassword 修改当前登录用户的登录密码：无数据体，仅返回错误
 func (s *UserService) UpdatePassword(ctx context.Context, req *api.UpdatePasswordReq) error {
-	return s.userLogic.UpdatePassword(ctx, req.UserId, req.OldPassword, req.NewPassword)
+	userId, _ := auth.UserIdFrom(ctx)
+	return s.userLogic.UpdatePassword(ctx, userId, req.OldPassword, req.NewPassword)
 }
 
-// AddTicketUser 新增购票人
+// AddTicketUser 新增购票人，归属固定为当前登录用户，忽略请求体中的任何用户标识
 func (s *UserService) AddTicketUser(ctx context.Context, req *api.AddTicketUserReq) (*api.AddTicketUserResp, error) {
+	userId, _ := auth.UserIdFrom(ctx)
 	ticketUser := &entity.TicketUser{
-		UserId:   req.UserId,
+		UserId:   userId,
 		RelName:  req.RelName,
 		IdType:   req.IdType,
 		IdNumber: req.IdNumber,
@@ -82,9 +86,10 @@ func (s *UserService) AddTicketUser(ctx context.Context, req *api.AddTicketUserR
 	return &api.AddTicketUserResp{ID: id}, nil
 }
 
-// ListTicketUser 购票人列表
-func (s *UserService) ListTicketUser(ctx context.Context, req *api.ListTicketUserReq) (*api.ListTicketUserResp, error) {
-	list, err := s.userLogic.List(ctx, req.UserId)
+// ListTicketUser 查询当前登录用户名下购票人列表
+func (s *UserService) ListTicketUser(ctx context.Context) (*api.ListTicketUserResp, error) {
+	userId, _ := auth.UserIdFrom(ctx)
+	list, err := s.userLogic.List(ctx, userId)
 	if err != nil {
 		return nil, err
 	}
@@ -101,24 +106,28 @@ func (s *UserService) ListTicketUser(ctx context.Context, req *api.ListTicketUse
 	return &api.ListTicketUserResp{List: items}, nil
 }
 
-// DeleteTicketUser 删除购票人
+// DeleteTicketUser 删除当前登录用户名下的购票人
 func (s *UserService) DeleteTicketUser(ctx context.Context, req *api.DeleteTicketUserReq) error {
-	return s.userLogic.Delete(ctx, req.TicketUserId)
+	userId, _ := auth.UserIdFrom(ctx)
+	return s.userLogic.Delete(ctx, userId, req.TicketUserId)
 }
 
-// AddWishlist 添加节目收藏
+// AddWishlist 为当前登录用户添加节目收藏
 func (s *UserService) AddWishlist(ctx context.Context, req *api.AddWishlistReq) error {
-	return s.userLogic.AddWishlist(ctx, &entity.Wishlist{UserId: req.UserId, ProgramId: req.ProgramId})
+	userId, _ := auth.UserIdFrom(ctx)
+	return s.userLogic.AddWishlist(ctx, &entity.Wishlist{UserId: userId, ProgramId: req.ProgramId})
 }
 
-// DeleteWishlist 取消节目收藏
+// DeleteWishlist 取消当前登录用户对节目的收藏
 func (s *UserService) DeleteWishlist(ctx context.Context, req *api.DeleteWishlistReq) error {
-	return s.userLogic.DeleteWishlist(ctx, req.UserId, req.ProgramId)
+	userId, _ := auth.UserIdFrom(ctx)
+	return s.userLogic.DeleteWishlist(ctx, userId, req.ProgramId)
 }
 
-// ListWishlist 查询收藏节目清单，只返回 programId
+// ListWishlist 查询当前登录用户的收藏节目清单，只返回 programId
 func (s *UserService) ListWishlist(ctx context.Context, req *api.ListWishlistReq) (*api.ListWishlistResp, error) {
-	list, err := s.userLogic.ListWishlist(ctx, req.UserId, req.Limit)
+	userId, _ := auth.UserIdFrom(ctx)
+	list, err := s.userLogic.ListWishlist(ctx, userId, req.Limit)
 	if err != nil {
 		return nil, err
 	}

@@ -782,7 +782,7 @@ func TestPayOrder(t *testing.T) {
 
 	d := newTestLogic(t)
 	order := createSample(t, d)
-	payUrl, err := d.logic.PayOrder(ctx, order.Order.OrderNo, "mock")
+	payUrl, err := d.logic.PayOrder(ctx, order.Order.OrderNo, 12, "mock")
 	if err != nil {
 		t.Fatalf("发起支付失败: %v", err)
 	}
@@ -808,7 +808,7 @@ func TestPayOrder(t *testing.T) {
 		if err := d.logic.PayNotify(ctx, orderNo); err != nil {
 			t.Fatalf("支付回调失败: %v", err)
 		}
-		if _, err := d.logic.PayOrder(ctx, orderNo, "mock"); !errors.Is(err, errorx.ErrOrderStatusInvalid) {
+		if _, err := d.logic.PayOrder(ctx, orderNo, 12, "mock"); !errors.Is(err, errorx.ErrOrderStatusInvalid) {
 			t.Errorf("已支付订单发起支付应返回 4003，实际 %v", err)
 		}
 		if d.pay.calls != 0 || d.repo.channelCalls != 0 {
@@ -822,7 +822,7 @@ func TestPayOrder(t *testing.T) {
 		if err := d.logic.CancelOrder(ctx, orderNo); err != nil {
 			t.Fatalf("取消失败: %v", err)
 		}
-		if _, err := d.logic.PayOrder(ctx, orderNo, "mock"); !errors.Is(err, errorx.ErrOrderStatusInvalid) {
+		if _, err := d.logic.PayOrder(ctx, orderNo, 12, "mock"); !errors.Is(err, errorx.ErrOrderStatusInvalid) {
 			t.Errorf("已取消订单发起支付应返回 4003，实际 %v", err)
 		}
 		if d.pay.calls != 0 {
@@ -834,7 +834,7 @@ func TestPayOrder(t *testing.T) {
 		d := newTestLogic(t)
 		orderNo := createSample(t, d).Order.OrderNo
 		d.pay.err = errors.New("unreachable")
-		if _, err := d.logic.PayOrder(ctx, orderNo, "mock"); err == nil {
+		if _, err := d.logic.PayOrder(ctx, orderNo, 12, "mock"); err == nil {
 			t.Error("支付服务不可达应返回错误")
 		}
 		if d.repo.channelCalls != 1 || d.repo.orders[orderNo].PayChannel != "mock" {
@@ -875,11 +875,69 @@ func TestCancelOrder(t *testing.T) {
 	}
 }
 
+// TestOrderOwnership 覆盖按上下文用户校验归属：越权取消与越权支付均返回 4001 且不产生副作用，
+// 系统取消路径仍按订单号直接取消
+func TestOrderOwnership(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("取消他人订单被拒绝", func(t *testing.T) {
+		d := newTestLogic(t)
+		orderNo := createSample(t, d).Order.OrderNo
+		if err := d.logic.CancelOrderByUser(ctx, orderNo, 13); !errors.Is(err, errorx.ErrOrderNotFound) {
+			t.Fatalf("取消他人订单应返回 4001，实际 %v", err)
+		}
+		if got := d.repo.orders[orderNo].OrderStatus; got != enum.OrderStatusNoPay {
+			t.Errorf("越权取消不应改变订单状态，实际 %d", got)
+		}
+		if d.inventory.releaseCalls != 0 || countOutboxType(d, enum.MsgTypeOrderCancelled) != 0 {
+			t.Errorf("越权取消不应释放座位或写入取消任务, release=%d cancelled=%d",
+				d.inventory.releaseCalls, countOutboxType(d, enum.MsgTypeOrderCancelled))
+		}
+		if err := d.logic.CancelOrderByUser(ctx, orderNo, 12); err != nil {
+			t.Fatalf("本人取消应成功，实际 %v", err)
+		}
+		if got := d.repo.orders[orderNo].OrderStatus; got != enum.OrderStatusCancelled {
+			t.Errorf("本人取消应流转为已取消，实际 %d", got)
+		}
+	})
+
+	t.Run("对他人订单发起支付被拒绝", func(t *testing.T) {
+		d := newTestLogic(t)
+		orderNo := createSample(t, d).Order.OrderNo
+		if _, err := d.logic.PayOrder(ctx, orderNo, 13, "mock"); !errors.Is(err, errorx.ErrOrderNotFound) {
+			t.Fatalf("对他人订单发起支付应返回 4001，实际 %v", err)
+		}
+		if d.repo.channelCalls != 0 || d.pay.calls != 0 {
+			t.Errorf("越权支付不应写渠道或调用 pay, channel=%d pay=%d", d.repo.channelCalls, d.pay.calls)
+		}
+		if got := d.repo.orders[orderNo].PayChannel; got != "" {
+			t.Errorf("越权支付不应改变渠道，实际 %q", got)
+		}
+		if got := d.repo.orders[orderNo].OrderStatus; got != enum.OrderStatusNoPay {
+			t.Errorf("越权支付不应改变订单状态，实际 %d", got)
+		}
+	})
+
+	t.Run("系统取消路径按订单号直接取消", func(t *testing.T) {
+		d := newTestLogic(t)
+		orderNo := createSample(t, d).Order.OrderNo
+		if err := d.logic.CancelOrder(ctx, orderNo); err != nil {
+			t.Fatalf("系统取消路径应成功，实际 %v", err)
+		}
+		if got := d.repo.orders[orderNo].OrderStatus; got != enum.OrderStatusCancelled {
+			t.Errorf("系统取消应流转为已取消，实际 %d", got)
+		}
+		if d.inventory.releaseCalls != 1 {
+			t.Errorf("系统取消应释放座位一次，实际 %d", d.inventory.releaseCalls)
+		}
+	})
+}
+
 // payToPayed 先发起支付持久化渠道，再经回调推进为已支付
 func payToPayed(t *testing.T, d *testDeps, orderNo int64) {
 	t.Helper()
 	ctx := context.Background()
-	if _, err := d.logic.PayOrder(ctx, orderNo, "mock"); err != nil {
+	if _, err := d.logic.PayOrder(ctx, orderNo, 12, "mock"); err != nil {
 		t.Fatalf("发起支付失败: %v", err)
 	}
 	if err := d.logic.PayNotify(ctx, orderNo); err != nil {
@@ -894,7 +952,7 @@ func TestCancelOrderClosesPay(t *testing.T) {
 	t.Run("渠道非空写入支付取消任务", func(t *testing.T) {
 		d := newTestLogic(t)
 		orderNo := createSample(t, d).Order.OrderNo
-		if _, err := d.logic.PayOrder(ctx, orderNo, "mock"); err != nil {
+		if _, err := d.logic.PayOrder(ctx, orderNo, 12, "mock"); err != nil {
 			t.Fatalf("发起支付失败: %v", err)
 		}
 		if err := d.logic.CancelOrder(ctx, orderNo); err != nil {
@@ -924,7 +982,7 @@ func TestCancelOrderClosesPay(t *testing.T) {
 	t.Run("关单失败不影响取消", func(t *testing.T) {
 		d := newTestLogic(t)
 		orderNo := createSample(t, d).Order.OrderNo
-		if _, err := d.logic.PayOrder(ctx, orderNo, "mock"); err != nil {
+		if _, err := d.logic.PayOrder(ctx, orderNo, 12, "mock"); err != nil {
 			t.Fatalf("发起支付失败: %v", err)
 		}
 		d.pay.cancelErr = errors.New("pay 不可用")
@@ -1145,7 +1203,7 @@ func TestRefundCancelled(t *testing.T) {
 	t.Run("渠道非空写入退款任务再流转", func(t *testing.T) {
 		d := newTestLogic(t)
 		orderNo := createSample(t, d).Order.OrderNo
-		if _, err := d.logic.PayOrder(ctx, orderNo, "mock"); err != nil {
+		if _, err := d.logic.PayOrder(ctx, orderNo, 12, "mock"); err != nil {
 			t.Fatalf("发起支付失败: %v", err)
 		}
 		if err := d.logic.CancelOrder(ctx, orderNo); err != nil {
@@ -1169,7 +1227,7 @@ func TestRefundCancelled(t *testing.T) {
 	t.Run("退款失败仍流转并保留任务重试", func(t *testing.T) {
 		d := newTestLogic(t)
 		orderNo := createSample(t, d).Order.OrderNo
-		if _, err := d.logic.PayOrder(ctx, orderNo, "mock"); err != nil {
+		if _, err := d.logic.PayOrder(ctx, orderNo, 12, "mock"); err != nil {
 			t.Fatalf("发起支付失败: %v", err)
 		}
 		if err := d.logic.CancelOrder(ctx, orderNo); err != nil {
@@ -1228,7 +1286,7 @@ func TestPayNotify(t *testing.T) {
 
 	d2 := newTestLogic(t)
 	order2 := createSample(t, d2)
-	if _, err := d2.logic.PayOrder(ctx, order2.Order.OrderNo, "mock"); err != nil {
+	if _, err := d2.logic.PayOrder(ctx, order2.Order.OrderNo, 12, "mock"); err != nil {
 		t.Fatalf("发起支付失败: %v", err)
 	}
 	if err := d2.logic.CancelOrder(ctx, order2.Order.OrderNo); err != nil {
@@ -1288,7 +1346,7 @@ func TestPayNotifyCancelRace(t *testing.T) {
 	t.Run("取消先落库", func(t *testing.T) {
 		d := newTestLogic(t)
 		orderNo := createSample(t, d).Order.OrderNo
-		if _, err := d.logic.PayOrder(ctx, orderNo, "mock"); err != nil {
+		if _, err := d.logic.PayOrder(ctx, orderNo, 12, "mock"); err != nil {
 			t.Fatalf("发起支付失败: %v", err)
 		}
 		if err := d.logic.CancelOrder(ctx, orderNo); err != nil {
@@ -1325,7 +1383,7 @@ func TestPayNotifyCancelRace(t *testing.T) {
 	t.Run("回调未命中且取消胜出", func(t *testing.T) {
 		d := newTestLogic(t)
 		orderNo := createSample(t, d).Order.OrderNo
-		if _, err := d.logic.PayOrder(ctx, orderNo, "mock"); err != nil {
+		if _, err := d.logic.PayOrder(ctx, orderNo, 12, "mock"); err != nil {
 			t.Fatalf("发起支付失败: %v", err)
 		}
 		d.repo.casMissOnce = true

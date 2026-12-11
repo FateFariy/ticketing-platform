@@ -9,6 +9,7 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 	"golang.org/x/crypto/bcrypt"
 
+	"github.com/swiftbit/ticketing-platform/pkg/auth"
 	"github.com/swiftbit/ticketing-platform/services/user/internal/domain/adapter"
 	"github.com/swiftbit/ticketing-platform/services/user/internal/domain/model/entity"
 	"github.com/swiftbit/ticketing-platform/services/user/internal/domain/model/vo"
@@ -27,12 +28,6 @@ type UserAuthLogicImpl struct {
 	store  adapter.LoginStateStore
 	secret string
 	ttl    time.Duration
-}
-
-// userClaims JWT 载荷：用户 ID 与标准签发/过期时间
-type userClaims struct {
-	UserId int64 `json:"userId"` // 用户 ID
-	jwt.RegisteredClaims
 }
 
 // 编译期断言：实现认证角色接口
@@ -59,10 +54,7 @@ func (l *UserAuthLogicImpl) Register(ctx context.Context, mobile, name, password
 		Password: string(hash),
 	}
 	if err = l.repo.InsertUser(ctx, u); err != nil {
-		if errors.Is(err, errorx.ErrUserExist) {
-			return 0, errorx.ErrUserExist
-		}
-		return 0, fmt.Errorf("注册用户 %s: %w", mobile, err)
+		return 0, err
 	}
 	return u.UserId, nil
 }
@@ -82,7 +74,7 @@ func (l *UserAuthLogicImpl) Login(ctx context.Context, mobile, password string) 
 		if errors.Is(err, errorx.ErrUserNotFound) {
 			return nil, errorx.ErrMobileOrPwdInvalid
 		}
-		return nil, fmt.Errorf("登录查询用户 %s: %w", mobile, err)
+		return nil, err
 	}
 
 	if err = bcrypt.CompareHashAndPassword([]byte(u.Password), []byte(password)); err != nil {
@@ -93,7 +85,7 @@ func (l *UserAuthLogicImpl) Login(ctx context.Context, mobile, password string) 
 	_ = l.store.ClearLoginError(ctx, mobile)
 
 	now := time.Now()
-	claims := userClaims{
+	claims := auth.Claims{
 		UserId: u.UserId,
 		RegisteredClaims: jwt.RegisteredClaims{
 			IssuedAt:  jwt.NewNumericDate(now),
@@ -111,9 +103,10 @@ func (l *UserAuthLogicImpl) Login(ctx context.Context, mobile, password string) 
 	return &vo.LoginResult{UserId: u.UserId, Token: token}, nil
 }
 
-// Logout 登出：仅接受 HS256 签名；解析失败返回 ErrTokenInvalid，已过期返回 ErrTokenExpire；校验通过后删除该用户的登录态
+// Logout 登出：载荷结构与签发端共用 auth.Claims，仅接受 HS256 签名；解析失败返回 ErrTokenInvalid，
+// 已过期返回 ErrTokenExpire；校验通过后删除该用户的登录态
 func (l *UserAuthLogicImpl) Logout(ctx context.Context, token string) error {
-	claims := &userClaims{}
+	claims := &auth.Claims{}
 	parsed, err := jwt.ParseWithClaims(token, claims, func(t *jwt.Token) (any, error) {
 		if t.Method.Alg() != jwt.SigningMethodHS256.Alg() {
 			return nil, errorx.ErrTokenInvalid

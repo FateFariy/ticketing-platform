@@ -43,7 +43,7 @@ func (t *TagNormalizeImpl) NormalizeTags(ctx context.Context, dimension enum.Tag
 	}
 	catalog, err := t.dictionary.ListTagValues(ctx, dimension)
 	if err != nil {
-		return nil, fmt.Errorf("读取标签字典 %s: %w", dimension, err)
+		return nil, err
 	}
 	candidates := make([][]string, 0, len(values))
 	for _, value := range values {

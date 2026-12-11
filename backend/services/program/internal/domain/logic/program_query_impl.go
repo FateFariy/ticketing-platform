@@ -32,7 +32,7 @@ func NewProgramQueryImpl(repo adapter.ProgramRepository, remainStore adapter.Sea
 func (s *ProgramQueryImpl) SearchPrograms(ctx context.Context, q *vo.ProgramQuery) ([]*aggregate.Program, int64, error) {
 	programs, total, err := s.repo.SearchPrograms(ctx, q)
 	if err != nil {
-		return nil, 0, fmt.Errorf("检索节目: %w", err)
+		return nil, 0, err
 	}
 	if len(programs) == 0 {
 		return []*aggregate.Program{}, total, nil
@@ -50,7 +50,7 @@ func (s *ProgramQueryImpl) SearchPrograms(ctx context.Context, q *vo.ProgramQuer
 		if len(programCategories) > 0 {
 			remains, err = s.remainSnapshot(ctx, program.ID, programCategories)
 			if err != nil {
-				return nil, 0, fmt.Errorf("读取节目 %d 余量快照: %w", program.ID, err)
+				return nil, 0, err
 			}
 		}
 		result = append(result, s.toAggregate(program, shows[program.ID], programCategories, remains))
@@ -67,7 +67,7 @@ func (s *ProgramQueryImpl) ListPrograms(ctx context.Context, programIds []int64)
 
 	programs, err := s.repo.ListProgramsByIds(ctx, ids)
 	if err != nil {
-		return nil, fmt.Errorf("按 ID 批量取回节目: %w", err)
+		return nil, err
 	}
 	shows, categories, err := s.loadProjections(ctx, programs)
 	if err != nil {
@@ -115,7 +115,7 @@ func (s *ProgramQueryImpl) Remain(ctx context.Context, programId, ticketCategory
 
 	remain, err := s.remainStore.Remain(ctx, programId, ticketCategoryId)
 	if err != nil {
-		return 0, fmt.Errorf("查询票档 %d 余量: %w", ticketCategoryId, err)
+		return 0, err
 	}
 	if remain < 0 {
 		return 0, nil

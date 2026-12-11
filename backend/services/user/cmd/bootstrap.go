@@ -6,6 +6,7 @@ import (
 	"github.com/zeromicro/go-zero/rest"
 	"google.golang.org/grpc"
 
+	"github.com/swiftbit/ticketing-platform/pkg/auth"
 	pb "github.com/swiftbit/ticketing-platform/pkg/grpc/gen/user"
 	"github.com/swiftbit/ticketing-platform/pkg/infra"
 	"github.com/swiftbit/ticketing-platform/pkg/logx"
@@ -21,6 +22,11 @@ import (
 // Build 装配 user 服务依赖：存储、仓储、登录状态端口、领域逻辑与 HTTP/gRPC 入站；任何依赖失败都返回 error（fail-fast）
 func Build(c *config.Config) (*infra.Server, error) {
 	logx.Infof("[user] 配置加载完成")
+
+	// 鉴权密钥非法时拒绝启动，避免签发/校验不可用的 token
+	if err := auth.ValidateSecret(c.Auth.Secret); err != nil {
+		return nil, fmt.Errorf("鉴权密钥配置非法: %w", err)
+	}
 
 	rdb, err := infra.NewRedis(c.Redis)
 	if err != nil {
@@ -39,7 +45,7 @@ func Build(c *config.Config) (*infra.Server, error) {
 
 	userSvc := handler.NewUserService(userLogic)
 	httpSrv := infra.NewHTTPServer(c.Http, func(s *rest.Server) {
-		api.RegisterHandlers(s, userSvc)
+		api.RegisterHandlers(s, userSvc, c.Auth.Secret)
 	})
 	rpcSrv := infra.NewRPCServer(c.Rpc, func(g *grpc.Server) {
 		pb.RegisterUserServer(g, userrpc.NewUserRpcServer(userLogic))

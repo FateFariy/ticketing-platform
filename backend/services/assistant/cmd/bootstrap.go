@@ -10,6 +10,7 @@ import (
 	"github.com/zeromicro/go-zero/rest"
 	"google.golang.org/grpc"
 
+	"github.com/swiftbit/ticketing-platform/pkg/auth"
 	"github.com/swiftbit/ticketing-platform/pkg/common"
 	"github.com/swiftbit/ticketing-platform/pkg/infra"
 	cachepkg "github.com/swiftbit/ticketing-platform/pkg/infra/cache"
@@ -33,6 +34,10 @@ import (
 // Build 装配 assistant 服务依赖：对话模型、存储、仓储、领域逻辑与 HTTP 入站；任何依赖失败都返回 error（fail-fast）
 func Build(c *config.Config) (*infra.Server, error) {
 	logx.Infof("[assistant] 配置加载完成")
+	// 鉴权密钥非法时拒绝启动，避免带病运行到首请求才暴露
+	if err := auth.ValidateSecret(c.Auth.Secret); err != nil {
+		return nil, fmt.Errorf("鉴权密钥配置非法: %w", err)
+	}
 
 	db := infra.NewMySQL(c.Mysql)
 	logx.Infof("[assistant] MySQL 已连接: %s/%s", c.Mysql.Addr, c.Mysql.DbName)
@@ -86,8 +91,7 @@ func Build(c *config.Config) (*infra.Server, error) {
 
 	assistantService := handler.NewAssistantService(assistantLogic)
 	httpSrv := infra.NewHTTPServer(c.Http, func(server *rest.Server) {
-		server.Use(handler.IdentityMiddleware)
-		api.RegisterHandlers(server, assistantService)
+		api.RegisterHandlers(server, assistantService, c.Auth.Secret)
 	})
 	logx.Infof("[assistant] HTTP 监听地址: %s:%d", c.Http.Host, c.Http.Port)
 

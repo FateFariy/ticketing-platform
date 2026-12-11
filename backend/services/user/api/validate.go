@@ -7,22 +7,11 @@ import "errors"
 
 // Validate 校验新增购票人请求参数
 func (r *AddTicketUserReq) Validate() error {
-	if r.UserId <= 0 {
-		return errors.New("UserId 必须大于 0")
-	}
 	if r.RelName == "" {
 		return errors.New("relName 不能为空")
 	}
 	if r.IdNumber == "" {
 		return errors.New("IdNumber 不能为空")
-	}
-	return nil
-}
-
-// Validate 校验购票人列表请求参数
-func (r *ListTicketUserReq) Validate() error {
-	if r.UserId <= 0 {
-		return errors.New("UserId 必须大于 0")
 	}
 	return nil
 }
@@ -65,19 +54,8 @@ func (r *LogoutReq) Validate() error {
 	return nil
 }
 
-// Validate 校验查询用户请求参数
-func (r *GetUserReq) Validate() error {
-	if r.UserId <= 0 {
-		return errors.New("UserId 必须大于 0")
-	}
-	return nil
-}
-
 // Validate 校验修改密码请求参数
 func (r *UpdatePasswordReq) Validate() error {
-	if r.UserId <= 0 {
-		return errors.New("UserId 必须大于 0")
-	}
 	if r.OldPassword == "" {
 		return errors.New("oldPassword 不能为空")
 	}
@@ -89,24 +67,16 @@ func (r *UpdatePasswordReq) Validate() error {
 
 // Validate 校验添加收藏请求参数
 func (r *AddWishlistReq) Validate() error {
-	if r.UserId <= 0 || r.ProgramId <= 0 {
-		return errors.New("userId 与 programId 必须大于 0")
+	if r.ProgramId <= 0 {
+		return errors.New("programId 必须大于 0")
 	}
 	return nil
 }
 
 // Validate 校验取消收藏请求参数
 func (r *DeleteWishlistReq) Validate() error {
-	if r.UserId <= 0 || r.ProgramId <= 0 {
-		return errors.New("userId 与 programId 必须大于 0")
-	}
-	return nil
-}
-
-// Validate 校验收藏清单请求参数
-func (r *ListWishlistReq) Validate() error {
-	if r.UserId <= 0 {
-		return errors.New("userId 必须大于 0")
+	if r.ProgramId <= 0 {
+		return errors.New("programId 必须大于 0")
 	}
 	return nil
 }

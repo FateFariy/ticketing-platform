@@ -58,7 +58,7 @@ func (s *SeatInventoryImpl) InitProgram(ctx context.Context, programId int64) er
 	}
 	seats, err := s.repo.ListSeatsByProgramId(ctx, programId)
 	if err != nil {
-		return fmt.Errorf("查询节目 %d 座位: %w", programId, err)
+		return err
 	}
 	seatsByCategory := utils.GroupBy(seats, func(seat *entity.Seat) (int64, *entity.Seat) {
 		return seat.TicketCategoryId, seat

@@ -128,16 +128,17 @@ func (r *UserRepositoryImpl) SelectTicketUsersByUserId(ctx context.Context, User
 	return list, nil
 }
 
-// DeleteTicketUserById 软删除购票人；影响行数为 0 返回 ErrTicketUserNotFound
-func (r *UserRepositoryImpl) DeleteTicketUserById(ctx context.Context, TicketUserId int64) error {
+// DeleteTicketUserById 按归属用户软删除购票人：归属条件与未删除条件一并进入 WHERE，
+// 影响行数为 0（不存在、已删除或不属于该用户）统一返回 ErrTicketUserNotFound
+func (r *UserRepositoryImpl) DeleteTicketUserById(ctx context.Context, UserId int64, TicketUserId int64) error {
 	result := r.DBWithContext(ctx).
-		Where("id = ?", TicketUserId).
+		Where("id = ? AND user_id = ?", TicketUserId, UserId).
 		Delete(&model.TicketUser{})
 	if result.Error != nil {
-		return fmt.Errorf("删除购票人 %d: %w", TicketUserId, result.Error)
+		return fmt.Errorf("删除购票人 %d（用户 %d）: %w", TicketUserId, UserId, result.Error)
 	}
 	if result.RowsAffected == 0 {
-		return fmt.Errorf("删除购票人 %d: %w", TicketUserId, errorx.ErrTicketUserNotFound)
+		return fmt.Errorf("删除购票人 %d（用户 %d）: %w", TicketUserId, UserId, errorx.ErrTicketUserNotFound)
 	}
 	return nil
 }
