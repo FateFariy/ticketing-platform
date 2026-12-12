@@ -110,7 +110,7 @@ func NewHTTPServer(c rest.RestConf, register func(*rest.Server)) *rest.Server {
 	opts := []rest.RunOption{
 		rest.WithCorsHeaders("*"),
 		rest.WithCustomCors(func(header http.Header) {
-			header.Add("Access-Control-Allow-Headers", "Content-Type,AccessToken,X-CSRF-Token,Authorization,Token,X-Token,X-User-Id,OS,Platform, Version")
+			header.Add("Access-Control-Allow-Headers", "Content-Type,AccessToken,X-CSRF-Token,Authorization,Token,X-Token,OS,Platform, Version")
 			header.Set("Access-Control-Allow-Methods", "GET,POST,PUT,DELETE,OPTIONS,PATCH")
 			header.Set("Access-Control-Expose-Headers", "Content-Length, Content-Type")
 		}, nil, "*"),

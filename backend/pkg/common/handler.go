@@ -27,3 +27,12 @@ func BindErrHandler[Req any](method func(context.Context, *Req) error) http.Hand
 		return nil, method(ctx, req)
 	})
 }
+
+// BindNoReqHandler 生成「无请求参数 → 调用业务接口 → 统一响应」的 handler 工厂，
+// 用于身份只取上下文、路径与查询参数均无数据的端点
+func BindNoReqHandler[Resp any](method func(context.Context) (*Resp, error)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		resp, err := method(r.Context())
+		Response(w, resp, err)
+	}
+}

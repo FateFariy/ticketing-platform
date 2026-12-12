@@ -11,8 +11,10 @@ var (
 	ErrInvalidParam = NewBizError(1001, "参数错误")
 	ErrInternal     = NewBizError(1002, "服务内部错误")
 	ErrConcurrent   = NewBizError(1003, "操作过于频繁")
-	ErrRateLimit    = NewBizError(1004, "请求超出限流阈值")
+	ErrTokenInvalid = NewBizError(1004, "token 无效")
+	ErrTokenExpire  = NewBizError(1005, "token 已过期")
 	ErrUnavailable  = NewBizError(1006, "服务暂不可用")
+	ErrRateLimit    = NewBizError(1007, "请求超出限流阈值")
 )
 
 // BizError 带错误码的业务错误：Code 由服务分段，Msg 为用户可读描述，
