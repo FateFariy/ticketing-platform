@@ -1,22 +1,19 @@
 package auth
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log"
 	"net/http"
 	"strings"
-	"time"
-
-	"github.com/golang-jwt/jwt/v5"
 
 	"github.com/swiftbit/ticketing-platform/pkg/common"
 )
 
 const (
-	bearerPrefix    = "Bearer "        // Authorization 头前缀
-	tokenLeeway     = 30 * time.Second // 校验时钟容差，容忍签发与校验节点的时钟偏移
-	minSecretLength = 8                // 鉴权密钥最小长度
+	bearerPrefix    = "Bearer " // Authorization 头前缀
+	minSecretLength = 8         // 鉴权密钥最小长度
 )
 
 // ValidateSecret 校验鉴权密钥：为空或长度不足时返回 error，供各服务启动期 fail-fast
@@ -30,10 +27,34 @@ func ValidateSecret(secret string) error {
 	return nil
 }
 
+// TokenValidator 登录态校验端口：验签通过后按用户标识与完整令牌核对登录态存储
+type TokenValidator interface {
+	Validate(ctx context.Context, userId int64, token string) error
+}
+
+// middlewareConfig 中间件可选配置
+type middlewareConfig struct {
+	validator TokenValidator // 登录态校验器，nil 表示不查询存储
+}
+
+// Option 中间件可选配置函数
+type Option func(*middlewareConfig)
+
+// WithTokenValidator 注入登录态校验器；注入后验签通过时按用户标识与完整令牌核对存储，不一致返回 1004
+func WithTokenValidator(v TokenValidator) Option {
+	return func(c *middlewareConfig) {
+		c.validator = v
+	}
+}
+
 // Middleware 构造鉴权中间件：从 Authorization: Bearer 解析 HS256 令牌，要求令牌带过期时间、未过期且用户标识为正；
-// 校验通过时把用户标识写入请求上下文，失败返回 1004/1005 统一信封
+// 注入校验器时再按用户标识与完整令牌核对登录态存储；校验通过时把用户标识写入请求上下文，失败返回 1004/1005 统一信封
 // 失败日志只记录原因，不记录令牌原文、Authorization 头与请求体
-func Middleware(secret string) func(http.HandlerFunc) http.HandlerFunc {
+func Middleware(secret string, opts ...Option) func(http.HandlerFunc) http.HandlerFunc {
+	cfg := &middlewareConfig{}
+	for _, opt := range opts {
+		opt(cfg)
+	}
 	return func(next http.HandlerFunc) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
 			token, ok := bearerToken(r)
@@ -43,28 +64,23 @@ func Middleware(secret string) func(http.HandlerFunc) http.HandlerFunc {
 				return
 			}
 
-			claims := &Claims{}
-			parsed, err := jwt.ParseWithClaims(token, claims, func(*jwt.Token) (any, error) {
-				return []byte(secret), nil
-			},
-				jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}),
-				jwt.WithExpirationRequired(),
-				jwt.WithLeeway(tokenLeeway),
-			)
+			claims, err := VerifyToken(secret, token)
 			if err != nil {
-				if errors.Is(err, jwt.ErrTokenExpired) {
+				if errors.Is(err, common.ErrTokenExpire) {
 					log.Printf("[auth] 鉴权失败: 令牌已过期")
 					common.Error(w, common.ErrTokenExpire)
 					return
 				}
-				log.Printf("[auth] 鉴权失败: %v", err)
+				log.Printf("[auth] 鉴权失败: 令牌无效")
 				common.Error(w, common.ErrTokenInvalid)
 				return
 			}
-			if !parsed.Valid || claims.UserId <= 0 {
-				log.Printf("[auth] 鉴权失败: 令牌载荷无效或用户标识非正")
-				common.Error(w, common.ErrTokenInvalid)
-				return
+			if cfg.validator != nil {
+				if err = cfg.validator.Validate(r.Context(), claims.UserId, token); err != nil {
+					log.Printf("[auth] 鉴权失败: 登录态校验未通过")
+					common.Error(w, common.ErrTokenInvalid)
+					return
+				}
 			}
 
 			next(w, r.WithContext(WithUserId(r.Context(), claims.UserId)))

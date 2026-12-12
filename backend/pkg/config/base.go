@@ -42,8 +42,10 @@ type BaseConfig struct {
 
 // AuthConf 鉴权配置
 type AuthConf struct {
-	Secret string        `json:",optional"`    // 鉴权密钥
-	Expire time.Duration `json:",default=30m"` // token 有效期
+	Secret        string        `json:",optional"`     // access token 鉴权密钥
+	Expire        time.Duration `json:",default=30m"`  // access token 有效期
+	RefreshSecret string        `json:",optional"`     // refresh token 鉴权密钥
+	RefreshExpire time.Duration `json:",default=168h"` // refresh token 有效期，默认 7 天
 }
 
 // GrpcConf 出站 gRPC 服务地址
