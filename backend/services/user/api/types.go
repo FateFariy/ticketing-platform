@@ -9,7 +9,7 @@ type RegisterReq struct {
 
 // RegisterResp 注册响应
 type RegisterResp struct {
-	UserId int64 `json:"userId"` // 注册生成的用户 ID
+	UserId int64 `json:"userId,string"` // 注册生成的用户 ID
 }
 
 // LoginReq 登录请求
@@ -20,8 +20,8 @@ type LoginReq struct {
 
 // LoginResp 登录响应
 type LoginResp struct {
-	UserId int64  `json:"userId"` // 用户 ID
-	Token  string `json:"token"`  // 签发的 JWT
+	UserId int64  `json:"userId,string"` // 用户 ID
+	Token  string `json:"token"`         // 签发的 JWT
 }
 
 // LogoutReq 登出请求
@@ -31,13 +31,13 @@ type LogoutReq struct {
 
 // GetUserResp 查询用户响应
 type GetUserResp struct {
-	UserId   int64  `json:"userId"`   // 用户 ID
-	Name     string `json:"name"`     // 用户昵称
-	RelName  string `json:"relName"`  // 真实姓名
-	Mobile   string `json:"mobile"`   // 手机号
-	Gender   int32  `json:"gender"`   // 性别：1 男 2 女
-	IdNumber string `json:"idNumber"` // 身份证号码
-	Address  string `json:"address"`  // 收货地址
+	UserId   int64  `json:"userId,string"` // 用户 ID
+	Name     string `json:"name"`          // 用户昵称
+	RelName  string `json:"relName"`       // 真实姓名
+	Mobile   string `json:"mobile"`        // 手机号
+	Gender   int32  `json:"gender"`        // 性别：1 男 2 女
+	IdNumber string `json:"idNumber"`      // 身份证号码
+	Address  string `json:"address"`       // 收货地址
 }
 
 // UpdatePasswordReq 改密请求，用户标识取自身份上下文
@@ -55,16 +55,16 @@ type AddTicketUserReq struct {
 
 // AddTicketUserResp 新增购票人响应
 type AddTicketUserResp struct {
-	ID int64 `json:"id"` // 购票人 ID
+	ID int64 `json:"id,string"` // 购票人 ID
 }
 
 // TicketUserItem 购票人条目
 type TicketUserItem struct {
-	ID       int64  `json:"id"`       // 购票人 ID
-	UserId   int64  `json:"userId"`   // 所属用户 ID
-	RelName  string `json:"relName"`  // 真实姓名
-	IdType   int32  `json:"idType"`   // 证件类型：1..6
-	IdNumber string `json:"idNumber"` // 证件号码
+	ID       int64  `json:"id,string"`     // 购票人 ID
+	UserId   int64  `json:"userId,string"` // 所属用户 ID
+	RelName  string `json:"relName"`       // 真实姓名
+	IdType   int32  `json:"idType"`        // 证件类型：1..6
+	IdNumber string `json:"idNumber"`      // 证件号码
 }
 
 // ListTicketUserResp 购票人列表响应
@@ -79,7 +79,7 @@ type DeleteTicketUserReq struct {
 
 // AddWishlistReq 添加节目收藏请求，用户归属取自身份上下文
 type AddWishlistReq struct {
-	ProgramId int64 `json:"programId"` // 节目 ID
+	ProgramId int64 `json:"programId,string"` // 节目 ID
 }
 
 // DeleteWishlistReq 取消节目收藏请求，用户归属取自身份上下文
@@ -94,5 +94,5 @@ type ListWishlistReq struct {
 
 // ListWishlistResp 收藏清单响应
 type ListWishlistResp struct {
-	ProgramIds []int64 `json:"programIds"` // 节目 ID 列表，按收藏创建时间倒序
+	ProgramIds []string `json:"programIds"` // 节目 ID 列表，按收藏创建时间倒序
 }

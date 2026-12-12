@@ -5,8 +5,8 @@ import "github.com/swiftbit/ticketing-platform/pkg/common"
 
 // CreateOrderReq 创建订单请求，用户标识取自身份上下文
 type CreateOrderReq struct {
-	ProgramId        int64          `json:"programId"`
-	TicketCategoryId int64          `json:"ticketCategoryId"`
+	ProgramId        int64          `json:"programId,string"`
+	TicketCategoryId int64          `json:"ticketCategoryId,string"`
 	Type             int32          `json:"type"` // 1 指定座位 2 随机分配（count 固定 1）
 	SeatIds          []int64        `json:"seatIds"`
 	Count            int64          `json:"count"`
@@ -16,7 +16,7 @@ type CreateOrderReq struct {
 
 // CreateOrderResp 创建订单响应
 type CreateOrderResp struct {
-	OrderNo    int64          `json:"orderNo"`
+	OrderNo    int64          `json:"orderNo,string"`
 	Status     int32          `json:"status"`
 	OrderPrice common.Decimal `json:"orderPrice"`
 }
@@ -30,9 +30,9 @@ type ListOrdersReq struct {
 
 // OrderItem 订单列表条目
 type OrderItem struct {
-	OrderNo          int64          `json:"orderNo"`
-	ProgramId        int64          `json:"programId"`
-	TicketCategoryId int64          `json:"ticketCategoryId"`
+	OrderNo          int64          `json:"orderNo,string"`
+	ProgramId        int64          `json:"programId,string"`
+	TicketCategoryId int64          `json:"ticketCategoryId,string"`
 	Status           int32          `json:"status"`
 	OrderPrice       common.Decimal `json:"orderPrice"`
 	CreatedAt        string         `json:"createdAt"` // UTC+8 字符串
@@ -50,16 +50,16 @@ type GetOrderReq struct {
 
 // OrderTicketItem 订单座位明细条目
 type OrderTicketItem struct {
-	SeatId           int64          `json:"seatId"`
+	SeatId           int64          `json:"seatId,string"`
 	RowNo            int32          `json:"rowNo"`
 	ColNo            int32          `json:"colNo"`
 	Price            common.Decimal `json:"price"`
-	TicketCategoryId int64          `json:"ticketCategoryId"`
+	TicketCategoryId int64          `json:"ticketCategoryId,string"`
 }
 
 // OrderResp 订单详情响应
 type OrderResp struct {
-	OrderNo    int64              `json:"orderNo"`
+	OrderNo    int64              `json:"orderNo,string"`
 	Status     int32              `json:"status"`
 	OrderPrice common.Decimal     `json:"orderPrice"`
 	CreatedAt  string             `json:"createdAt"` // UTC+8 字符串
@@ -85,7 +85,7 @@ type CancelOrderReq struct {
 
 // CancelOrderResp 取消订单响应
 type CancelOrderResp struct {
-	OrderNo int64 `json:"orderNo"`
+	OrderNo int64 `json:"orderNo,string"`
 }
 
 // RefundOrderReq 主动退款请求，用户标识取自身份上下文
@@ -95,5 +95,5 @@ type RefundOrderReq struct {
 
 // RefundOrderResp 主动退款响应
 type RefundOrderResp struct {
-	OrderNo int64 `json:"orderNo"`
+	OrderNo int64 `json:"orderNo,string"`
 }

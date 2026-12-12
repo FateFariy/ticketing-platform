@@ -22,23 +22,23 @@ type SearchProgramsReq struct {
 
 // ShowTimeItem 场次条目
 type ShowTimeItem struct {
-	ShowTimeId int64  `json:"showTimeId"`
+	ShowTimeId int64  `json:"showTimeId,string"`
 	ShowTime   string `json:"showTime"` // UTC+8 字符串
 }
 
 // ProgramCategoryItem 票档条目
 type ProgramCategoryItem struct {
-	TicketCategoryId int64          `json:"ticketCategoryId"`
+	TicketCategoryId int64          `json:"ticketCategoryId,string"`
 	Name             string         `json:"name"`
 	Price            common.Decimal `json:"price"` // 十进制字符串
 	Total            int64          `json:"total"`
 	Remain           int64          `json:"remain"`
-	ShowTimeId       int64          `json:"showTimeId"`
+	ShowTimeId       int64          `json:"showTimeId,string"`
 }
 
 // ProgramSummaryItem 节目摘要条目
 type ProgramSummaryItem struct {
-	ProgramId     int64                  `json:"programId"`
+	ProgramId     int64                  `json:"programId,string"`
 	Title         string                 `json:"title"`
 	City          string                 `json:"city"`
 	Venue         string                 `json:"venue"`

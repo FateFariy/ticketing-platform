@@ -7,7 +7,7 @@ import (
 
 // ProgramCardBase 节目卡共用事实：事件卡与模型卡共享的字段与语义
 type ProgramCardBase struct {
-	ProgramId   int64           `json:"programId"`
+	ProgramId   int64           `json:"programId,string"`
 	Title       string          `json:"title"`
 	Description string          `json:"description"` // 节目简介，按 rune 截断至 100 字
 	City        string          `json:"city"`

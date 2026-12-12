@@ -3,6 +3,7 @@ package handler
 
 import (
 	"context"
+	"strconv"
 
 	"github.com/swiftbit/ticketing-platform/pkg/auth"
 	"github.com/swiftbit/ticketing-platform/pkg/utils"
@@ -131,6 +132,6 @@ func (s *UserService) ListWishlist(ctx context.Context, req *api.ListWishlistReq
 	if err != nil {
 		return nil, err
 	}
-	ids := utils.Map(list, func(item *entity.Wishlist) int64 { return item.ProgramId })
+	ids := utils.Map(list, func(item *entity.Wishlist) string { return strconv.FormatInt(item.ProgramId, 10) })
 	return &api.ListWishlistResp{ProgramIds: ids}, nil
 }

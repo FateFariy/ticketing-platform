@@ -19,32 +19,32 @@ type ProgramDetailInput struct {
 
 // ProgramDetailShowTime 模型可见视图中的场次条目
 type ProgramDetailShowTime struct {
-	ShowTimeId int64  `json:"showTimeId"` // 场次 ID
-	ShowTime   string `json:"showTime"`   // 演出时间，UTC+8 字符串
+	ShowTimeId int64  `json:"showTimeId,string"` // 场次 ID
+	ShowTime   string `json:"showTime"`          // 演出时间，UTC+8 字符串
 }
 
 // ProgramDetailCategory 模型可见视图中的票档条目
 type ProgramDetailCategory struct {
-	CategoryId int64           `json:"categoryId"` // 票档 ID
-	Name       string          `json:"name"`       // 票档名
-	Price      *common.Decimal `json:"price"`      // 单价（元）
-	Remain     int32           `json:"remain"`     // 实时余量
-	ShowTimeId int64           `json:"showTimeId"` // 所属场次 ID
+	CategoryId int64           `json:"categoryId,string"` // 票档 ID
+	Name       string          `json:"name"`              // 票档名
+	Price      *common.Decimal `json:"price"`             // 单价（元）
+	Remain     int32           `json:"remain"`            // 实时余量
+	ShowTimeId int64           `json:"showTimeId,string"` // 所属场次 ID
 }
 
 // ProgramDetailOutput 模型可见视图：简介全文与场次、票档集合；集合为空时序列化为空数组
 type ProgramDetailOutput struct {
-	ProgramId     int64                    `json:"programId"`     // 节目 ID
-	Title         string                   `json:"title"`         // 节目名
-	Description   string                   `json:"description"`   // 简介全文，不截断
-	City          string                   `json:"city"`          // 城市
-	Venue         string                   `json:"venue"`         // 场馆
-	Artists       []string                 `json:"artists"`       // 艺人，无时为空数组
-	Genres        []string                 `json:"genres"`        // 类型，无时为空数组
-	SaleStartTime string                   `json:"saleStartTime"` // 开售时间，UTC+8 字符串
-	LimitPerUser  int32                    `json:"limitPerUser"`  // 节目级限购
-	ShowTimes     []*ProgramDetailShowTime `json:"showTimes"`     // 场次集合，无时为空数组
-	Categories    []*ProgramDetailCategory `json:"categories"`    // 票档集合，无时为空数组
+	ProgramId     int64                    `json:"programId,string"` // 节目 ID
+	Title         string                   `json:"title"`            // 节目名
+	Description   string                   `json:"description"`      // 简介全文，不截断
+	City          string                   `json:"city"`             // 城市
+	Venue         string                   `json:"venue"`            // 场馆
+	Artists       []string                 `json:"artists"`          // 艺人，无时为空数组
+	Genres        []string                 `json:"genres"`           // 类型，无时为空数组
+	SaleStartTime string                   `json:"saleStartTime"`    // 开售时间，UTC+8 字符串
+	LimitPerUser  int32                    `json:"limitPerUser"`     // 节目级限购
+	ShowTimes     []*ProgramDetailShowTime `json:"showTimes"`        // 场次集合，无时为空数组
+	Categories    []*ProgramDetailCategory `json:"categories"`       // 票档集合，无时为空数组
 }
 
 // GetProgramDetailTool 节目详情查询：按 ID 取简介全文与场次、票档实时余量，只回灌模型不产生卡片

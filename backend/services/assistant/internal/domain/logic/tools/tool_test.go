@@ -46,7 +46,7 @@ func TestNewToolOutputWithModel_Separation(t *testing.T) {
 			t.Fatalf("模型视图不应包含 %s: %s", forbidden, out.ModelView)
 		}
 	}
-	if !strings.Contains(out.ModelView, `"programId":1`) || out.Result != result {
+	if !strings.Contains(out.ModelView, `"programId":"1"`) || out.Result != result {
 		t.Fatalf("模型视图应保留节目卡且事件视图保留完整载荷: %s", out.ModelView)
 	}
 	if !strings.Contains(out.ModelView, `"relaxation"`) || !strings.Contains(out.ModelView, `"cities":["上海","苏州"]`) {
