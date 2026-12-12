@@ -4,13 +4,11 @@ import (
 	"net/http"
 
 	"github.com/zeromicro/go-zero/rest"
-
-	"github.com/swiftbit/ticketing-platform/pkg/auth"
 )
 
-// RegisterHandlers 注册 assistant 路由；六条路由全部为受保护端点，统一挂载公共鉴权中间件，
+// RegisterHandlers 注册 assistant 路由；六条路由全部为受保护端点，鉴权中间件由装配层构造后传入；
 // 身份只由中间件从 Bearer 令牌解析并写入上下文；SSE 裸流与其余接口同由 HTTPServer 承接
-func RegisterHandlers(server *rest.Server, srv HTTPServer, secret string) {
+func RegisterHandlers(server *rest.Server, srv HTTPServer, middlewares ...rest.Middleware) {
 	routes := []rest.Route{
 		{
 			Method:  http.MethodPost,
@@ -43,5 +41,5 @@ func RegisterHandlers(server *rest.Server, srv HTTPServer, secret string) {
 			Handler: DeletePreferenceHandler(srv),
 		},
 	}
-	server.AddRoutes(rest.WithMiddleware(auth.Middleware(secret), routes...), rest.WithPrefix("/api/v1"))
+	server.AddRoutes(rest.WithMiddlewares(middlewares, routes...), rest.WithPrefix("/api/v1"))
 }

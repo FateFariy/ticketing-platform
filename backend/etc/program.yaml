@@ -17,9 +17,6 @@ Rpc:
   Log:
     Level: info
 
-Auth:
-  Secret: "ticket-program-jwt-secret"
-
 Mysql:
   Addr: "127.0.0.1:3306"
   Username: "root"

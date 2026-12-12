@@ -20,8 +20,19 @@ type LoginReq struct {
 
 // LoginResp 登录响应
 type LoginResp struct {
-	UserId int64  `json:"userId,string"` // 用户 ID
-	Token  string `json:"token"`         // 签发的 JWT
+	UserId       int64  `json:"userId,string"` // 用户 ID
+	AccessToken  string `json:"accessToken"`   // 短效 access token
+	RefreshToken string `json:"refreshToken"`  // 长效 refresh token
+}
+
+// RefreshReq 刷新请求
+type RefreshReq struct {
+	RefreshToken string `json:"refreshToken"` // 待换发 access token 的 refresh token
+}
+
+// RefreshResp 刷新响应
+type RefreshResp struct {
+	AccessToken string `json:"accessToken"` // 新签发的 access token
 }
 
 // LogoutReq 登出请求

@@ -9,6 +9,7 @@ import (
 	"google.golang.org/grpc"
 
 	"github.com/swiftbit/ticketing-platform/pkg/auth"
+	"github.com/swiftbit/ticketing-platform/pkg/auth/tokenstore"
 	pb "github.com/swiftbit/ticketing-platform/pkg/grpc/gen/order"
 	"github.com/swiftbit/ticketing-platform/pkg/infra"
 	cachepkg "github.com/swiftbit/ticketing-platform/pkg/infra/cache"
@@ -127,8 +128,10 @@ func Build(c *config.Config) (*infra.Server, error) {
 
 	apiImpl := handler.NewOrderService(orderLogic)
 
+	tokenValidator := tokenstore.NewValidator(tokenstore.NewRedisStore(rdb))
+	authMiddleware := rest.Middleware(auth.Middleware(c.Auth.Secret, auth.WithTokenValidator(tokenValidator)))
 	httpSrv := infra.NewHTTPServer(c.Http, func(s *rest.Server) {
-		api.RegisterHandlers(s, apiImpl, c.Auth.Secret)
+		api.RegisterHandlers(s, apiImpl, authMiddleware)
 	})
 	rpcSrv := infra.NewRPCServer(c.Rpc, func(g *grpc.Server) {
 		pb.RegisterOrderServer(g, orderrpc.NewOrderRpcServer(orderLogic))

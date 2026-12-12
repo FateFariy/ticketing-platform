@@ -39,7 +39,22 @@ func (s *UserService) Login(ctx context.Context, req *api.LoginReq) (*api.LoginR
 	if err != nil {
 		return nil, err
 	}
-	return &api.LoginResp{UserId: result.UserId, Token: result.Token}, nil
+	return &api.LoginResp{
+		UserId:       result.UserId,
+		AccessToken:  result.AccessToken,
+		RefreshToken: result.RefreshToken,
+	}, nil
+}
+
+// Refresh 凭 refresh token 换发新 access token
+func (s *UserService) Refresh(ctx context.Context, req *api.RefreshReq) (*api.RefreshResp, error) {
+	accessToken, err := s.userLogic.Refresh(ctx, req.RefreshToken)
+	if err != nil {
+		return nil, err
+	}
+	return &api.RefreshResp{
+		AccessToken: accessToken,
+	}, nil
 }
 
 // Logout 用户登出：无数据体，仅返回错误

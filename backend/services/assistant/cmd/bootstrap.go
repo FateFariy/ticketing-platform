@@ -11,6 +11,7 @@ import (
 	"google.golang.org/grpc"
 
 	"github.com/swiftbit/ticketing-platform/pkg/auth"
+	"github.com/swiftbit/ticketing-platform/pkg/auth/tokenstore"
 	"github.com/swiftbit/ticketing-platform/pkg/common"
 	"github.com/swiftbit/ticketing-platform/pkg/infra"
 	cachepkg "github.com/swiftbit/ticketing-platform/pkg/infra/cache"
@@ -90,8 +91,10 @@ func Build(c *config.Config) (*infra.Server, error) {
 	)
 
 	assistantService := handler.NewAssistantService(assistantLogic)
+	tokenValidator := tokenstore.NewValidator(tokenstore.NewRedisStore(rdb))
+	authMiddleware := rest.Middleware(auth.Middleware(c.Auth.Secret, auth.WithTokenValidator(tokenValidator)))
 	httpSrv := infra.NewHTTPServer(c.Http, func(server *rest.Server) {
-		api.RegisterHandlers(server, assistantService, c.Auth.Secret)
+		api.RegisterHandlers(server, assistantService, authMiddleware)
 	})
 	logx.Infof("[assistant] HTTP 监听地址: %s:%d", c.Http.Host, c.Http.Port)
 

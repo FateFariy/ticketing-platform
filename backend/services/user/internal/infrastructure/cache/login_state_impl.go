@@ -1,11 +1,10 @@
-// Package cache 实现 user 域的缓存端口（登录错误计数与登录态）
+// Package cache 实现 user 域的缓存端口（登录错误计数）；登录态令牌由 pkg/auth/tokenstore 共享组件承担
 package cache
 
 import (
 	"context"
 	"errors"
 	"fmt"
-	"strconv"
 	"time"
 
 	"github.com/redis/go-redis/v9"
@@ -13,10 +12,7 @@ import (
 	"github.com/swiftbit/ticketing-platform/services/user/internal/domain/adapter"
 )
 
-const (
-	loginErrorKeyPrefix = "user:login:err:"   // 登录错误计数 key 前缀
-	loginTokenKeyPrefix = "user:login:token:" // 登录态缓存 key 前缀
-)
+const loginErrorKeyPrefix = "user:login:err:" // 登录错误计数 key 前缀
 
 // LoginStateStoreImpl 基于 Redis 的 LoginStateStore 实现
 type LoginStateStoreImpl struct {
@@ -62,22 +58,6 @@ func (s *LoginStateStoreImpl) IncrLoginError(ctx context.Context, mobile string,
 func (s *LoginStateStoreImpl) ClearLoginError(ctx context.Context, mobile string) error {
 	if err := s.rdb.Del(ctx, loginErrorKeyPrefix+mobile).Err(); err != nil && !errors.Is(err, redis.Nil) {
 		return fmt.Errorf("清除登录错误计数 %s: %w", mobile, err)
-	}
-	return nil
-}
-
-// SaveLoginToken 写入用户的登录态 token，并按 ttl 设置有效期
-func (s *LoginStateStoreImpl) SaveLoginToken(ctx context.Context, UserId int64, token string, ttl time.Duration) error {
-	if err := s.rdb.Set(ctx, loginTokenKeyPrefix+strconv.FormatInt(UserId, 10), token, ttl).Err(); err != nil {
-		return fmt.Errorf("缓存用户 %d 登录态: %w", UserId, err)
-	}
-	return nil
-}
-
-// RemoveLoginToken 删除用户的登录态 token；key 不存在不报错
-func (s *LoginStateStoreImpl) RemoveLoginToken(ctx context.Context, UserId int64) error {
-	if err := s.rdb.Del(ctx, loginTokenKeyPrefix+strconv.FormatInt(UserId, 10)).Err(); err != nil && !errors.Is(err, redis.Nil) {
-		return fmt.Errorf("清除用户 %d 登录态: %w", UserId, err)
 	}
 	return nil
 }

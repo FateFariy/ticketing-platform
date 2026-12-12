@@ -19,6 +19,9 @@ Rpc:
 
 Auth:
   Secret: "ticket-user-jwt-secret"
+  Expire: 30m
+  RefreshSecret: "ticket-user-refresh-secret"
+  RefreshExpire: 168h
 
 Mysql:
   Addr: "127.0.0.1:3306"
@@ -30,6 +33,3 @@ Redis:
   Addr: 127.0.0.1:6379
   Password: ""
   DB: 0
-
-Jwt:
-  Expire: 18s

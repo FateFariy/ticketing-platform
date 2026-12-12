@@ -16,6 +16,9 @@ type HTTPServer interface {
 	// Login 用户登录
 	Login(ctx context.Context, req *LoginReq) (*LoginResp, error)
 
+	// Refresh 凭 refresh token 换发新 access token
+	Refresh(ctx context.Context, req *RefreshReq) (*RefreshResp, error)
+
 	// Logout 用户登出
 	Logout(ctx context.Context, req *LogoutReq) error
 
@@ -49,6 +52,9 @@ func RegisterHandler(srv HTTPServer) http.HandlerFunc { return common.BindHandle
 
 // LoginHandler POST /user/login —— 用户登录
 func LoginHandler(srv HTTPServer) http.HandlerFunc { return common.BindHandler(srv.Login) }
+
+// RefreshHandler POST /users/refresh —— 凭 refresh token 换发新 access token
+func RefreshHandler(srv HTTPServer) http.HandlerFunc { return common.BindHandler(srv.Refresh) }
 
 // LogoutHandler POST /user/logout —— 用户登出
 func LogoutHandler(srv HTTPServer) http.HandlerFunc { return common.BindErrHandler(srv.Logout) }

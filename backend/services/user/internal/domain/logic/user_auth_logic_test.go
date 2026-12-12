@@ -10,6 +10,8 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 	"golang.org/x/crypto/bcrypt"
 
+	"github.com/swiftbit/ticketing-platform/pkg/auth"
+	"github.com/swiftbit/ticketing-platform/pkg/auth/tokenstore"
 	"github.com/swiftbit/ticketing-platform/services/user/internal/domain/adapter"
 	"github.com/swiftbit/ticketing-platform/services/user/internal/domain/model/entity"
 	errorx "github.com/swiftbit/ticketing-platform/services/user/internal/error"
@@ -71,13 +73,11 @@ func (f *fakeAuthRepo) CountValidTicketUserByIds(ctx context.Context, UserId int
 
 const authTestSecret = "test-jwt-secret"
 
-// fakeLoginStateStore 内存登录状态端口实现：错误计数按手机号、登录态按用户 ID 记录，
+// fakeLoginStateStore 内存登录状态端口实现：错误计数按手机号记录，
 // 并模拟过期时间语义，用于在不启动 Redis 的前提下验证认证逻辑
 type fakeLoginStateStore struct {
 	errCounts map[string]int64
 	errExpire map[string]time.Time
-	tokens    map[int64]string
-	lastTTL   map[int64]time.Duration
 }
 
 var _ adapter.LoginStateStore = (*fakeLoginStateStore)(nil)
@@ -86,8 +86,6 @@ func newFakeLoginStateStore() *fakeLoginStateStore {
 	return &fakeLoginStateStore{
 		errCounts: map[string]int64{},
 		errExpire: map[string]time.Time{},
-		tokens:    map[int64]string{},
-		lastTTL:   map[int64]time.Duration{},
 	}
 }
 
@@ -114,32 +112,79 @@ func (f *fakeLoginStateStore) ClearLoginError(ctx context.Context, mobile string
 	return nil
 }
 
-func (f *fakeLoginStateStore) SaveLoginToken(ctx context.Context, UserId int64, token string, ttl time.Duration) error {
-	f.tokens[UserId] = token
-	f.lastTTL[UserId] = ttl
+// fakeTokenStore 内存登录态存储实现：按用户 ID 记录双令牌，
+// 并复刻「access 所在 key 仍有效即复用、失效才换发」的收敛语义；
+// 有效期按存储层口径在令牌自身有效期上叠加鉴权容差
+type fakeTokenStore struct {
+	accessTokens   map[int64]string
+	refreshTokens  map[int64]string
+	lastTTL        map[int64]time.Duration
+	lastRefreshTTL map[int64]time.Duration
+}
+
+var _ tokenstore.Store = (*fakeTokenStore)(nil)
+
+func newFakeTokenStore() *fakeTokenStore {
+	return &fakeTokenStore{
+		accessTokens:   map[int64]string{},
+		refreshTokens:  map[int64]string{},
+		lastTTL:        map[int64]time.Duration{},
+		lastRefreshTTL: map[int64]time.Duration{},
+	}
+}
+
+func (f *fakeTokenStore) SaveSession(ctx context.Context, userId int64, accessToken string, accessTTL time.Duration, refreshToken string, refreshTTL time.Duration) error {
+	f.accessTokens[userId] = accessToken
+	f.refreshTokens[userId] = refreshToken
+	f.lastTTL[userId] = accessTTL + auth.Leeway
+	f.lastRefreshTTL[userId] = refreshTTL + auth.Leeway
 	return nil
 }
 
-func (f *fakeLoginStateStore) RemoveLoginToken(ctx context.Context, UserId int64) error {
-	delete(f.tokens, UserId)
-	delete(f.lastTTL, UserId)
+func (f *fakeTokenStore) RefreshAccess(ctx context.Context, userId int64, refreshToken string, newAccessToken string, accessTTL time.Duration) (string, error) {
+	cached, ok := f.refreshTokens[userId]
+	if !ok || cached != refreshToken {
+		return "", tokenstore.ErrRefreshMismatch
+	}
+	if existing, ok := f.accessTokens[userId]; ok {
+		return existing, nil
+	}
+	f.accessTokens[userId] = newAccessToken
+	f.lastTTL[userId] = accessTTL + auth.Leeway
+	return newAccessToken, nil
+}
+
+func (f *fakeTokenStore) GetAccess(ctx context.Context, userId int64) (string, error) {
+	return f.accessTokens[userId], nil
+}
+
+func (f *fakeTokenStore) RemoveSession(ctx context.Context, userId int64) error {
+	delete(f.accessTokens, userId)
+	delete(f.refreshTokens, userId)
+	delete(f.lastTTL, userId)
+	delete(f.lastRefreshTTL, userId)
 	return nil
 }
 
-// userAuthEnv 认证逻辑测试环境：内存登录状态 + 假仓储 + 固定 JWT 配置1
+// userAuthEnv 认证逻辑测试环境：内存登录状态 + 内存登录态存储 + 假仓储 + 固定 JWT 配置1
 type userAuthEnv struct {
-	logic *UserAuthLogicImpl
-	repo  *fakeAuthRepo
-	store *fakeLoginStateStore
+	logic  *UserAuthLogicImpl
+	repo   *fakeAuthRepo
+	store  *fakeLoginStateStore
+	tokens *fakeTokenStore
 }
+
+const authTestRefreshSecret = "test-refresh-jwt-secret"
 
 func newUserAuthEnv(t *testing.T, repo *fakeAuthRepo) *userAuthEnv {
 	t.Helper()
 	store := newFakeLoginStateStore()
+	tokens := newFakeTokenStore()
 	return &userAuthEnv{
-		logic: NewUserAuthLogicImpl(repo, store, authTestSecret, 1800*time.Second),
-		repo:  repo,
-		store: store,
+		logic:  NewUserAuthLogicImpl(repo, store, tokens, authTestSecret, 1800*time.Second, authTestRefreshSecret, 168*time.Hour),
+		repo:   repo,
+		store:  store,
+		tokens: tokens,
 	}
 }
 
@@ -236,17 +281,30 @@ func TestUserAuthLoginSuccess(t *testing.T) {
 	if err != nil {
 		t.Fatalf("登录应成功，实际错误: %v", err)
 	}
-	if res.Token == "" {
-		t.Fatal("登录成功应返回非空 token")
+	if res.AccessToken == "" {
+		t.Fatal("登录成功应返回非空 access token")
+	}
+	if res.RefreshToken == "" {
+		t.Fatal("登录成功应返回非空 refresh token")
+	}
+	if res.AccessToken == res.RefreshToken {
+		t.Fatal("access token 与 refresh token 不应相同")
 	}
 	if res.UserId != 2003 {
 		t.Fatalf("返回 UserId 应为 2003，实际: %d", res.UserId)
 	}
-	if got := env.store.tokens[res.UserId]; got != res.Token {
-		t.Fatalf("登录态未写入登录状态存储，实际: %q", got)
+	if got := env.tokens.accessTokens[res.UserId]; got != res.AccessToken {
+		t.Fatalf("access token 未写入登录状态存储，实际: %q", got)
 	}
-	if ttl := env.store.lastTTL[res.UserId]; ttl != 1800*time.Second {
-		t.Fatalf("登录态有效期应为 1800s，实际: %v", ttl)
+	if got := env.tokens.refreshTokens[res.UserId]; got != res.RefreshToken {
+		t.Fatalf("refresh token 未写入登录状态存储，实际: %q", got)
+	}
+	// 登录态存储的有效期由签发方给出：令牌有效期再叠加鉴权包内的 30 秒校验容差
+	if ttl := env.tokens.lastTTL[res.UserId]; ttl != 1800*time.Second+30*time.Second {
+		t.Fatalf("登录态有效期应为 1800s 加 30s 容差，实际: %v", ttl)
+	}
+	if ttl := env.tokens.lastRefreshTTL[res.UserId]; ttl != 168*time.Hour+30*time.Second {
+		t.Fatalf("refresh 登录态有效期应为 168h 加 30s 容差，实际: %v", ttl)
 	}
 	if _, ok := env.store.errCounts[mobile]; ok {
 		t.Fatalf("登录成功后错误计数应被清除，实际仍为 %d", env.store.errCounts[mobile])
@@ -327,14 +385,160 @@ func TestUserAuthLogoutValidToken(t *testing.T) {
 	if err != nil {
 		t.Fatalf("登录应成功，实际错误: %v", err)
 	}
-	if _, ok := env.store.tokens[res.UserId]; !ok {
+	if _, ok := env.tokens.accessTokens[res.UserId]; !ok {
 		t.Fatal("登录态应已写入登录状态存储")
 	}
 
-	if err := env.logic.Logout(ctx, res.Token); err != nil {
+	if err := env.logic.Logout(ctx, res.AccessToken); err != nil {
 		t.Fatalf("登出应成功，实际错误: %v", err)
 	}
-	if _, ok := env.store.tokens[res.UserId]; ok {
-		t.Fatal("登出后登录态应被删除")
+	if _, ok := env.tokens.accessTokens[res.UserId]; ok {
+		t.Fatal("登出后 access 登录态应被删除")
+	}
+	if _, ok := env.tokens.refreshTokens[res.UserId]; ok {
+		t.Fatal("登出后 refresh 登录态应被删除")
+	}
+}
+
+// TestUserAuthRefreshReusesValidAccess 验证 access 令牌所在 key 仍在有效期内时复用原值，并发刷新收敛到同一令牌
+func TestUserAuthRefreshReusesValidAccess(t *testing.T) {
+	const mobile = "13800000007"
+	repo := &fakeAuthRepo{userByMobile: &entity.User{
+		UserId:   2007,
+		Mobile:   mobile,
+		Password: authHashPassword(t, "right-pwd"),
+	}}
+	env := newUserAuthEnv(t, repo)
+	ctx := context.Background()
+
+	res, err := env.logic.Login(ctx, mobile, "right-pwd")
+	if err != nil {
+		t.Fatalf("登录应成功，实际错误: %v", err)
+	}
+	refreshed, err := env.logic.Refresh(ctx, res.RefreshToken)
+	if err != nil {
+		t.Fatalf("刷新应成功，实际错误: %v", err)
+	}
+	if refreshed != res.AccessToken {
+		t.Fatalf("access 令牌所在 key 有效期内应复用原值，实际: %q", refreshed)
+	}
+	if got := env.tokens.accessTokens[res.UserId]; got != res.AccessToken {
+		t.Fatalf("复用不应覆盖登录态，实际: %q", got)
+	}
+	if got := env.tokens.refreshTokens[res.UserId]; got != res.RefreshToken {
+		t.Fatal("刷新不应轮换 refresh token")
+	}
+}
+
+// TestUserAuthRefreshIssuesNewAccess 验证 access 令牌过期后换发新令牌并更新登录态
+func TestUserAuthRefreshIssuesNewAccess(t *testing.T) {
+	const mobile = "13800000007"
+	repo := &fakeAuthRepo{userByMobile: &entity.User{
+		UserId:   2007,
+		Mobile:   mobile,
+		Password: authHashPassword(t, "right-pwd"),
+	}}
+	env := newUserAuthEnv(t, repo)
+	ctx := context.Background()
+
+	res, err := env.logic.Login(ctx, mobile, "right-pwd")
+	if err != nil {
+		t.Fatalf("登录应成功，实际错误: %v", err)
+	}
+	delete(env.tokens.accessTokens, res.UserId) // 模拟 access 令牌过期后的登录态
+
+	newAccess, err := env.logic.Refresh(ctx, res.RefreshToken)
+	if err != nil {
+		t.Fatalf("刷新应成功，实际错误: %v", err)
+	}
+	if newAccess == "" {
+		t.Fatal("刷新应返回非空 access token")
+	}
+	// access 令牌已从登录态移除，刷新后必须重新写入，否则后续请求会被判定令牌无效
+	if got := env.tokens.accessTokens[res.UserId]; got != newAccess {
+		t.Fatalf("刷新后 access 登录态未写入新令牌，实际: %q", got)
+	}
+	if got := env.tokens.refreshTokens[res.UserId]; got != res.RefreshToken {
+		t.Fatal("刷新不应轮换 refresh token")
+	}
+
+	claims := &auth.Claims{}
+	_, err = jwt.ParseWithClaims(newAccess, claims, func(*jwt.Token) (any, error) {
+		return []byte(authTestSecret), nil
+	})
+	if err != nil {
+		t.Fatalf("新 access token 应可用 access 密钥验签: %v", err)
+	}
+	if claims.UserId != res.UserId {
+		t.Fatalf("新 access token 用户标识 = %d，期望 %d", claims.UserId, res.UserId)
+	}
+}
+
+func TestUserAuthRefreshRejectsInvalid(t *testing.T) {
+	const mobile = "13800000008"
+	repo := &fakeAuthRepo{userByMobile: &entity.User{
+		UserId:   2008,
+		Mobile:   mobile,
+		Password: authHashPassword(t, "right-pwd"),
+	}}
+	env := newUserAuthEnv(t, repo)
+	ctx := context.Background()
+
+	res, err := env.logic.Login(ctx, mobile, "right-pwd")
+	if err != nil {
+		t.Fatalf("登录应成功，实际错误: %v", err)
+	}
+
+	forged, err := jwt.NewWithClaims(jwt.SigningMethodHS256, auth.Claims{
+		UserId: res.UserId,
+		RegisteredClaims: jwt.RegisteredClaims{
+			ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Hour)),
+		},
+	}).SignedString([]byte("wrong-refresh-secret"))
+	if err != nil {
+		t.Fatalf("构造伪造 refresh token 失败: %v", err)
+	}
+	expired, err := jwt.NewWithClaims(jwt.SigningMethodHS256, auth.Claims{
+		UserId: res.UserId,
+		RegisteredClaims: jwt.RegisteredClaims{
+			ExpiresAt: jwt.NewNumericDate(time.Now().Add(-time.Hour)),
+		},
+	}).SignedString([]byte(authTestRefreshSecret))
+	if err != nil {
+		t.Fatalf("构造过期 refresh token 失败: %v", err)
+	}
+	wrongUser, err := jwt.NewWithClaims(jwt.SigningMethodHS256, auth.Claims{
+		UserId: 9999,
+		RegisteredClaims: jwt.RegisteredClaims{
+			ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Hour)),
+		},
+	}).SignedString([]byte(authTestRefreshSecret))
+	if err != nil {
+		t.Fatalf("构造他用户 refresh token 失败: %v", err)
+	}
+
+	cases := []struct {
+		name  string
+		token string
+		want  error
+	}{
+		{name: "非法字符串", token: "not-a-jwt", want: errorx.ErrTokenInvalid},
+		{name: "密钥不匹配", token: forged, want: errorx.ErrTokenInvalid},
+		{name: "已过期", token: expired, want: errorx.ErrTokenExpire},
+		{name: "缓存不存在", token: wrongUser, want: errorx.ErrTokenInvalid},
+	}
+	for _, c := range cases {
+		got, err := env.logic.Refresh(ctx, c.token)
+		if !errors.Is(err, c.want) {
+			t.Fatalf("%s: 期望 %v，实际 %v", c.name, c.want, err)
+		}
+		if got != "" {
+			t.Fatalf("%s: 失败时不应返回 access token", c.name)
+		}
+	}
+
+	delete(env.tokens.refreshTokens, res.UserId)
+	if _, err := env.logic.Refresh(ctx, res.RefreshToken); !errors.Is(err, errorx.ErrTokenInvalid) {
+		t.Fatalf("缓存不一致应返回 ErrTokenInvalid，实际: %v", err)
 	}
 }

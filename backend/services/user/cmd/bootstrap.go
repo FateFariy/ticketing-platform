@@ -7,6 +7,7 @@ import (
 	"google.golang.org/grpc"
 
 	"github.com/swiftbit/ticketing-platform/pkg/auth"
+	"github.com/swiftbit/ticketing-platform/pkg/auth/tokenstore"
 	pb "github.com/swiftbit/ticketing-platform/pkg/grpc/gen/user"
 	"github.com/swiftbit/ticketing-platform/pkg/infra"
 	"github.com/swiftbit/ticketing-platform/pkg/logx"
@@ -27,6 +28,9 @@ func Build(c *config.Config) (*infra.Server, error) {
 	if err := auth.ValidateSecret(c.Auth.Secret); err != nil {
 		return nil, fmt.Errorf("鉴权密钥配置非法: %w", err)
 	}
+	if err := auth.ValidateSecret(c.Auth.RefreshSecret); err != nil {
+		return nil, fmt.Errorf("refresh 鉴权密钥配置非法: %w", err)
+	}
 
 	rdb, err := infra.NewRedis(c.Redis)
 	if err != nil {
@@ -41,11 +45,13 @@ func Build(c *config.Config) (*infra.Server, error) {
 	repo := persistence.NewUserRepository(infra.NewTxManager(db))
 	wishlistRepo := persistence.NewWishlistRepository(infra.NewTxManager(db))
 	loginStateStore := cache.NewLoginStateStore(rdb)
-	userLogic := logic.NewUserLogic(repo, wishlistRepo, loginStateStore, c.Auth.Secret, c.Auth.Expire)
+	tokenStore := tokenstore.NewRedisStore(rdb)
+	userLogic := logic.NewUserLogic(repo, wishlistRepo, loginStateStore, tokenStore, c.Auth.Secret, c.Auth.Expire, c.Auth.RefreshSecret, c.Auth.RefreshExpire)
 
 	userSvc := handler.NewUserService(userLogic)
+	authMiddleware := rest.Middleware(auth.Middleware(c.Auth.Secret, auth.WithTokenValidator(tokenstore.NewValidator(tokenStore))))
 	httpSrv := infra.NewHTTPServer(c.Http, func(s *rest.Server) {
-		api.RegisterHandlers(s, userSvc, c.Auth.Secret)
+		api.RegisterHandlers(s, userSvc, authMiddleware)
 	})
 	rpcSrv := infra.NewRPCServer(c.Rpc, func(g *grpc.Server) {
 		pb.RegisterUserServer(g, userrpc.NewUserRpcServer(userLogic))

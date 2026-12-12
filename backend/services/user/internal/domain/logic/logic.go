@@ -13,10 +13,13 @@ type UserAuthLogic interface {
 	// Register 注册用户，密码 bcrypt 散列落库，返回用户 ID；参数为空返回 ErrParamInvalid，手机号重复返回 ErrUserExist
 	Register(ctx context.Context, mobile, name, password string) (int64, error)
 
-	// Login 登录，签发 JWT 并写入登录态；手机号不存在与密码错误统一返回 ErrMobileOrPwdInvalid
+	// Login 登录，签发 access/refresh 双 token 并写入登录态；手机号不存在与密码错误统一返回 ErrMobileOrPwdInvalid
 	Login(ctx context.Context, mobile, password string) (*vo.LoginResult, error)
 
-	// Logout 登出，删除该用户登录态；验签失败返回 ErrTokenInvalid，已过期返回 ErrTokenExpire
+	// Refresh 凭 refresh token 换发新 access token；验签失败或缓存不一致返回 ErrTokenInvalid，过期返回 ErrTokenExpire
+	Refresh(ctx context.Context, refreshToken string) (string, error)
+
+	// Logout 登出，删除该用户 access 与 refresh 登录态；验签失败返回 ErrTokenInvalid，已过期返回 ErrTokenExpire
 	Logout(ctx context.Context, token string) error
 }
 

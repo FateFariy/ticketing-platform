@@ -6,10 +6,10 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/golang-jwt/jwt/v5"
 	"golang.org/x/crypto/bcrypt"
 
 	"github.com/swiftbit/ticketing-platform/pkg/auth"
+	"github.com/swiftbit/ticketing-platform/pkg/auth/tokenstore"
 	"github.com/swiftbit/ticketing-platform/services/user/internal/domain/adapter"
 	"github.com/swiftbit/ticketing-platform/services/user/internal/domain/model/entity"
 	"github.com/swiftbit/ticketing-platform/services/user/internal/domain/model/vo"
@@ -17,28 +17,43 @@ import (
 )
 
 const (
-	loginErrorThreshold = 5                  // 连续密码错误锁定阈值
-	loginErrorWindow    = 15 * time.Minute   // 错误计数窗口
-	defaultTokenExpire  = 1800 * time.Second // token 有效期默认值
+	loginErrorThreshold       = 5                // 连续密码错误锁定阈值
+	loginErrorWindow          = 15 * time.Minute // 错误计数窗口
+	defaultTokenExpire        = 30 * time.Minute // access token 有效期默认值
+	defaultRefreshTokenExpire = 168 * time.Hour  // refresh token 有效期默认值，7 天
 )
 
-// UserAuthLogicImpl 认证领域服务实现：注册、登录、登出，负责密码散列、登录错误计数与 JWT 签发校验
+// UserAuthLogicImpl 认证领域服务实现：注册、登录、刷新、登出，负责密码散列、登录错误计数与 JWT 签发校验
 type UserAuthLogicImpl struct {
-	repo   adapter.UserRepository
-	store  adapter.LoginStateStore
-	secret string
-	ttl    time.Duration
+	repo          adapter.UserRepository
+	store         adapter.LoginStateStore
+	tokens        tokenstore.Store
+	secret        string
+	ttl           time.Duration
+	refreshSecret string
+	refreshTTL    time.Duration
 }
 
 // 编译期断言：实现认证角色接口
 var _ UserAuthLogic = (*UserAuthLogicImpl)(nil)
 
-// NewUserAuthLogicImpl 构造认证领域服务实现，token 有效期非正值时按 1800 秒兜底
-func NewUserAuthLogicImpl(repo adapter.UserRepository, store adapter.LoginStateStore, secret string, expire time.Duration) *UserAuthLogicImpl {
+// NewUserAuthLogicImpl 构造认证领域服务实现，access/refresh 有效期非正值时按默认值兜底
+func NewUserAuthLogicImpl(repo adapter.UserRepository, store adapter.LoginStateStore, tokens tokenstore.Store, secret string, expire time.Duration, refreshSecret string, refreshExpire time.Duration) *UserAuthLogicImpl {
 	if expire <= 0 {
 		expire = defaultTokenExpire
 	}
-	return &UserAuthLogicImpl{repo: repo, store: store, secret: secret, ttl: expire}
+	if refreshExpire <= 0 {
+		refreshExpire = defaultRefreshTokenExpire
+	}
+	return &UserAuthLogicImpl{
+		repo:          repo,
+		store:         store,
+		tokens:        tokens,
+		secret:        secret,
+		ttl:           expire,
+		refreshSecret: refreshSecret,
+		refreshTTL:    refreshExpire,
+	}
 }
 
 // Register 注册用户：密码以 bcrypt 散列落库，UserId 由仓储生成，手机号重复返回 ErrUserExist
@@ -84,43 +99,56 @@ func (l *UserAuthLogicImpl) Login(ctx context.Context, mobile, password string) 
 
 	_ = l.store.ClearLoginError(ctx, mobile)
 
-	now := time.Now()
-	claims := auth.Claims{
-		UserId: u.UserId,
-		RegisteredClaims: jwt.RegisteredClaims{
-			IssuedAt:  jwt.NewNumericDate(now),
-			ExpiresAt: jwt.NewNumericDate(now.Add(l.ttl)),
-		},
-	}
-	token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString([]byte(l.secret))
+	access, err := auth.Issue(l.secret, u.UserId, l.ttl)
 	if err != nil {
-		return nil, fmt.Errorf("签发用户 %d token: %w", u.UserId, err)
-	}
-
-	if err = l.store.SaveLoginToken(ctx, u.UserId, token, l.ttl); err != nil {
 		return nil, err
 	}
-	return &vo.LoginResult{UserId: u.UserId, Token: token}, nil
+	refresh, err := auth.Issue(l.refreshSecret, u.UserId, l.refreshTTL)
+	if err != nil {
+		return nil, err
+	}
+
+	// 登录态存储的有效期由存储层按令牌自身有效期叠加鉴权容差后写入，业务侧只给令牌有效期
+	if err = l.tokens.SaveSession(ctx, u.UserId, access, l.ttl, refresh, l.refreshTTL); err != nil {
+		return nil, err
+	}
+	return &vo.LoginResult{UserId: u.UserId, AccessToken: access, RefreshToken: refresh}, nil
 }
 
-// Logout 登出：载荷结构与签发端共用 auth.Claims，仅接受 HS256 签名；解析失败返回 ErrTokenInvalid，
-// 已过期返回 ErrTokenExpire；校验通过后删除该用户的登录态
-func (l *UserAuthLogicImpl) Logout(ctx context.Context, token string) error {
-	claims := &auth.Claims{}
-	parsed, err := jwt.ParseWithClaims(token, claims, func(t *jwt.Token) (any, error) {
-		if t.Method.Alg() != jwt.SigningMethodHS256.Alg() {
-			return nil, errorx.ErrTokenInvalid
-		}
-		return []byte(l.secret), nil
-	})
+// Refresh 凭 refresh token 验签后原子换发 access token：refresh 令牌与登录态缓存不一致时判定无效；
+// access 令牌所在 key 仍有剩余有效期时复用原值，key 已过期或缺失才写入新签发的令牌；不轮换 refresh token
+func (l *UserAuthLogicImpl) Refresh(ctx context.Context, refreshToken string) (string, error) {
+	claims, err := auth.VerifyToken(l.refreshSecret, refreshToken)
 	if err != nil {
-		if errors.Is(err, jwt.ErrTokenExpired) {
+		return "", err
+	}
+
+	access, err := auth.Issue(l.secret, claims.UserId, l.ttl)
+	if err != nil {
+		return "", err
+	}
+	refreshed, err := l.tokens.RefreshAccess(ctx, claims.UserId, refreshToken, access, l.ttl)
+	if errors.Is(err, tokenstore.ErrRefreshMismatch) {
+		return "", errorx.ErrTokenInvalid
+	}
+	if err != nil {
+		return "", err
+	}
+	return refreshed, nil
+}
+
+// Logout 登出：令牌按访问令牌密钥校验，校验口径与鉴权中间件一致（同一容差窗口）；
+// 校验失败返回 ErrTokenInvalid、已过期返回 ErrTokenExpire；校验通过后删除该用户的 access 与 refresh 两个登录态
+func (l *UserAuthLogicImpl) Logout(ctx context.Context, token string) error {
+	claims, err := auth.VerifyToken(l.secret, token)
+	if err != nil {
+		if errors.Is(err, errorx.ErrTokenExpire) {
 			return errorx.ErrTokenExpire
 		}
 		return errorx.ErrTokenInvalid
 	}
-	if !parsed.Valid || claims.UserId <= 0 {
-		return errorx.ErrTokenInvalid
+	if err = l.tokens.RemoveSession(ctx, claims.UserId); err != nil {
+		return err
 	}
-	return l.store.RemoveLoginToken(ctx, claims.UserId)
+	return nil
 }

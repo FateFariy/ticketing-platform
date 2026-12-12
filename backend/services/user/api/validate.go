@@ -46,6 +46,14 @@ func (r *LoginReq) Validate() error {
 	return nil
 }
 
+// Validate 校验刷新请求参数
+func (r *RefreshReq) Validate() error {
+	if r.RefreshToken == "" {
+		return errors.New("refreshToken 不能为空")
+	}
+	return nil
+}
+
 // Validate 校验登出请求参数
 func (r *LogoutReq) Validate() error {
 	if r.Token == "" {

@@ -3,6 +3,7 @@ package logic
 import (
 	"time"
 
+	"github.com/swiftbit/ticketing-platform/pkg/auth/tokenstore"
 	"github.com/swiftbit/ticketing-platform/services/user/internal/domain/adapter"
 )
 
@@ -18,9 +19,10 @@ type UserLogicImpl struct {
 var _ UserLogic = (*UserLogicImpl)(nil)
 
 // NewUserLogic 构造组合领域服务；收藏角色由装配层显式注入
-func NewUserLogic(repo adapter.UserRepository, wishlistRepo adapter.WishlistRepository, store adapter.LoginStateStore, secret string, expire time.Duration) UserLogic {
+func NewUserLogic(repo adapter.UserRepository, wishlistRepo adapter.WishlistRepository, store adapter.LoginStateStore,
+	tokens tokenstore.Store, secret string, expire time.Duration, refreshSecret string, refreshExpire time.Duration) UserLogic {
 	return &UserLogicImpl{
-		UserAuthLogic:   NewUserAuthLogicImpl(repo, store, secret, expire),
+		UserAuthLogic:   NewUserAuthLogicImpl(repo, store, tokens, secret, expire, refreshSecret, refreshExpire),
 		UserInfoLogic:   NewUserInfoLogicImpl(repo),
 		TicketUserLogic: NewTicketUserLogicImpl(repo),
 		WishlistLogic:   NewWishlistLogicImpl(wishlistRepo),
