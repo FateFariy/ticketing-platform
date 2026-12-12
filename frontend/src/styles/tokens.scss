@@ -12,6 +12,24 @@
   --tk-color-success: #15803d;
   --tk-color-danger: #b3261e;
   --tk-color-on-primary: #ffffff; // 主色背景上的反色文案
+  --tk-color-panel: #ffffff; // 下拉面板与检索框底色
+  --tk-color-placeholder: #a79c8d; // 占位文案与搜索图标
+  --tk-color-field-border: #efe7db; // 检索框描边
+  --tk-color-accent: #9a3412; // 开售日期与角标强调色
+  --tk-color-pill-bg: #f4efe6; // 检索类型标签底色
+  --tk-color-divider: #f1ebe1; // 列表分隔线
+  --tk-gradient-card: linear-gradient(
+    to top,
+    rgb(23 18 14 / 94%) 0%,
+    rgb(23 18 14 / 62%) 58%,
+    rgb(23 18 14 / 0%) 100%
+  ); // 海报卡片底部遮罩
+  --tk-gradient-banner: linear-gradient(
+    to right,
+    rgb(23 18 14 / 88%) 0%,
+    rgb(23 18 14 / 55%) 55%,
+    rgb(23 18 14 / 10%) 100%
+  ); // 轮播横幅左侧遮罩
 
   // 登录弹窗品牌视觉区（派生视觉，不复用语义色位）
   --tk-gradient-brand: linear-gradient(155deg, #17120e 0%, #7c2d12 55%, #c2410c 100%);
@@ -19,15 +37,21 @@
   --tk-color-on-brand-secondary: #d9cfc2; // 渐变上的次级文案
   --tk-color-on-brand-muted: #c9bfb2; // 渐变上的弱化文案
   --tk-color-on-brand-faint: #a79c8d; // 渐变上的页脚文案
+  --tk-color-on-brand-accent: #f5dccb; // 轮播角标文字
+  --tk-color-on-card-secondary: #e8ded2; // 海报卡地点文字
+  --tk-color-on-card-muted: #d8cdbe; // 海报卡场次文字
   --tk-color-field: #faf6ee; // 表单输入项底色
   --tk-color-danger-soft: #fbebe6; // 校验提示底色
   --tk-color-scrim: rgb(0 0 0 / 40%); // 弹窗遮罩
   --tk-shadow-modal: 0 6px 20px 0 rgb(60 40 25 / 7%); // 弹窗投影
+  --tk-shadow-panel: 0 18px 44px rgb(60 40 25 / 16%), 0 2px 8px rgb(60 40 25 / 6%); // 下拉面板投影
+  --tk-shadow-search: 0 2px 10px rgb(60 40 25 / 5%); // 首页检索条投影
 
   // 圆角
   --tk-radius-sm: 8px;
   --tk-radius-md: 12px;
   --tk-radius-lg: 20px;
+  --tk-radius-banner: 18px; // 轮播与海报卡圆角
 
   // 间距（4 的倍数）
   --tk-space-1: 4px;
@@ -41,12 +65,24 @@
 
   // 字号
   --tk-font-xs: 12px;
+  --tk-font-badge: 11px; // 卡片角标
+  --tk-font-week: 11px; // 开售面板星期
+  --tk-font-chip: 13px; // 检索标签与城市条目
+  --tk-font-sale: 13px; // 开售日期
+  --tk-font-weekday: 13px; // 轮播星期
   --tk-font-sm: 14px;
+  --tk-font-action: 15px; // 主操作按钮
+  --tk-font-card-title: 15px; // 海报卡标题
+  --tk-font-panel-title: 15px; // 开售面板标题
+  --tk-font-price: 17px; // 海报卡起价
+  --tk-font-price-lg: 18px; // 轮播起价
   --tk-font-md: 16px;
   --tk-font-lg: 20px;
   --tk-font-xl: 24px;
+  --tk-font-2xl: 34px; // 轮播标题
+  --tk-font-3xl: 56px; // 轮播日期数字
 
   // 布局
   --tk-content-max-width: 1280px;
-  --tk-header-height: 64px;
+  --tk-header-height: 72px;
 }
