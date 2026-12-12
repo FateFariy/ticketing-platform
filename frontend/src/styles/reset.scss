@@ -1,0 +1,35 @@
+// 最小重置：只处理跨浏览器差异，视觉取值全部来自 token
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family:
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    'PingFang SC',
+    'Microsoft YaHei',
+    sans-serif;
+  font-size: var(--tk-font-sm);
+  line-height: 1.5;
+  background: var(--tk-color-bg);
+  color: var(--tk-color-text);
+  -webkit-font-smoothing: antialiased;
+}
+
+a {
+  text-decoration: none;
+}
+
+img {
+  display: block;
+  max-width: 100%;
+}
+
+#app {
+  min-height: 100vh;
+}

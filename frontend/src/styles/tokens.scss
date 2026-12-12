@@ -1,0 +1,40 @@
+// 设计 token 唯一来源：业务样式一律引用这里的 CSS 变量，不写裸值
+:root {
+  // 颜色
+  --tk-color-primary: #c2410c;
+  --tk-color-primary-light: #ffc9a8;
+  --tk-color-text: #17120e;
+  --tk-color-text-secondary: #4a423b;
+  --tk-color-text-muted: #8a8177;
+  --tk-color-border: #e6ded2;
+  --tk-color-bg: #f5f1e9;
+  --tk-color-surface: #fffcf7;
+  --tk-color-success: #15803d;
+  --tk-color-danger: #b3261e;
+
+  // 圆角
+  --tk-radius-sm: 8px;
+  --tk-radius-md: 12px;
+  --tk-radius-lg: 20px;
+
+  // 间距（4 的倍数）
+  --tk-space-1: 4px;
+  --tk-space-2: 8px;
+  --tk-space-3: 12px;
+  --tk-space-4: 16px;
+  --tk-space-5: 20px;
+  --tk-space-6: 24px;
+  --tk-space-7: 28px;
+  --tk-space-8: 32px;
+
+  // 字号
+  --tk-font-xs: 12px;
+  --tk-font-sm: 14px;
+  --tk-font-md: 16px;
+  --tk-font-lg: 20px;
+  --tk-font-xl: 24px;
+
+  // 布局
+  --tk-content-max-width: 1280px;
+  --tk-header-height: 64px;
+}

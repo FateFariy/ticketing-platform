@@ -1,0 +1,14 @@
+// Element Plus 主题覆盖入口：主色与状态色对齐原型配色，其余取值沿用官方默认
+@forward 'element-plus/theme-chalk/src/common/var.scss' with (
+  $colors: (
+    'primary': (
+      'base': #c2410c,
+    ),
+    'success': (
+      'base': #15803d,
+    ),
+    'danger': (
+      'base': #b3261e,
+    ),
+  ),
+);
