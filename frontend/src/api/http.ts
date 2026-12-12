@@ -6,6 +6,7 @@ import axios, {
 
 import type { RefreshResp } from '@/api/types/user'
 import { useAuthStore } from '@/stores/auth'
+import { open as openLoginModal } from '@/stores/loginModal'
 
 /** 业务码：令牌无效，JWT 有效但与登录态存储不一致（已登出或他处登录覆盖） */
 const CODE_TOKEN_INVALID = 1004
@@ -45,12 +46,6 @@ export class BizError extends Error {
   }
 }
 
-/** 跳转登录页，并携带当前地址用于登录后回跳 */
-function redirectToLogin(): void {
-  const current = window.location.pathname + window.location.search
-  window.location.assign('/login?redirect=' + encodeURIComponent(current))
-}
-
 const http = axios.create({
   baseURL: import.meta.env.VITE_API_BASE,
   timeout: 10000,
@@ -87,7 +82,7 @@ http.interceptors.request.use((config: InternalAxiosRequestConfig) => {
   return config
 })
 
-// 响应拦截：成功解包 data；令牌过期先静默续期并重放原请求，令牌无效直接清理登录态并跳登录页
+// 响应拦截：成功解包 data；令牌过期先静默续期并重放原请求，令牌失效清理登录态并唤起弹窗
 http.interceptors.response.use(
   async (response: AxiosResponse) => {
     const envelope = response.data as RespEnvelope
@@ -98,21 +93,21 @@ http.interceptors.response.use(
     }
     const control = response.config as AuthRequestConfig
     if (envelope.code === CODE_TOKEN_EXPIRE && !control.skipRefresh && !control.retriedAfterRefresh) {
-      // 令牌过期：静默续期成功后重放原请求；续期失败才清理登录态并跳登录页
+      // 令牌过期：静默续期成功后重放原请求；续期失败才清理登录态并唤起弹窗
       try {
         await silentRefresh()
       } catch {
         useAuthStore().logout()
-        redirectToLogin()
+        openLoginModal()
         throw new BizError(envelope.code, envelope.msg)
       }
       control.retriedAfterRefresh = true
       return await http.request(control)
     }
     if (envelope.code === CODE_TOKEN_INVALID) {
-      // 令牌无效：不 import router，避免 stores/api/router 循环依赖
+      // 令牌无效：经模块级信号唤起弹窗，不 import router，避免循环依赖
       useAuthStore().logout()
-      redirectToLogin()
+      openLoginModal()
     }
     throw new BizError(envelope.code, envelope.msg)
   },

@@ -11,6 +11,18 @@
   --tk-color-surface: #fffcf7;
   --tk-color-success: #15803d;
   --tk-color-danger: #b3261e;
+  --tk-color-on-primary: #ffffff; // 主色背景上的反色文案
+
+  // 登录弹窗品牌视觉区（派生视觉，不复用语义色位）
+  --tk-gradient-brand: linear-gradient(155deg, #17120e 0%, #7c2d12 55%, #c2410c 100%);
+  --tk-color-on-brand: #ffffff; // 渐变上的主文案
+  --tk-color-on-brand-secondary: #d9cfc2; // 渐变上的次级文案
+  --tk-color-on-brand-muted: #c9bfb2; // 渐变上的弱化文案
+  --tk-color-on-brand-faint: #a79c8d; // 渐变上的页脚文案
+  --tk-color-field: #faf6ee; // 表单输入项底色
+  --tk-color-danger-soft: #fbebe6; // 校验提示底色
+  --tk-color-scrim: rgb(0 0 0 / 40%); // 弹窗遮罩
+  --tk-shadow-modal: 0 6px 20px 0 rgb(60 40 25 / 7%); // 弹窗投影
 
   // 圆角
   --tk-radius-sm: 8px;
