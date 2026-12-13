@@ -68,6 +68,10 @@ func (f *fakeCreateOrderRepo) ListOrders(_ context.Context, _ int64, _ int32, _,
 	return nil, nil
 }
 
+func (f *fakeCreateOrderRepo) CountOrders(_ context.Context, _ int64, _ int32) (int64, error) {
+	return 0, nil
+}
+
 func (f *fakeCreateOrderRepo) UpdateOrder(_ context.Context, _ int64, _ *entity.Order) error {
 	return nil
 }
@@ -126,6 +130,10 @@ func (f *fakePrograms) GetLockResult(_ context.Context, _, _, _ int64) (enum.Loc
 		return enum.LockResultStatePending, nil, f.err
 	}
 	return f.state, f.seats, nil
+}
+
+func (f *fakePrograms) ListPrograms(_ context.Context, _ []int64) ([]*vo.ProgramBrief, error) {
+	return nil, nil
 }
 
 // lockedPrograms 构造回查锁定成功的端口，座位由回查结果提供

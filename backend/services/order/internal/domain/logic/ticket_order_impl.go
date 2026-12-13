@@ -17,9 +17,7 @@ import (
 	errorx "github.com/swiftbit/ticketing-platform/services/order/internal/error"
 )
 
-const (
-	statusAll int32 = -1
-)
+const statusAll int32 = -1
 
 // errStatusNotApplied 条件更新未命中，用于让事务回滚且不写入重复任务
 var errStatusNotApplied = errors.New("订单状态条件更新未命中")
@@ -158,7 +156,7 @@ func (l *TicketOrderLogicImpl) accept(ctx context.Context, cmd *vo.OrderCommand,
 	}}, nil
 }
 
-// GetOrder 按订单号查询详情并校验归属，不存在或不归属均返回 4001
+// GetOrder 按订单号查询详情并校验归属，不存在或不归属均返回 4001；节目查询失败时整体报错
 func (l *TicketOrderLogicImpl) GetOrder(ctx context.Context, orderNo, userId int64) (*aggregate.OrderDetail, error) {
 	order, err := l.repo.SelectOrderByNo(ctx, orderNo)
 	if err != nil {
@@ -171,12 +169,56 @@ func (l *TicketOrderLogicImpl) GetOrder(ctx context.Context, orderNo, userId int
 	if err != nil {
 		return nil, err
 	}
-	return &aggregate.OrderDetail{Order: order, Tickets: tickets}, nil
+	briefs, err := l.programBriefs(ctx, order.ProgramId)
+	if err != nil {
+		return nil, err
+	}
+	return &aggregate.OrderDetail{
+		Order:   order,
+		Tickets: tickets,
+		Program: utils.PointerOrZero(briefs[order.ProgramId]),
+	}, nil
 }
 
 // ListOrders 按用户倒序查询订单头
 func (l *TicketOrderLogicImpl) ListOrders(ctx context.Context, userId int64, status, page, pageSize int32) ([]*entity.Order, error) {
 	return l.repo.ListOrders(ctx, userId, max(status, statusAll), page, pageSize)
+}
+
+// ListOrderViews 查询订单列表视图：状态过滤与分页不变，按订单原顺序回填节目展示字段并返回总数
+func (l *TicketOrderLogicImpl) ListOrderViews(ctx context.Context, userId int64, status, page, pageSize int32) ([]*aggregate.OrderListItem, int64, error) {
+	normalized := max(status, statusAll)
+	orders, err := l.repo.ListOrders(ctx, userId, normalized, page, pageSize)
+	if err != nil {
+		return nil, 0, err
+	}
+	total, err := l.repo.CountOrders(ctx, userId, normalized)
+	if err != nil {
+		return nil, 0, err
+	}
+	programIds := utils.Map(orders, func(o *entity.Order) int64 { return o.ProgramId })
+	briefs, err := l.programBriefs(ctx, programIds...)
+	if err != nil {
+		return nil, 0, err
+	}
+	items := utils.Map(orders, func(o *entity.Order) *aggregate.OrderListItem {
+		return &aggregate.OrderListItem{Order: o, Program: utils.PointerOrZero(briefs[o.ProgramId])}
+	})
+	return items, total, nil
+}
+
+// programBriefs 去重后一次批量取节目摘要，返回按节目 ID 索引的映射
+func (l *TicketOrderLogicImpl) programBriefs(ctx context.Context, programIds ...int64) (map[int64]*vo.ProgramBrief, error) {
+	if len(programIds) == 0 {
+		return map[int64]*vo.ProgramBrief{}, nil
+	}
+	briefs, err := l.programs.ListPrograms(ctx, utils.Distinct(programIds))
+	if err != nil {
+		return nil, err
+	}
+	return utils.MapBy(briefs, func(b *vo.ProgramBrief) (int64, *vo.ProgramBrief) {
+		return b.ProgramId, b
+	}), nil
 }
 
 // PayOrder 调 pay 发起支付并返回支付链接，先校验归属再持久化渠道后发起支付，本步骤不流转订单状态

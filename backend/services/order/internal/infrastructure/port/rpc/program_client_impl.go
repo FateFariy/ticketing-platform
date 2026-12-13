@@ -57,6 +57,27 @@ func (c *ProgramClientImpl) LimitPerUser(ctx context.Context, programId int64) (
 	return int64(resp.GetProgram().GetLimitPerUser()), nil
 }
 
+// ListPrograms 按 ID 批量取节目展示摘要，pb 响应映射为领域视图
+func (c *ProgramClientImpl) ListPrograms(ctx context.Context, programIds []int64) ([]*vo.ProgramBrief, error) {
+	resp, err := c.client.ListPrograms(ctx, &pb.ListProgramsReq{ProgramIds: programIds})
+	if err != nil {
+		return nil, common.ErrUnavailable.Wrap(err)
+	}
+	if resp.GetCode() != 0 {
+		return nil, common.NewBizError(int(resp.GetCode()), resp.GetMsg())
+	}
+	return utils.Map(resp.GetPrograms(), func(p *pb.ProgramSummary) *vo.ProgramBrief {
+		return &vo.ProgramBrief{
+			ProgramId: p.GetProgramId(),
+			Title:     p.GetTitle(),
+			ImageUrl:  p.GetImageUrl(),
+			Venue:     p.GetVenue(),
+			City:      p.GetCity(),
+			ShowTime:  p.GetShowTime(),
+		}
+	}), nil
+}
+
 // LockSeats 锁座并把响应座位映射为领域值对象
 func (c *ProgramClientImpl) LockSeats(ctx context.Context, sel *vo.SeatSelection) ([]*vo.LockedSeat, error) {
 	resp, err := c.client.LockSeats(ctx, &pb.LockSeatsReq{

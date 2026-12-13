@@ -19,3 +19,11 @@ func ClonePointer[T any](value *T) *T {
 	}
 	return Pointer(*value)
 }
+
+func PointerOrZero[T any](value *T) *T {
+	if value == nil {
+		var zero T
+		return &zero
+	}
+	return value
+}

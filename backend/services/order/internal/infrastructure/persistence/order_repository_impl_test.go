@@ -144,6 +144,40 @@ func TestListOrders(t *testing.T) {
 	}
 }
 
+// TestCountOrders 断言状态过滤下的 COUNT 语句与总数扫描，status=-1 时不过滤状态
+func TestCountOrders(t *testing.T) {
+	repo, mock := newTestRepo(t)
+	ctx := context.Background()
+
+	mock.ExpectQuery(".*").WithArgs(12, 0, 0).
+		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(int64(5)))
+	total, err := repo.CountOrders(ctx, 12, int32(enum.OrderStatusNoPay))
+	if err != nil {
+		t.Fatalf("统计订单总数失败: %v", err)
+	}
+	if total != 5 {
+		t.Errorf("总数 = %d，期望 5", total)
+	}
+	for _, part := range []string{"count(*)", "user_id", "order_status = ?"} {
+		if !strings.Contains(lastSQL, part) {
+			t.Errorf("计数 SQL 缺少 %q: %s", part, lastSQL)
+		}
+	}
+
+	mock.ExpectQuery(".*").WithArgs(12, 0).
+		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(int64(8)))
+	total, err = repo.CountOrders(ctx, 12, -1)
+	if err != nil {
+		t.Fatalf("全部状态统计失败: %v", err)
+	}
+	if total != 8 {
+		t.Errorf("全部状态总数 = %d，期望 8", total)
+	}
+	if strings.Contains(lastSQL, "order_status =") {
+		t.Errorf("status=-1 不应过滤状态: %s", lastSQL)
+	}
+}
+
 // TestListActiveTicketCounts 断言只查询未取消、未退款订单的订单号与票数
 func TestListActiveTicketCounts(t *testing.T) {
 	repo, mock := newTestRepo(t)

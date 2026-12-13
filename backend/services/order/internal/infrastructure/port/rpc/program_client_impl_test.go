@@ -31,6 +31,9 @@ type fakeProgramServer struct {
 	state      pb.LockResultState
 	stateSeats []*pb.SeatInfo
 	lockCode   int32
+	listReq    *pb.ListProgramsReq
+	listCode   int32
+	listResp   []*pb.ProgramSummary
 }
 
 func (s *fakeProgramServer) GetProgramDetail(_ context.Context, req *pb.GetProgramDetailReq) (*pb.GetProgramDetailResp, error) {
@@ -64,6 +67,14 @@ func (s *fakeProgramServer) GetLockResult(_ context.Context, req *pb.GetLockResu
 	}
 	return &pb.GetLockResultResp{Code: 0, Msg: "ok", State: s.state,
 		Seats: s.stateSeats}, nil
+}
+
+func (s *fakeProgramServer) ListPrograms(_ context.Context, req *pb.ListProgramsReq) (*pb.ListProgramsResp, error) {
+	s.listReq = req
+	if s.listCode != 0 {
+		return &pb.ListProgramsResp{Code: s.listCode, Msg: "批量查询失败"}, nil
+	}
+	return &pb.ListProgramsResp{Code: 0, Msg: "ok", Programs: s.listResp}, nil
 }
 
 func newProgramClient(t *testing.T, fake *fakeProgramServer) *ProgramClientImpl {
@@ -130,6 +141,111 @@ func TestLimitPerUserUnavailable(t *testing.T) {
 	t.Cleanup(func() { _ = conn.Close() })
 
 	_, err = NewProgramClientFromConn(conn).LimitPerUser(context.Background(), 34)
+	if code, _ := common.CodeMsg(err); code != int32(common.ErrUnavailable.Code) {
+		t.Errorf("错误码 = %d，期望 %d，err=%v", code, common.ErrUnavailable.Code, err)
+	}
+}
+
+// TestListPrograms 表驱动覆盖成功映射、业务错误原码上抛、传输错误映射与部分 ID 未命中
+func TestListPrograms(t *testing.T) {
+	cases := []struct {
+		name       string
+		fake       *fakeProgramServer
+		wantCode   int32
+		wantLen    int
+		wantTitle  string
+		wantErrBiz bool
+	}{
+		{
+			name: "成功映射全部字段",
+			fake: &fakeProgramServer{listResp: []*pb.ProgramSummary{{
+				ProgramId: 34, Title: "音乐会", Venue: "大剧院", City: "上海", ShowTime: "2026-12-20 19:30",
+				ImageUrl: "https://cdn/poster.png",
+			}}},
+			wantLen: 1, wantTitle: "音乐会",
+		},
+		{
+			name: "部分 ID 未命中只映射返回项",
+			fake: &fakeProgramServer{listResp: []*pb.ProgramSummary{
+				{ProgramId: 34, Title: "命中节目", ImageUrl: "poster"},
+				{ProgramId: 56, Title: "另一节目"},
+			}},
+			wantLen: 2, wantTitle: "命中节目",
+		},
+		{
+			name: "业务错误原码上抛", fake: &fakeProgramServer{listCode: 3001},
+			wantCode: 3001, wantErrBiz: true,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			client := newProgramClient(t, tc.fake)
+			ids := []int64{34, 56}
+			briefs, err := client.ListPrograms(context.Background(), ids)
+			if tc.wantCode != 0 {
+				if code, _ := common.CodeMsg(err); code != tc.wantCode {
+					t.Errorf("错误码 = %d，期望 %d，err=%v", code, tc.wantCode, err)
+				}
+				if briefs != nil {
+					t.Errorf("失败时不应返回节目摘要: %+v", briefs)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("批量查询失败: %v", err)
+			}
+			if len(briefs) != tc.wantLen {
+				t.Fatalf("摘要数 = %d，期望 %d", len(briefs), tc.wantLen)
+			}
+			if briefs[0].Title != tc.wantTitle {
+				t.Errorf("标题 = %q，期望 %q", briefs[0].Title, tc.wantTitle)
+			}
+			if tc.fake.listReq == nil || len(tc.fake.listReq.GetProgramIds()) != len(ids) {
+				t.Fatalf("批量请求未携带全部节目 ID: %+v", tc.fake.listReq)
+			}
+			for i, id := range ids {
+				if tc.fake.listReq.GetProgramIds()[i] != id {
+					t.Errorf("第 %d 个节目 ID = %d，期望 %d", i, tc.fake.listReq.GetProgramIds()[i], id)
+				}
+			}
+		})
+	}
+}
+
+// TestListProgramsFieldMapping 断言 pb 全部展示字段映射到 ProgramBrief，海报空串保持空串
+func TestListProgramsFieldMapping(t *testing.T) {
+	fake := &fakeProgramServer{listResp: []*pb.ProgramSummary{{
+		ProgramId: 34, Title: "音乐会", ImageUrl: "https://cdn/poster.png",
+		Venue: "大剧院", City: "上海", ShowTime: "2026-12-20 19:30",
+	}, {ProgramId: 56, Title: "无海报节目"}}}
+	client := newProgramClient(t, fake)
+	briefs, err := client.ListPrograms(context.Background(), []int64{34, 56})
+	if err != nil {
+		t.Fatalf("批量查询失败: %v", err)
+	}
+	first := briefs[0]
+	if first.ProgramId != 34 || first.Title != "音乐会" || first.ImageUrl != "https://cdn/poster.png" ||
+		first.Venue != "大剧院" || first.City != "上海" || first.ShowTime != "2026-12-20 19:30" {
+		t.Errorf("字段映射错误: %+v", first)
+	}
+	if briefs[1].ImageUrl != "" || briefs[1].ProgramId != 56 {
+		t.Errorf("海报空串应保持空串: %+v", briefs[1])
+	}
+}
+
+// TestListProgramsTransportError 下游不可用时映射为服务不可用错误
+func TestListProgramsTransportError(t *testing.T) {
+	conn, err := grpc.NewClient("passthrough:///unavailable",
+		grpc.WithContextDialer(func(context.Context, string) (net.Conn, error) {
+			return nil, errors.New("dial failed")
+		}),
+		grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		t.Fatalf("构造连接失败: %v", err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+
+	_, err = NewProgramClientFromConn(conn).ListPrograms(context.Background(), []int64{34})
 	if code, _ := common.CodeMsg(err); code != int32(common.ErrUnavailable.Code) {
 		t.Errorf("错误码 = %d，期望 %d，err=%v", code, common.ErrUnavailable.Code, err)
 	}

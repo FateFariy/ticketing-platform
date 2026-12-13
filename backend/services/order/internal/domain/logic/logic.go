@@ -19,6 +19,9 @@ type TicketOrderLogic interface {
 	// ListOrders 按用户倒序查询订单
 	ListOrders(ctx context.Context, userId int64, status, page, pageSize int32) ([]*entity.Order, error)
 
+	// ListOrderViews 查询订单列表视图，回填节目展示字段与总数；节目查询失败时整体报错
+	ListOrderViews(ctx context.Context, userId int64, status, page, pageSize int32) ([]*aggregate.OrderListItem, int64, error)
+
 	// PayOrder 调 pay 发起支付并返回支付链接：先校验订单归属，成功后覆盖持久化渠道，本步骤不流转订单状态
 	PayOrder(ctx context.Context, orderNo, userId int64, channel string) (string, error)
 

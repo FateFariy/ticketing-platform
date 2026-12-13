@@ -19,24 +19,26 @@ import (
 )
 
 type fakeRepo struct {
-	orders       map[int64]*entity.Order
-	users        map[int64][]*entity.OrderTicket
-	insertErr    error
-	ticketErr    error
-	list         []*entity.Order
-	lastStatus   int32
-	lastPage     int32
-	lastPageSize int32
-	casMiss      bool             // 条件更新强制未命中，模拟并发输家
-	casMissOnce  bool             // 仅首次条件更新未命中，模拟一次并发后由重读裁定
-	casWinner    enum.OrderStatus // casMiss 时模拟并发胜出者写入的终态
-	casCalls     int
-	external     map[int64]enum.OrderStatus // 并发胜出者在本事务之外提交的状态，回滚时保留
-	expectedSeen enum.OrderStatus
-	targetSeen   enum.OrderStatus
-	channelCalls int    // 渠道覆盖写入次数
-	lastChannel  string // 最近一次写入的渠道
-	inTx         bool   // 当前是否处于 Do 事务回调内，供 fake 观测事务边界
+	orders          map[int64]*entity.Order
+	users           map[int64][]*entity.OrderTicket
+	insertErr       error
+	ticketErr       error
+	list            []*entity.Order
+	lastStatus      int32
+	lastPage        int32
+	lastPageSize    int32
+	countTotal      int64
+	lastCountStatus int32
+	casMiss         bool             // 条件更新强制未命中，模拟并发输家
+	casMissOnce     bool             // 仅首次条件更新未命中，模拟一次并发后由重读裁定
+	casWinner       enum.OrderStatus // casMiss 时模拟并发胜出者写入的终态
+	casCalls        int
+	external        map[int64]enum.OrderStatus // 并发胜出者在本事务之外提交的状态，回滚时保留
+	expectedSeen    enum.OrderStatus
+	targetSeen      enum.OrderStatus
+	channelCalls    int    // 渠道覆盖写入次数
+	lastChannel     string // 最近一次写入的渠道
+	inTx            bool   // 当前是否处于 Do 事务回调内，供 fake 观测事务边界
 }
 
 var _ adapter.TicketOrderRepository = (*fakeRepo)(nil)
@@ -100,6 +102,11 @@ func (r *fakeRepo) ListOrderTickets(_ context.Context, orderNo int64) ([]*entity
 func (r *fakeRepo) ListOrders(_ context.Context, _ int64, status int32, page, pageSize int32) ([]*entity.Order, error) {
 	r.lastStatus, r.lastPage, r.lastPageSize = status, page, pageSize
 	return r.list, nil
+}
+
+func (r *fakeRepo) CountOrders(_ context.Context, _ int64, status int32) (int64, error) {
+	r.lastCountStatus = status
+	return r.countTotal, nil
 }
 
 func (r *fakeRepo) UpdateOrderStatus(_ context.Context, orderNo int64,
@@ -358,6 +365,10 @@ type fakePrograms struct {
 	err              error
 	calls            int
 	stateCalls       int
+	briefs           []*vo.ProgramBrief
+	listErr          error
+	listCalls        int
+	lastProgramIds   []int64
 }
 
 var _ adapter.ProgramQueryClient = (*fakePrograms)(nil)
@@ -373,6 +384,15 @@ func (f *fakePrograms) LimitPerUser(_ context.Context, _ int64) (int64, error) {
 func (f *fakePrograms) GetLockResult(_ context.Context, _, _, _ int64) (enum.LockResultState, []*vo.LockedSeat, error) {
 	f.stateCalls++
 	return f.state, f.seats, nil
+}
+
+func (f *fakePrograms) ListPrograms(_ context.Context, programIds []int64) ([]*vo.ProgramBrief, error) {
+	f.listCalls++
+	f.lastProgramIds = programIds
+	if f.listErr != nil {
+		return nil, f.listErr
+	}
+	return f.briefs, nil
 }
 
 type fakeDelay struct {
@@ -754,6 +774,168 @@ func TestGetOrderOwnership(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestProgramBriefsDedupAndMap fake 端口单测：断言入参去重排序与返回值按 ID 映射
+func TestProgramBriefsDedupAndMap(t *testing.T) {
+	d := newTestLogic(t)
+	d.programs.briefs = []*vo.ProgramBrief{
+		{ProgramId: 56, Title: "节目B"}, {ProgramId: 34, Title: "节目A"},
+	}
+	got, err := d.logic.programBriefs(context.Background(), 56, 34, 56, 34)
+	if err != nil {
+		t.Fatalf("批量查询失败: %v", err)
+	}
+	if d.programs.listCalls != 1 {
+		t.Fatalf("应只调用一次批量查询，实际 %d 次", d.programs.listCalls)
+	}
+	want := []int64{56, 34}
+	if len(d.programs.lastProgramIds) != len(want) {
+		t.Fatalf("去重后 ID 数 = %d，期望 %d: %+v", len(d.programs.lastProgramIds), len(want), d.programs.lastProgramIds)
+	}
+	for i, id := range want {
+		if d.programs.lastProgramIds[i] != id {
+			t.Errorf("第 %d 个 ID = %d，期望 %d", i, d.programs.lastProgramIds[i], id)
+		}
+	}
+	if len(got) != 2 || got[34] == nil || got[56] == nil || got[34].Title != "节目A" || got[56].Title != "节目B" {
+		t.Errorf("返回值映射错误: %+v", got)
+	}
+}
+
+// TestListOrderViewsBackfill fake 单测：单次调用、顺序回填、未命中填空串、总数透传
+func TestListOrderViewsBackfill(t *testing.T) {
+	d := newTestLogic(t)
+	ctx := context.Background()
+	d.repo.list = []*entity.Order{
+		{OrderNo: 1001, ProgramId: 56, OrderStatus: enum.OrderStatusNoPay},
+		{OrderNo: 1002, ProgramId: 34, OrderStatus: enum.OrderStatusPayed},
+		{OrderNo: 1003, ProgramId: 56, OrderStatus: enum.OrderStatusCancelled},
+		{OrderNo: 1004, ProgramId: 78, OrderStatus: enum.OrderStatusNoPay},
+	}
+	d.repo.countTotal = 11
+	d.programs.briefs = []*vo.ProgramBrief{
+		{ProgramId: 34, Title: "节目A", ImageUrl: "poster-a"},
+		{ProgramId: 56, Title: "节目B", ImageUrl: "poster-b"},
+	}
+	items, total, err := d.logic.ListOrderViews(ctx, 12, statusAll, 1, 20)
+	if err != nil {
+		t.Fatalf("查询列表视图失败: %v", err)
+	}
+	if total != 11 {
+		t.Errorf("总数 = %d，期望 11", total)
+	}
+	if d.programs.listCalls != 1 {
+		t.Errorf("应只调用一次批量查询，实际 %d 次", d.programs.listCalls)
+	}
+	wantIds := []int64{56, 34, 78}
+	if len(d.programs.lastProgramIds) != len(wantIds) {
+		t.Fatalf("去重后 ID = %+v，期望 %+v", d.programs.lastProgramIds, wantIds)
+	}
+	for i, id := range wantIds {
+		if d.programs.lastProgramIds[i] != id {
+			t.Errorf("第 %d 个 ID = %d，期望 %d", i, d.programs.lastProgramIds[i], id)
+		}
+	}
+	if d.repo.lastCountStatus != statusAll {
+		t.Errorf("计数状态 = %d，期望 %d", d.repo.lastCountStatus, statusAll)
+	}
+	if len(items) != 4 {
+		t.Fatalf("列表条目数 = %d，期望 4", len(items))
+	}
+	// 按订单原顺序回填
+	for i, wantNo := range []int64{1001, 1002, 1003, 1004} {
+		if items[i].Order.OrderNo != wantNo {
+			t.Errorf("第 %d 条订单号 = %d，期望 %d", i, items[i].Order.OrderNo, wantNo)
+		}
+	}
+	if items[0].Program.Title != "节目B" || items[0].Program.ImageUrl != "poster-b" {
+		t.Errorf("第一条节目回填错误: %+v", items[0].Program)
+	}
+	if items[1].Program.Title != "节目A" {
+		t.Errorf("第二条节目回填错误: %+v", items[1].Program)
+	}
+	if items[2].Program.Title != "节目B" {
+		t.Errorf("第三条节目回填错误: %+v", items[2].Program)
+	}
+	// 未命中填空串且视图非 nil
+	miss := items[3].Program
+	if miss == nil || miss.Title != "" || miss.ImageUrl != "" {
+		t.Errorf("未命中节目应填零值视图，实际 %+v", miss)
+	}
+}
+
+// TestListOrderViewsProgramError 节目业务/传输错误终止列表查询，不返回部分字段
+func TestListOrderViewsProgramError(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		err  error
+	}{
+		{"业务错误", common.NewBizError(3001, "批量查询失败")},
+		{"传输错误", errors.New("rpc unavailable")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := newTestLogic(t)
+			d.repo.list = []*entity.Order{{OrderNo: 1001, ProgramId: 34}}
+			d.repo.countTotal = 1
+			d.programs.listErr = tc.err
+			items, _, err := d.logic.ListOrderViews(context.Background(), 12, statusAll, 1, 20)
+			if err == nil {
+				t.Fatal("节目查询失败应返回错误")
+			}
+			if items != nil {
+				t.Errorf("失败时不应返回订单内容: %+v", items)
+			}
+		})
+	}
+}
+
+// TestGetOrderProgramFields 详情回填标题与海报，海报为空返回空串，节目失败不返回订单
+func TestGetOrderProgramFields(t *testing.T) {
+	t.Run("正常返回展示字段", func(t *testing.T) {
+		d := newTestLogic(t)
+		orderNo := createSample(t, d).Order.OrderNo
+		d.programs.briefs = []*vo.ProgramBrief{{
+			ProgramId: 34, Title: "节目A", ImageUrl: "poster-a", Venue: "大剧院", City: "上海", ShowTime: "2026-12-20 19:30",
+		}}
+		detail, err := d.logic.GetOrder(context.Background(), orderNo, 12)
+		if err != nil {
+			t.Fatalf("查询详情失败: %v", err)
+		}
+		if detail.Program == nil || detail.Program.Title != "节目A" || detail.Program.ImageUrl != "poster-a" ||
+			detail.Program.Venue != "大剧院" || detail.Program.City != "上海" || detail.Program.ShowTime != "2026-12-20 19:30" {
+			t.Errorf("节目展示字段回填错误: %+v", detail.Program)
+		}
+		if d.programs.listCalls != 1 {
+			t.Errorf("应只调用一次批量查询，实际 %d 次", d.programs.listCalls)
+		}
+	})
+
+	t.Run("海报为空返回空串", func(t *testing.T) {
+		d := newTestLogic(t)
+		orderNo := createSample(t, d).Order.OrderNo
+		d.programs.briefs = []*vo.ProgramBrief{{ProgramId: 34, Title: "节目A"}}
+		detail, err := d.logic.GetOrder(context.Background(), orderNo, 12)
+		if err != nil {
+			t.Fatalf("查询详情失败: %v", err)
+		}
+		if detail.Program == nil || detail.Program.ImageUrl != "" {
+			t.Errorf("海报为空应返回空串: %+v", detail.Program)
+		}
+	})
+
+	t.Run("节目查询失败不返回订单", func(t *testing.T) {
+		d := newTestLogic(t)
+		orderNo := createSample(t, d).Order.OrderNo
+		d.programs.listErr = errors.New("program unavailable")
+		detail, err := d.logic.GetOrder(context.Background(), orderNo, 12)
+		if err == nil {
+			t.Fatal("节目查询失败应返回错误")
+		}
+		if detail != nil {
+			t.Errorf("失败时不应返回订单内容: %+v", detail)
+		}
+	})
 }
 
 // TestListOrdersPaging 覆盖状态下限归一化与分页参数原样透传

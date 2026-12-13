@@ -8,6 +8,7 @@ import (
 	"github.com/swiftbit/ticketing-platform/pkg/utils"
 	"github.com/swiftbit/ticketing-platform/services/order/api"
 	"github.com/swiftbit/ticketing-platform/services/order/internal/domain/logic"
+	"github.com/swiftbit/ticketing-platform/services/order/internal/domain/model/aggregate"
 	"github.com/swiftbit/ticketing-platform/services/order/internal/domain/model/entity"
 	"github.com/swiftbit/ticketing-platform/services/order/internal/domain/model/enum"
 	"github.com/swiftbit/ticketing-platform/services/order/internal/domain/model/vo"
@@ -49,11 +50,14 @@ func (s *OrderService) CreateOrder(ctx context.Context, req *api.CreateOrderReq)
 // ListOrders 查询当前登录用户的订单列表
 func (s *OrderService) ListOrders(ctx context.Context, req *api.ListOrdersReq) (*api.ListOrdersResp, error) {
 	userId, _ := auth.UserIdFrom(ctx)
-	orders, err := s.orderLogic.ListOrders(ctx, userId, req.Status, req.Page, req.PageSize)
+	items, total, err := s.orderLogic.ListOrderViews(ctx, userId, req.Status, req.Page, req.PageSize)
 	if err != nil {
 		return nil, err
 	}
-	return &api.ListOrdersResp{List: utils.Map(orders, toOrderItem)}, nil
+	return &api.ListOrdersResp{
+		List:  utils.Map(items, toOrderItem),
+		Total: total,
+	}, nil
 }
 
 // GetOrder 查询当前登录用户的订单详情
@@ -68,6 +72,11 @@ func (s *OrderService) GetOrder(ctx context.Context, req *api.GetOrderReq) (*api
 		Status:     int32(order.Order.OrderStatus),
 		OrderPrice: order.Order.OrderPrice,
 		CreatedAt:  utils.FormatDateTime(order.Order.CreatedAt),
+		Title:      order.Program.Title,
+		ImageUrl:   order.Program.ImageUrl,
+		Venue:      order.Program.Venue,
+		City:       order.Program.City,
+		ShowTime:   order.Program.ShowTime,
 		Tickets:    utils.Map(order.Tickets, toOrderTicketItem),
 	}, nil
 }
@@ -100,15 +109,17 @@ func (s *OrderService) RefundOrder(ctx context.Context, req *api.RefundOrderReq)
 	return &api.RefundOrderResp{OrderNo: req.OrderNo}, nil
 }
 
-// toOrderItem 把订单头转换为 HTTP 列表条目，时间格式化为字符串
-func toOrderItem(order *entity.Order) *api.OrderItem {
+// toOrderItem 把订单列表视图条目转换为 HTTP 列表条目，时间格式化为字符串
+func toOrderItem(item *aggregate.OrderListItem) *api.OrderItem {
 	return &api.OrderItem{
-		OrderNo:          order.OrderNo,
-		ProgramId:        order.ProgramId,
-		TicketCategoryId: order.TicketCategoryId,
-		Status:           int32(order.OrderStatus),
-		OrderPrice:       order.OrderPrice,
-		CreatedAt:        utils.FormatDateTime(order.CreatedAt),
+		OrderNo:          item.Order.OrderNo,
+		ProgramId:        item.Order.ProgramId,
+		TicketCategoryId: item.Order.TicketCategoryId,
+		Status:           int32(item.Order.OrderStatus),
+		OrderPrice:       item.Order.OrderPrice,
+		CreatedAt:        utils.FormatDateTime(item.Order.CreatedAt),
+		Title:            item.Program.Title,
+		ImageUrl:         item.Program.ImageUrl,
 	}
 }
 

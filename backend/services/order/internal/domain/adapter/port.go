@@ -32,6 +32,9 @@ type ProgramQueryClient interface {
 
 	// GetLockResult 回查锁座结果三态；ticketCategoryId 用于定位订单座位索引，locked 时返回座位明细
 	GetLockResult(ctx context.Context, programId, orderNo, ticketCategoryId int64) (enum.LockResultState, []*vo.LockedSeat, error)
+
+	// ListPrograms 按 ID 批量取节目展示摘要，返回顺序与入参一致，未命中项不返回
+	ListPrograms(ctx context.Context, programIds []int64) ([]*vo.ProgramBrief, error)
 }
 
 // PayClient 支付出站端口，发起支付、关闭支付单与退款

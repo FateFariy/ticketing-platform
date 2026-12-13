@@ -36,11 +36,14 @@ type OrderItem struct {
 	Status           int32          `json:"status"`
 	OrderPrice       common.Decimal `json:"orderPrice"`
 	CreatedAt        string         `json:"createdAt"` // UTC+8 字符串
+	Title            string         `json:"title"`     // 节目标题
+	ImageUrl         string         `json:"imageUrl"`  // 节目海报地址
 }
 
 // ListOrdersResp 订单列表响应，空列表返回 []
 type ListOrdersResp struct {
-	List []*OrderItem `json:"list"`
+	List  []*OrderItem `json:"list"`
+	Total int64        `json:"total"` // 满足过滤条件的订单总数
 }
 
 // GetOrderReq 订单详情请求，用户标识取自身份上下文
@@ -63,14 +66,18 @@ type OrderResp struct {
 	Status     int32              `json:"status"`
 	OrderPrice common.Decimal     `json:"orderPrice"`
 	CreatedAt  string             `json:"createdAt"` // UTC+8 字符串
+	Title      string             `json:"title"`     // 节目标题，未命中为空串
+	ImageUrl   string             `json:"imageUrl"`  // 节目海报地址，未配置为空串
+	Venue      string             `json:"venue"`     // 场馆
+	City       string             `json:"city"`      // 城市
+	ShowTime   string             `json:"showTime"`  // 演出时间，UTC+8 字符串
 	Tickets    []*OrderTicketItem `json:"tickets"`
 }
 
-// PayOrderReq 模拟支付请求，金额已废弃、渠道必填
+// PayOrderReq 模拟支付请求，渠道必填
 type PayOrderReq struct {
 	OrderNo int64  `path:"orderNo"`
-	Channel string `json:"channel"`         // 支付渠道，必填
-	Amount  string `json:"amount,optional"` // 已废弃：金额统一取订单总价，服务端忽略
+	Channel string `json:"channel"` // 支付渠道
 }
 
 // PayOrderResp 发起支付响应，携带 pay 返回的支付链接

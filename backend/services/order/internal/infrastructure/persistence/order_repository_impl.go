@@ -109,6 +109,19 @@ func (r *TicketOrderRepositoryImpl) ListOrders(ctx context.Context, userId int64
 	return orders, nil
 }
 
+// CountOrders 按用户与状态过滤统计订单总数，status = -1 表示全部状态
+func (r *TicketOrderRepositoryImpl) CountOrders(ctx context.Context, userId int64, status int32) (int64, error) {
+	query := r.DBWithContext(ctx).Model(&model.Order{}).Where("user_id = ?", userId)
+	if status >= 0 {
+		query = query.Where("order_status = ?", status)
+	}
+	var total int64
+	if err := query.Count(&total).Error; err != nil {
+		return 0, fmt.Errorf("统计用户 %d 订单总数: %w", userId, err)
+	}
+	return total, nil
+}
+
 // UpdateOrder 按订单号通用更新订单头，只写入 order 中的非零业务字段
 func (r *TicketOrderRepositoryImpl) UpdateOrder(ctx context.Context, orderNo int64, order *entity.Order) error {
 	if err := r.DBWithContext(ctx).Model(&model.Order{}).
