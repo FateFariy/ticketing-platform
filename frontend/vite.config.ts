@@ -59,6 +59,11 @@ export default defineConfig(({ mode }) => {
           target: env.VITE_PROGRAM_API,
           changeOrigin: true,
         },
+        // 节目海报由 program 服务静态提供，开发与业务接口同源代理
+        '/static': {
+          target: env.VITE_PROGRAM_API,
+          changeOrigin: true,
+        },
         '/api/v1/orders': {
           target: env.VITE_ORDER_API,
           changeOrigin: true,

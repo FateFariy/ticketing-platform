@@ -13,8 +13,10 @@ declare module 'vue' {
   export interface GlobalComponents {
     CitySelector: typeof import('./components/city/CitySelector.vue')['default']
     ElAlert: typeof import('element-plus/es')['ElAlert']
+    ElBadge: typeof import('element-plus/es')['ElBadge']
     ElButton: typeof import('element-plus/es')['ElButton']
     ElEmpty: typeof import('element-plus/es')['ElEmpty']
+    ElIcon: typeof import('element-plus/es')['ElIcon']
     ElTag: typeof import('element-plus/es')['ElTag']
     LoginModal: typeof import('./components/LoginModal.vue')['default']
     ProgramCard: typeof import('./components/program/ProgramCard.vue')['default']

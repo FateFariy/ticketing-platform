@@ -17,11 +17,26 @@ const router = createRouter({
           component: () => import('@/views/home/HomeView.vue'),
         },
         {
-          // 受保护路由示例：未登录时由守卫唤起弹窗，用于验证访问控制链路
-          path: 'protected',
-          name: 'protected-example',
-          component: () => import('@/views/ExampleView.vue'),
+          path: 'programs/:programId',
+          name: 'program-detail',
+          component: () => import('@/views/program/ProgramDetailView.vue'),
+        },
+        {
+          path: 'orders',
+          name: 'orders',
+          component: () => import('@/views/order/OrderListView.vue'),
           meta: { requiresAuth: true },
+        },
+        {
+          // 支付与详情目标路径先注册占位，避免被兜底路由重定向回首页
+          path: 'checkout/:orderNo',
+          name: 'checkout',
+          component: () => import('@/views/order/OrderPlaceholderView.vue'),
+        },
+        {
+          path: 'orders/:orderNo',
+          name: 'order-detail',
+          component: () => import('@/views/order/OrderPlaceholderView.vue'),
         },
       ],
     },

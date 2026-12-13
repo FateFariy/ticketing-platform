@@ -18,6 +18,10 @@
   --tk-color-accent: #9a3412; // 开售日期与角标强调色
   --tk-color-pill-bg: #f4efe6; // 检索类型标签底色
   --tk-color-divider: #f1ebe1; // 列表分隔线
+  --tk-color-selected-soft: #fbeae0; // 详情页选中态浅橙底色
+  --tk-color-limit-bg: #faf0dc; // 限购标签底色
+  --tk-color-limit-text: #b45309; // 限购标签文字色
+  --tk-color-play-overlay: rgb(255 255 255 / 12%); // 海报播放钮半透明白底
   --tk-gradient-card: linear-gradient(
     to top,
     rgb(23 18 14 / 94%) 0%,
@@ -52,6 +56,8 @@
   --tk-radius-md: 12px;
   --tk-radius-lg: 20px;
   --tk-radius-banner: 18px; // 轮播与海报卡圆角
+  --tk-radius-poster: 16px; // 详情页海报圆角
+  --tk-radius-purchase-bar: 14px; // 详情页底部购买条圆角
 
   // 间距（4 的倍数）
   --tk-space-1: 4px;
