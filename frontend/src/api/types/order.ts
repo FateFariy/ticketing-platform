@@ -36,11 +36,17 @@ export interface OrderItem {
   orderPrice: string
   /** 创建时间，UTC+8 字符串 */
   createdAt: string
+  /** 节目标题 */
+  title: string
+  /** 节目海报地址 */
+  imageUrl: string
 }
 
 /** 订单列表响应 */
 export interface ListOrdersResp {
   list: OrderItem[]
+  /** 满足过滤条件的订单总数 */
+  total: number
 }
 
 /** 订单座位明细条目 */
@@ -58,6 +64,16 @@ export interface OrderResp {
   status: number
   orderPrice: string
   createdAt: string
+  /** 节目标题 */
+  title: string
+  /** 节目海报地址*/
+  imageUrl: string
+  /** 场馆 */
+  venue: string
+  /** 城市 */
+  city: string
+  /** 演出时间，UTC+8 字符串 */
+  showTime: string
   tickets: OrderTicketItem[]
 }
 
@@ -65,8 +81,6 @@ export interface OrderResp {
 export interface PayOrderReq {
   /** 支付渠道，必填 */
   channel: string
-  /** 已废弃：金额统一取订单总价，服务端忽略 */
-  amount?: string
 }
 
 /** 发起支付响应 */
