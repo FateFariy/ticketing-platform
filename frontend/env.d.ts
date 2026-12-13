@@ -1,5 +1,11 @@
 /// <reference types="vite/client" />
 
+declare module '*.vue' {
+  import type { DefineComponent } from 'vue'
+  const component: DefineComponent<object, object, unknown>
+  export default component
+}
+
 // 环境变量类型声明，键名与 .env.development / .env.production 保持一致
 interface ImportMetaEnv {
   // 业务接口统一前缀

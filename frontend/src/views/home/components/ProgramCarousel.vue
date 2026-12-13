@@ -3,7 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 
 import type { ProgramSummaryItem } from '@/api/types/program'
-import { formatPrice } from '@/utils/format'
+import { formatPriceInteger } from '@/utils/format'
 
 interface Props {
   items: ProgramSummaryItem[]
@@ -73,7 +73,7 @@ function goTo(index: number): void {
           <h2 class="carousel__title">{{ current.title }}</h2>
           <p class="carousel__meta">{{ location }}</p>
           <p class="carousel__pricing">
-            <span class="carousel__price">¥{{ formatPrice(current.minPrice) }} 起</span>
+            <span class="carousel__price">¥{{ formatPriceInteger(current.minPrice) }} 起</span>
             <span class="carousel__hint">余量与票档以详情页为准</span>
           </p>
         </div>
@@ -280,6 +280,8 @@ function goTo(index: number): void {
   bottom: var(--tk-space-6);
   display: flex;
   gap: 10px;
+  // 圆角边缘命中的是容器，避免落到 cursor: auto 出现文本光标
+  cursor: pointer;
 }
 
 .carousel__arrow {
@@ -295,6 +297,8 @@ function goTo(index: number): void {
   border: 1px solid rgb(255 255 255 / 26%);
   border-radius: 18px;
   cursor: pointer;
+  // 连续点击时不要把箭头字符选成文本，避免闪烁的输入光标
+  user-select: none;
 
   &:hover {
     background: rgb(255 255 255 / 20%);

@@ -118,3 +118,14 @@ export function formatPrice(value: string): string {
 
   return value
 }
+
+/**
+ * formatPriceInteger 取十进制价格字符串的整数部分展示，不做浮点运算与四舍五入。
+ * 输入为空或格式非法时返回空串。
+ */
+export function formatPriceInteger(value: string): string {
+  if (!PRICE_PATTERN.test(value)) return ''
+
+  const decimalIndex = value.indexOf('.')
+  return decimalIndex === -1 ? value : value.slice(0, decimalIndex)
+}

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { ProgramSummaryItem } from '@/api/types/program'
-import { formatPrice, formatSaleStartTime } from '@/utils/format'
+import { formatPriceInteger, formatSaleStartTime } from '@/utils/format'
 
 interface Props {
   items: ProgramSummaryItem[]
@@ -35,7 +35,7 @@ const emit = defineEmits<{ (e: 'select', programId: string): void }>()
             <span class="home-aside-panel__name">{{ item.title }}</span>
             <span class="home-aside-panel__meta">
               <span class="home-aside-panel__venue">{{ item.venue }}</span>
-              <span class="home-aside-panel__price"> · ¥{{ formatPrice(item.minPrice) }} 起</span>
+              <span class="home-aside-panel__price"> · ¥{{ formatPriceInteger(item.minPrice) }} 起</span>
             </span>
           </span>
         </button>

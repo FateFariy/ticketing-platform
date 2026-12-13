@@ -2,56 +2,90 @@
 import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
 
-import type { ProgramSummaryItem } from '@/api/types/program'
-import { formatPrice, formatShowTime } from '@/utils/format'
+import type { ProgramCategoryItem } from '@/api/types/program'
+import { formatPriceInteger, formatShowTime } from '@/utils/format'
+
+/** 卡片实际使用的节目字段，允许收藏条目等精简结构直接复用 */
+interface ProgramCardItem {
+  programId: string
+  title: string
+  imageUrl: string
+  city: string
+  venue: string
+  showTime: string
+  minPrice: string
+  categories?: ProgramCategoryItem[]
+}
 
 interface Props {
-  item: ProgramSummaryItem
+  item: ProgramCardItem
   to?: string
   badge?: string
   showRemain?: boolean
   description?: string
+  /** 覆盖地点行文案，收藏页用于「场馆 · 时间」合并展示 */
+  locationText?: string
+  /** 是否整卡可导航；失效收藏条目关闭 */
+  navigable?: boolean
+  /** 是否展示起价；失效收藏条目关闭 */
+  showPrice?: boolean
 }
 
 const props = withDefaults(defineProps<Props>(), {
   showRemain: false,
+  navigable: true,
+  showPrice: true,
 })
 
 // 外部深链优先，未指定时回落到节目详情路由
 const link = computed(() => props.to ?? `/programs/${props.item.programId}`)
-const location = computed(() => props.item.venue || props.item.city)
+const location = computed(() => props.locationText ?? (props.item.venue || props.item.city))
+const showTimeText = computed(() =>
+  props.locationText ? '' : formatShowTime(props.item.showTime),
+)
 // 列表态余量仅作简要汇总，最终可售余量以详情页实时接口为准
 const remain = computed(() =>
-  props.item.categories.reduce((total, category) => total + category.remain, 0),
+  (props.item.categories ?? []).reduce((total, category) => total + category.remain, 0),
 )
 </script>
 
 <template>
-  <RouterLink class="program-card" :to="link">
-    <img
-      v-if="props.item.imageUrl"
-      class="program-card__image"
-      :src="props.item.imageUrl"
-      :alt="props.item.title"
-      loading="lazy"
-    />
-    <div v-else class="program-card__placeholder" aria-hidden="true"></div>
+  <div class="program-card">
+    <component
+      :is="props.navigable ? RouterLink : 'div'"
+      class="program-card__link"
+      v-bind="props.navigable ? { to: link, 'aria-label': props.item.title } : {}"
+    >
+      <img
+        v-if="props.item.imageUrl"
+        class="program-card__image"
+        :src="props.item.imageUrl"
+        :alt="props.item.title"
+        loading="lazy"
+      />
+      <div v-else class="program-card__placeholder" aria-hidden="true"></div>
 
-    <span v-if="props.badge" class="program-card__badge">{{ props.badge }}</span>
+      <span v-if="props.badge" class="program-card__badge">{{ props.badge }}</span>
 
-    <div class="program-card__scrim" aria-hidden="true"></div>
+      <div class="program-card__scrim" aria-hidden="true"></div>
 
-    <div class="program-card__body">
-      <h3 class="program-card__title">{{ props.item.title }}</h3>
-      <p v-if="props.description" class="program-card__description">{{ props.description }}</p>
-      <p class="program-card__location">{{ location }}</p>
-      <div class="program-card__footer">
-        <span class="program-card__price">¥{{ formatPrice(props.item.minPrice) }} 起</span>
-        <span class="program-card__time">{{ formatShowTime(props.item.showTime) }}</span>
+      <div class="program-card__body">
+        <h3 class="program-card__title">{{ props.item.title }}</h3>
+        <p v-if="props.description" class="program-card__description">{{ props.description }}</p>
+        <p class="program-card__location">{{ location }}</p>
+        <div class="program-card__footer">
+          <span v-if="props.showPrice" class="program-card__price"
+            >¥{{ formatPriceInteger(props.item.minPrice) }} 起</span
+          >
+          <span v-if="showTimeText" class="program-card__time">{{ showTimeText }}</span>
+        </div>
+        <span v-if="props.showRemain" class="program-card__remain">余票 {{ remain }}</span>
       </div>
-      <span v-if="props.showRemain" class="program-card__remain">余票 {{ remain }}</span>
+    </component>
+    <div class="program-card__actions">
+      <slot name="actions" />
     </div>
-  </RouterLink>
+  </div>
 </template>
 
 <style scoped lang="scss">
@@ -61,7 +95,6 @@ const remain = computed(() =>
   aspect-ratio: 9 / 10;
   overflow: hidden;
   color: var(--tk-color-on-brand);
-  text-decoration: none;
   background: var(--tk-gradient-brand);
   border-radius: var(--tk-radius-banner);
 
@@ -70,11 +103,32 @@ const remain = computed(() =>
       transform: scale(1.04);
     }
   }
+}
+
+.program-card__link {
+  position: absolute;
+  inset: 0;
+  color: inherit;
+  text-decoration: none;
+
+  // stretched-link：整卡可点击，但不包裹 actions 插槽中的交互元素
+  &::after {
+    position: absolute;
+    inset: 0;
+    content: '';
+  }
 
   &:focus-visible {
     outline: 2px solid var(--tk-color-primary);
-    outline-offset: 2px;
+    outline-offset: -2px;
   }
+}
+
+.program-card__actions {
+  position: absolute;
+  right: var(--tk-space-4);
+  bottom: var(--tk-space-4);
+  z-index: 1;
 }
 
 .program-card__image {

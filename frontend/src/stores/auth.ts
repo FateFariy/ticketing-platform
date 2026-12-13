@@ -6,9 +6,11 @@ import type { LoginResp, UserProfile } from '@/api/types/user'
 /** 登录态持久化键 */
 const STORAGE_KEY = 'ticketing.auth'
 
-/** 持久化结构：只落 userId、双令牌与 profile，不落密码 */
+/** 持久化结构：只落身份标识、双令牌与资料，不落密码 */
 interface PersistedAuth {
   userId: string | null
+  name: string
+  avatarUrl: string
   accessToken: string
   refreshToken: string
   profile: UserProfile | null
@@ -18,18 +20,20 @@ interface PersistedAuth {
 function readPersistedAuth(): PersistedAuth {
   const raw = localStorage.getItem(STORAGE_KEY)
   if (!raw) {
-    return { userId: null, accessToken: '', refreshToken: '', profile: null }
+    return { userId: null, name: '', avatarUrl: '', accessToken: '', refreshToken: '', profile: null }
   }
   try {
     const parsed = JSON.parse(raw) as Partial<PersistedAuth>
     return {
       userId: typeof parsed.userId === 'string' ? parsed.userId : null,
+      name: typeof parsed.name === 'string' ? parsed.name : '',
+      avatarUrl: typeof parsed.avatarUrl === 'string' ? parsed.avatarUrl : '',
       accessToken: typeof parsed.accessToken === 'string' ? parsed.accessToken : '',
       refreshToken: typeof parsed.refreshToken === 'string' ? parsed.refreshToken : '',
       profile: parsed.profile ?? null,
     }
   } catch {
-    return { userId: null, accessToken: '', refreshToken: '', profile: null }
+    return { userId: null, name: '', avatarUrl: '', accessToken: '', refreshToken: '', profile: null }
   }
 }
 
@@ -42,6 +46,8 @@ export const useAuthStore = defineStore('auth', () => {
   const persisted = readPersistedAuth()
 
   const userId = ref<string | null>(persisted.userId)
+  const name = ref<string>(persisted.name)
+  const avatarUrl = ref<string>(persisted.avatarUrl)
   const accessToken = ref<string>(persisted.accessToken)
   const refreshToken = ref<string>(persisted.refreshToken)
   const profile = ref<UserProfile | null>(persisted.profile)
@@ -56,10 +62,12 @@ export const useAuthStore = defineStore('auth', () => {
       userId.value !== '0',
   )
 
-  /** 写入持久化，仅包含 userId、双令牌与 profile */
+  /** 写入持久化，仅包含身份标识、双令牌与资料 */
   function persist(): void {
     const payload: PersistedAuth = {
       userId: userId.value,
+      name: name.value,
+      avatarUrl: avatarUrl.value,
       accessToken: accessToken.value,
       refreshToken: refreshToken.value,
       profile: profile.value,
@@ -70,6 +78,8 @@ export const useAuthStore = defineStore('auth', () => {
   /** 登录成功后写入登录态并持久化 */
   function login(resp: LoginResp): void {
     userId.value = resp.userId
+    name.value = resp.name
+    avatarUrl.value = resp.avatarUrl
     accessToken.value = resp.accessToken
     refreshToken.value = resp.refreshToken
     persist()
@@ -82,20 +92,24 @@ export const useAuthStore = defineStore('auth', () => {
     persist()
   }
 
-  /** 写入当前用户资料并持久化 */
+  /** 写入当前用户资料并持久化，同步昵称与头像 */
   function setProfile(next: UserProfile): void {
     profile.value = next
+    name.value = next.name
+    avatarUrl.value = next.avatarUrl
     persist()
   }
 
   /** 清空登录态并移除持久化 */
   function logout(): void {
     userId.value = null
+    name.value = ''
+    avatarUrl.value = ''
     accessToken.value = ''
     refreshToken.value = ''
     profile.value = null
     localStorage.removeItem(STORAGE_KEY)
   }
 
-  return { userId, accessToken, refreshToken, profile, isLoggedIn, login, setTokens, setProfile, logout }
+  return { userId, name, avatarUrl, accessToken, refreshToken, profile, isLoggedIn, login, setTokens, setProfile, logout }
 })

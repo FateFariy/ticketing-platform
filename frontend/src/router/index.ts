@@ -25,7 +25,19 @@ const router = createRouter({
           path: 'orders',
           name: 'orders',
           component: () => import('@/views/order/OrderListView.vue'),
-          meta: { requiresAuth: true },
+          meta: { requiresAuth: true, meSidebar: true },
+        },
+        {
+          path: 'profile',
+          name: 'profile',
+          component: () => import('@/views/profile/ProfileView.vue'),
+          meta: { requiresAuth: true, meSidebar: true },
+        },
+        {
+          path: 'favorites',
+          name: 'favorites',
+          component: () => import('@/views/favorite/FavoriteListView.vue'),
+          meta: { requiresAuth: true, meSidebar: true },
         },
         {
           // 支付与详情目标路径先注册占位，避免被兜底路由重定向回首页

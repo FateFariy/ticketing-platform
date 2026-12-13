@@ -1,16 +1,19 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { RouterLink } from 'vue-router'
+import { RouterLink, useRoute } from 'vue-router'
 
 import CitySelector from '@/components/city/CitySelector.vue'
+import HeaderUserMenu from '@/components/HeaderUserMenu.vue'
 import LoginModal from '@/components/LoginModal.vue'
+import MeSidebar from '@/components/me/MeSidebar.vue'
 import { useAuthStore } from '@/stores/auth'
 import { open as openLoginModal } from '@/stores/loginModal'
 
 const auth = useAuthStore()
+const route = useRoute()
 
-/** 已登录时只读展示的标识，优先用昵称，缺失时回落到用户标识 */
-const userLabel = computed(() => auth.profile?.name ?? auth.userId ?? '')
+/** 「我的」域页面按路由元信息决定是否展示侧栏 */
+const showMeSidebar = computed(() => route.meta.meSidebar === true)
 
 /** 主动登录不记录回跳路径，登录后停留在当前页面 */
 function handleLoginClick(): void {
@@ -35,15 +38,18 @@ function handleLoginClick(): void {
         </div>
 
         <div class="tk-header__right">
-          <span v-if="auth.isLoggedIn" class="tk-user" :title="userLabel">{{ userLabel }}</span>
+          <HeaderUserMenu v-if="auth.isLoggedIn" />
           <button v-else class="tk-login" type="button" @click="handleLoginClick">登录</button>
         </div>
       </div>
     </header>
 
     <main class="tk-main">
-      <div class="tk-container">
-        <router-view />
+      <div class="tk-container" :class="{ 'tk-container--me': showMeSidebar }">
+        <MeSidebar v-if="showMeSidebar" />
+        <div class="tk-content">
+          <router-view />
+        </div>
       </div>
     </main>
 
@@ -164,15 +170,6 @@ function handleLoginClick(): void {
   cursor: pointer;
 }
 
-.tk-user {
-  max-width: 160px;
-  overflow: hidden;
-  font-size: var(--tk-font-sm);
-  color: var(--tk-color-text-secondary);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .tk-main {
   padding: var(--tk-space-6) 0;
 }
@@ -181,6 +178,25 @@ function handleLoginClick(): void {
   max-width: var(--tk-content-max-width);
   margin: 0 auto;
   padding: 0 var(--tk-space-6);
+}
+
+.tk-container--me {
+  --me-sidebar-width: 224px;
+
+  display: grid;
+  grid-template-columns: var(--me-sidebar-width) minmax(0, 1fr);
+  gap: var(--tk-space-6);
+  align-items: start;
+}
+
+.tk-content {
+  min-width: 0;
+}
+
+@media (max-width: 900px) {
+  .tk-container--me {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 @media (max-width: 768px) {

@@ -19,6 +19,10 @@ export interface LoginReq {
 /** 登录响应 */
 export interface LoginResp {
   userId: string
+  /** 用户昵称 */
+  name: string
+  /** 头像地址 */
+  avatarUrl: string
   /** 短效访问令牌，受保护接口凭此携带身份 */
   accessToken: string
   /** 长效刷新令牌，用于访问令牌过期后静默续期 */
@@ -50,6 +54,8 @@ export interface UserProfile {
   gender: number
   idNumber: string
   address: string
+  /** 头像地址 */
+  avatarUrl: string
 }
 
 /** 改密请求 */
@@ -86,7 +92,40 @@ export interface AddTicketUserResp {
   id: string
 }
 
-/** 收藏清单响应，按收藏创建时间倒序 */
+/** 收藏清单请求，用户归属取自身份上下文 */
+export interface ListWishlistReq {
+  /** 页码，从 1 起，缺省 1，非正由服务端返回参数错误 */
+  page?: number
+  /** 每页条数，缺省 20，上限 50，超过上限由服务端按 50 截断 */
+  pageSize?: number
+}
+
+/** 收藏条目，携带节目摘要与节目状态 */
+export interface WishlistItem {
+  /** 节目 ID，雪花 ID 以字符串承载，避免 JavaScript 数值精度丢失 */
+  programId: string
+  /** 节目状态：1 在售 2 已下架 3 已失效 */
+  shelfStatus: number
+  /** 节目标题 */
+  title: string
+  /** 节目海报地址 */
+  imageUrl: string
+  /** 演出城市 */
+  city: string
+  /** 演出场馆 */
+  venue: string
+  /** 最近演出时间，UTC+8 字符串 */
+  showTime: string
+  /** 最低票价，十进制字符串（单位：元） */
+  minPrice: string
+  /** 节目类型 */
+  genres: string[]
+}
+
+/** 收藏清单响应，按收藏创建时间倒序，同一时刻按 programId 倒序 */
 export interface ListWishlistResp {
-  programIds: string[]
+  /** 当前页收藏条目 */
+  items: WishlistItem[]
+  /** 该用户全部收藏条数，不受分页影响 */
+  total: number
 }

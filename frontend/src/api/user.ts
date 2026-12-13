@@ -3,6 +3,7 @@ import type {
   AddTicketUserReq,
   AddTicketUserResp,
   ListTicketUserResp,
+  ListWishlistReq,
   ListWishlistResp,
   LoginReq,
   LoginResp,
@@ -80,9 +81,9 @@ export function deleteTicketUser(ticketUserId: string): Promise<void> {
   return del<void>(`/ticket-users/${ticketUserId}`)
 }
 
-/** 查询当前用户的收藏清单，limit 缺省由后端取默认值 */
-export function listWishlist(limit?: number): Promise<ListWishlistResp> {
-  return get<ListWishlistResp>('/wishlists', { params: { limit } })
+/** 查询当前用户的收藏清单，分页参数缺省由服务端取 1 与 20 */
+export function listWishlist(params: ListWishlistReq = {}): Promise<ListWishlistResp> {
+  return get<ListWishlistResp>('/wishlists', { params })
 }
 
 /** 新增节目收藏 */
