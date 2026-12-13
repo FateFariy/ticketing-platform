@@ -68,6 +68,7 @@ func Build(c *config.Config) (*infra.Server, error) {
 
 	httpSrv := infra.NewHTTPServer(c.Http, func(s *rest.Server) {
 		api.RegisterHandlers(s, programSvc)
+		api.RegisterStaticRoutes(s, c.Image.Dir)
 	})
 	rpcSrv := infra.NewRPCServer(c.Rpc, func(g *grpc.Server) {
 		pb.RegisterProgramServer(g, programrpc.NewProgramRpcServer(programLogic, seatInventoryLogic, tagNormalizer))

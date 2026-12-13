@@ -18,6 +18,7 @@ type Config struct {
 	pkgconfig.BaseConfig
 	TagNormalize TagNormalizeConf // 标签归一配置
 	ProgramCache ProgramCacheConf // 节目静态信息缓存配置
+	Image        ImageConf        // 节目图片静态托管配置
 	RocketMQ     mqconfig.Config  // 订单事件订阅配置
 }
 
@@ -29,7 +30,23 @@ func (c Config) Validate() error {
 	if err := c.ProgramCache.Validate(); err != nil {
 		return err
 	}
+	if err := c.Image.Validate(); err != nil {
+		return err
+	}
 	return c.RocketMQ.Validate()
+}
+
+// ImageConf 节目图片静态托管配置
+type ImageConf struct {
+	Dir string `json:",default=static/uploads/programs"` // 图片文件目录，相对 backend/ 工作目录或绝对路径
+}
+
+// Validate 校验图片目录非空
+func (c ImageConf) Validate() error {
+	if c.Dir == "" {
+		return fmt.Errorf("program 配置非法: Image.Dir 不能为空")
+	}
+	return nil
 }
 
 // TagNormalizeConf 标签归一配置

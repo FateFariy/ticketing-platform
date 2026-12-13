@@ -59,6 +59,7 @@ func (s *ProgramService) GetProgramDetail(ctx context.Context, req *api.GetProgr
 		Program: &api.ProgramDetailItem{
 			ProgramSummaryItem: toSummaryItem(detail),
 			Description:        detail.Program.Description,
+			DetailImageUrls:    detail.Program.DetailImageUrls,
 		},
 	}, nil
 }

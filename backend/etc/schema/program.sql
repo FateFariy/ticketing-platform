@@ -5,22 +5,23 @@
 
 CREATE TABLE IF NOT EXISTS `program`
 (
-    id              BIGINT UNSIGNED NOT NULL PRIMARY KEY COMMENT '节目 ID',
-    title           VARCHAR(255)    NOT NULL COMMENT '节目名称',
-    description     TEXT            NOT NULL COMMENT '节目简介',
-    city            VARCHAR(64)     NOT NULL DEFAULT '' COMMENT '城市',
-    venue           VARCHAR(128)    NOT NULL DEFAULT '' COMMENT '场馆',
-    genres          JSON            NOT NULL COMMENT '类型',
-    artists         JSON            NOT NULL COMMENT '艺人',
-    listed          TINYINT         NOT NULL DEFAULT 0 COMMENT '0 下架 1 上架',
-    sale_start_time DATETIME        NOT NULL COMMENT '开售时间',
-    limit_per_user  INT             NOT NULL DEFAULT 0 COMMENT '节目级限购，0 不限',
-    image_url       VARCHAR(512)    NOT NULL DEFAULT '' COMMENT '节目海报图 URL',
-    min_price       DECIMAL(10, 2)  NOT NULL DEFAULT 0.00 COMMENT '最低票价（元），未删除票档聚合',
-    max_price       DECIMAL(10, 2)  NOT NULL DEFAULT 0.00 COMMENT '最高票价（元），未删除票档聚合',
-    created_at      DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
-    updated_at      DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
-    deleted         BIGINT UNSIGNED NOT NULL DEFAULT 0 COMMENT '0 未删除，1 已删除',
+    id                 BIGINT UNSIGNED NOT NULL PRIMARY KEY COMMENT '节目 ID',
+    title              VARCHAR(255)    NOT NULL COMMENT '节目名称',
+    description        TEXT            NOT NULL COMMENT '节目简介',
+    city               VARCHAR(64)     NOT NULL DEFAULT '' COMMENT '城市',
+    venue              VARCHAR(128)    NOT NULL DEFAULT '' COMMENT '场馆',
+    genres             JSON            NOT NULL COMMENT '类型',
+    artists            JSON            NOT NULL COMMENT '艺人',
+    listed             TINYINT         NOT NULL DEFAULT 0 COMMENT '0 下架 1 上架',
+    sale_start_time    DATETIME        NOT NULL COMMENT '开售时间',
+    limit_per_user     INT             NOT NULL DEFAULT 0 COMMENT '节目级限购，0 不限',
+    image_url          VARCHAR(512)    NOT NULL DEFAULT '' COMMENT '节目海报图 URL',
+    detail_image_urls  JSON            NOT NULL DEFAULT '[]' COMMENT '详情图片地址数组',
+    min_price          DECIMAL(10, 2)  NOT NULL DEFAULT 0.00 COMMENT '最低票价（元），未删除票档聚合',
+    max_price          DECIMAL(10, 2)  NOT NULL DEFAULT 0.00 COMMENT '最高票价（元），未删除票档聚合',
+    created_at         DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+    updated_at         DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+    deleted            BIGINT UNSIGNED NOT NULL DEFAULT 0 COMMENT '0 未删除，1 已删除',
     KEY idx_program_listed_sale (listed, sale_start_time),
     KEY idx_program_city (city),
     KEY idx_program_venue (venue)
@@ -81,28 +82,28 @@ VALUES (1001, '春日音乐剧《回声》', '上海大剧院春季档，话剧�
     "周深",
     "阿云嘎"
   ]',
-        1, '2026-03-01 10:00:00', 2, 'https://cdn.example.com/programs/1001.jpg', 0),
+        1, '2026-03-01 10:00:00', 2, '/static/programs/1001.jpg', 0),
        (1002, '仲夏交响音乐会', '北京音乐厅夏季交响专场，青年歌唱家周深深担任独唱嘉宾。',
         '北京', '北京音乐厅', '[
          "音乐会"
        ]', '[
          "周深深"
        ]',
-        1, '2026-04-15 12:00:00', 0, 'https://cdn.example.com/programs/1002.jpg', 0),
+        1, '2026-04-15 12:00:00', 0, '/static/programs/1002.jpg', 0),
        (1003, '话剧社社庆专场（已下架）', '校园话剧社社庆演出，已下架不对外售卖。',
         '杭州', '杭州大剧院', '[
          "话剧社"
        ]', '[
          "话剧社全体成员"
        ]',
-        0, '2026-05-20 09:30:00', 0, 'https://cdn.example.com/programs/1003.jpg', 0),
+        0, '2026-05-20 09:30:00', 0, '/static/programs/1003.jpg', 0),
        (1004, '【软删】冬夜独幕剧', '该行已软删除，仅用于验证 deleted = 0 过滤。',
         '上海', '上海话剧艺术中心', '[
          "话剧"
        ]', '[
          "周深"
        ]',
-        1, '2026-06-01 18:00:00', 0, 'https://cdn.example.com/programs/1004.jpg', 1),
+        1, '2026-06-01 18:00:00', 0, '/static/programs/1004.jpg', 1),
        (1005, '亲子儿童剧《森林音乐会》', '周末亲子场，森林小动物用音乐寻找友谊，适合 3-10 岁儿童。',
         '广州', '广州大剧院', '[
          "儿童剧",
@@ -111,7 +112,7 @@ VALUES (1001, '春日音乐剧《回声》', '上海大剧院春季档，话剧�
          "广州儿童艺术剧团",
          "林晓"
        ]',
-        1, '2026-05-01 10:00:00', 4, 'https://cdn.example.com/programs/1005.jpg', 0),
+        1, '2026-05-01 10:00:00', 4, '/static/programs/1005.jpg', 0),
        (1006, '城市脱口秀《今晚有梗》', '深圳本地脱口秀拼盘专场，程野、小鹿领衔，含互动环节。',
         '深圳', '深圳保利剧院', '[
          "脱口秀"
@@ -119,7 +120,7 @@ VALUES (1001, '春日音乐剧《回声》', '上海大剧院春季档，话剧�
          "程野",
          "小鹿"
        ]',
-        1, '2026-05-10 20:00:00', 2, 'https://cdn.example.com/programs/1006.jpg', 0),
+        1, '2026-05-10 20:00:00', 2, '/static/programs/1006.jpg', 0),
        (1007, '古典舞剧《丝路花雨》', '西安歌舞剧院经典舞剧，再现丝路商旅与敦煌壁画意象。',
         '西安', '陕西大剧院', '[
          "舞剧",
@@ -127,7 +128,7 @@ VALUES (1001, '春日音乐剧《回声》', '上海大剧院春季档，话剧�
        ]', '[
          "西安歌舞剧院"
        ]',
-        1, '2026-06-15 10:00:00', 0, 'https://cdn.example.com/programs/1007.jpg', 0),
+        1, '2026-06-15 10:00:00', 0, '/static/programs/1007.jpg', 0),
        (1008, '秋日爵士夜', '外滩江景爵士现场，JZ Quartet 与李悦带来经典标准曲与新作。',
         '上海', 'Jazz at Lincoln Center Shanghai', '[
          "爵士乐",
@@ -136,14 +137,14 @@ VALUES (1001, '春日音乐剧《回声》', '上海大剧院春季档，话剧�
          "JZ Quartet",
          "李悦"
        ]',
-        1, '2026-08-01 18:00:00', 6, 'https://cdn.example.com/programs/1008.jpg', 0),
+        1, '2026-08-01 18:00:00', 6, '/static/programs/1008.jpg', 0),
        (1009, '相声专场《笑口常开》', '津门相声社传统段子与新编包袱轮番上演，适合全家观看。',
         '天津', '天津大礼堂', '[
          "相声"
        ]', '[
          "津门相声社"
        ]',
-        1, '2026-09-01 10:00:00', 2, 'https://cdn.example.com/programs/1009.jpg', 0),
+        1, '2026-09-01 10:00:00', 2, '/static/programs/1009.jpg', 0),
        (1010, '新年芭蕾舞剧《胡桃夹子》', '国家芭蕾舞团新年档，柴可夫斯基经典配乐，适合节日观演。',
         '北京', '国家大剧院', '[
          "芭蕾舞",
@@ -151,7 +152,7 @@ VALUES (1001, '春日音乐剧《回声》', '上海大剧院春季档，话剧�
        ]', '[
          "国家芭蕾舞团"
        ]',
-        1, '2026-11-01 10:00:00', 4, 'https://cdn.example.com/programs/1010.jpg', 0)
+        1, '2026-11-01 10:00:00', 4, '/static/programs/1010.jpg', 0)
 ON DUPLICATE KEY UPDATE title           = VALUES(title),
                         description     = VALUES(description),
                         city            = VALUES(city),

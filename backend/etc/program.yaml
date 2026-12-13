@@ -37,6 +37,10 @@ ProgramCache:
   TTL: 5m
   NotFoundTTL: 1m
 
+# 节目图片静态托管：图片文件目录，相对 backend/ 工作目录，可覆盖为绝对路径
+Image:
+  Dir: static/uploads/programs
+
 RocketMQ:
   Endpoint: "127.0.0.1:8081"
   Credentials:

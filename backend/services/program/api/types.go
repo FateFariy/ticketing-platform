@@ -69,7 +69,8 @@ type GetProgramDetailReq struct {
 // ProgramDetailItem 节目详情条目
 type ProgramDetailItem struct {
 	*ProgramSummaryItem
-	Description string `json:"description"`
+	Description     string   `json:"description"`
+	DetailImageUrls []string `json:"detailImageUrls"` // 详情图片地址数组
 }
 
 // GetProgramDetailResp 节目详情响应
