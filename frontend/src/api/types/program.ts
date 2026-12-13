@@ -43,6 +43,7 @@ export interface ProgramSummaryItem {
 /** 节目详情条目 */
 export interface ProgramDetailItem extends ProgramSummaryItem {
   description: string
+  detailImageUrls: string[] // 详情图地址，按入库顺序
 }
 
 /** 节目检索请求，未传字段视为不过滤 */
