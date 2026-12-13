@@ -43,7 +43,7 @@ func favoriteTestProgramClient() *fakeProgramClient {
 	}}
 }
 
-// TestFavoriteSignalSourceMapping 断言入参去重限条、属性补齐与未上架剔除
+// TestFavoriteSignalSourceMapping 断言首屏条数入参、节目 ID 去重、属性补齐与未上架剔除
 func TestFavoriteSignalSourceMapping(t *testing.T) {
 	user := &fakeUserClient{resp: &pb.ListWishlistResp{ProgramIds: []int64{34, 35, 34, 36}}}
 	programs := favoriteTestProgramClient()
@@ -57,7 +57,7 @@ func TestFavoriteSignalSourceMapping(t *testing.T) {
 		t.Errorf("收藏清单入参错误: %+v", user.req)
 	}
 	if got := programs.listReq.GetProgramIds(); len(got) != 2 || got[0] != 34 || got[1] != 35 {
-		t.Errorf("节目 ID 应去重并按限条截断: %+v", programs.listReq)
+		t.Errorf("节目 ID 应去重: %+v", programs.listReq)
 	}
 	if signals == nil || len(signals.ProgramIds) != 1 || signals.ProgramIds[0] != 34 {
 		t.Fatalf("未上架节目应被剔除: %+v", signals)

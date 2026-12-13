@@ -12,7 +12,7 @@ message VerifyTicketUserResp {
   string msg = 2;
 }
 
-// 只读收藏清单：响应只含 programId
+// 只读收藏清单：gRPC 仅返回节目 ID 与总数
 message ListWishlistReq {
   int64 userId = 1;
   int32 limit = 2;

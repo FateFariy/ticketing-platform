@@ -52,8 +52,12 @@ type WishlistLogic interface {
 	// AddWishlist 添加收藏；重复收藏返回成功且不改写已有记录
 	AddWishlist(ctx context.Context, wishlist *entity.Wishlist) error
 
-	// ListWishlist 列出用户名下的收藏关系；limit 由仓储按默认 20、上限 50 收敛，空结果返回非 nil 空切片
-	ListWishlist(ctx context.Context, userId int64, limit int) ([]*entity.Wishlist, error)
+	// ListWishlist 分页列出用户名下的收藏条目，返回该页条目与总数；节目失效不丢关系，
+	// 该页无关系时返回非 nil 空切片且不调用节目端口
+	ListWishlist(ctx context.Context, userId int64, page, pageSize int) ([]*vo.WishlistItem, int64, error)
+
+	// ListWishlistProgramIds 取该用户最近收藏的前 limit 个节目 ID，不补齐摘要，供只读 gRPC 契约使用
+	ListWishlistProgramIds(ctx context.Context, userId int64, limit int) ([]int64, error)
 
 	// DeleteWishlist 取消收藏；关系不存在返回成功
 	DeleteWishlist(ctx context.Context, userId, programId int64) error

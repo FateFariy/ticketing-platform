@@ -88,3 +88,11 @@ func (r *DeleteWishlistReq) Validate() error {
 	}
 	return nil
 }
+
+// Validate 校验收藏清单请求参数：显式 page=0 会保留零值（default 只在参数缺省时生效），故在此拦截
+func (r *ListWishlistReq) Validate() error {
+	if r.Page <= 0 {
+		return errors.New("page 必须大于 0")
+	}
+	return nil
+}

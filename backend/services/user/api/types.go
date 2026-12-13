@@ -21,6 +21,8 @@ type LoginReq struct {
 // LoginResp 登录响应
 type LoginResp struct {
 	UserId       int64  `json:"userId,string"` // 用户 ID
+	Name         string `json:"name"`          // 用户昵称
+	AvatarUrl    string `json:"avatarUrl"`     // 头像地址
 	AccessToken  string `json:"accessToken"`   // 短效 access token
 	RefreshToken string `json:"refreshToken"`  // 长效 refresh token
 }
@@ -42,22 +44,23 @@ type LogoutReq struct {
 
 // GetUserResp 查询用户响应
 type GetUserResp struct {
-	UserId   int64  `json:"userId,string"` // 用户 ID
-	Name     string `json:"name"`          // 用户昵称
-	RelName  string `json:"relName"`       // 真实姓名
-	Mobile   string `json:"mobile"`        // 手机号
-	Gender   int32  `json:"gender"`        // 性别：1 男 2 女
-	IdNumber string `json:"idNumber"`      // 身份证号码
-	Address  string `json:"address"`       // 收货地址
+	UserId    int64  `json:"userId,string"` // 用户 ID
+	Name      string `json:"name"`          // 用户昵称
+	RelName   string `json:"relName"`       // 真实姓名
+	Mobile    string `json:"mobile"`        // 手机号
+	Gender    int32  `json:"gender"`        // 性别：1 男 2 女
+	IdNumber  string `json:"idNumber"`      // 身份证号码
+	Address   string `json:"address"`       // 收货地址
+	AvatarUrl string `json:"avatarUrl"`     // 头像地址
 }
 
-// UpdatePasswordReq 改密请求，用户标识取自身份上下文
+// UpdatePasswordReq 改密请求
 type UpdatePasswordReq struct {
 	OldPassword string `json:"oldPassword"` // 旧密码
 	NewPassword string `json:"newPassword"` // 新密码
 }
 
-// AddTicketUserReq 新增购票人请求，购票人归属取自身份上下文
+// AddTicketUserReq 新增购票人请求
 type AddTicketUserReq struct {
 	RelName  string `json:"relName"`                    // 真实姓名
 	IdType   int32  `json:"idType,options=1|2|3|4|5|6"` // 证件类型：1..6
@@ -88,22 +91,37 @@ type DeleteTicketUserReq struct {
 	TicketUserId int64 `path:"ticketUserId"` // 待删除的购票人 ID
 }
 
-// AddWishlistReq 添加节目收藏请求，用户归属取自身份上下文
+// AddWishlistReq 添加节目收藏请求
 type AddWishlistReq struct {
 	ProgramId int64 `json:"programId,string"` // 节目 ID
 }
 
-// DeleteWishlistReq 取消节目收藏请求，用户归属取自身份上下文
+// DeleteWishlistReq 取消节目收藏请求
 type DeleteWishlistReq struct {
 	ProgramId int64 `path:"programId"` // 节目 ID
 }
 
-// ListWishlistReq 收藏清单请求：用户归属取自身份上下文，仅 limit 由查询参数指定
+// ListWishlistReq 收藏清单请求：分页由查询参数指定
 type ListWishlistReq struct {
-	Limit int `form:"limit,default=20"` // 返回条数，默认取 20、上限 50
+	Page     int `form:"page,default=1"`      // 页码，从 1 开始，默认 1
+	PageSize int `form:"pageSize,default=20"` // 每页条数，默认 20，上限 50
 }
 
-// ListWishlistResp 收藏清单响应
+// WishlistItem 收藏条目：节目摘要由服务端补齐
+type WishlistItem struct {
+	ProgramId   int64    `json:"programId,string"` // 节目 ID
+	ShelfStatus int32    `json:"shelfStatus"`      // 节目状态：1 在售 2 已下架 3 已失效
+	Title       string   `json:"title"`            // 节目标题
+	ImageUrl    string   `json:"imageUrl"`         // 节目海报地址
+	City        string   `json:"city"`             // 城市
+	Venue       string   `json:"venue"`            // 场馆
+	ShowTime    string   `json:"showTime"`         // 最近一场演出时间（UTC+8 字符串）
+	MinPrice    string   `json:"minPrice"`         // 最低价（元，十进制字符串）
+	Genres      []string `json:"genres"`           // 节目类型
+}
+
+// ListWishlistResp 收藏清单响应，空列表返回 []
 type ListWishlistResp struct {
-	ProgramIds []string `json:"programIds"` // 节目 ID 列表，按收藏创建时间倒序
+	Items []*WishlistItem `json:"items"` // 收藏条目，按收藏创建时间倒序
+	Total int64           `json:"total"` // 该用户全部收藏数
 }

@@ -3,7 +3,6 @@ package rpc
 import (
 	"context"
 	"fmt"
-	"slices"
 
 	"github.com/swiftbit/ticketing-platform/pkg/common"
 	pb "github.com/swiftbit/ticketing-platform/pkg/grpc/gen/user"
@@ -36,10 +35,7 @@ func (c *favoriteSource) Load(ctx context.Context, userId int64) (*vo.FavoriteSi
 	if resp.GetCode() != 0 {
 		return nil, common.NewBizError(int(resp.GetCode()), resp.GetMsg())
 	}
-	ids := utils.Distinct(slices.Clone(resp.GetProgramIds()))
-	if c.limit > 0 {
-		ids = utils.Limit(ids, c.limit)
-	}
+	ids := utils.Distinct(resp.GetProgramIds())
 	signals := &vo.FavoriteSignals{ProgramIds: ids}
 	if len(ids) == 0 {
 		return signals.Reduce(nil), nil

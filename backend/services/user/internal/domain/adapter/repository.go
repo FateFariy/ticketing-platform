@@ -39,8 +39,11 @@ type WishlistRepository interface {
 	// InsertWishlist 插入收藏关系；复合主键冲突视为成功，不改写已有记录
 	InsertWishlist(ctx context.Context, wishlist *entity.Wishlist) error
 
-	// ListWishlistByUserId 按用户列出收藏关系，按 created_at DESC, program_id DESC 排序，limit 由实现按默认 20、上限 50 收敛
-	ListWishlistByUserId(ctx context.Context, userId int64, limit int) ([]*entity.Wishlist, error)
+	// ListWishlistByUserId 按用户分页列出该页收藏关系，按 created_at DESC, program_id DESC 排序
+	ListWishlistByUserId(ctx context.Context, userId int64, page, pageSize int) ([]*entity.Wishlist, error)
+
+	// CountWishlist 统计该用户的收藏关系总数，用于空页仍返回真实总数
+	CountWishlist(ctx context.Context, userId int64) (int64, error)
 
 	// DeleteWishlist 物理删除收藏关系；影响 0 行视为成功
 	DeleteWishlist(ctx context.Context, wishlist *entity.Wishlist) error

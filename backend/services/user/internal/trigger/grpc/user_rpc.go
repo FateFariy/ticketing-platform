@@ -6,9 +6,7 @@ import (
 
 	"github.com/swiftbit/ticketing-platform/pkg/common"
 	pb "github.com/swiftbit/ticketing-platform/pkg/grpc/gen/user"
-	"github.com/swiftbit/ticketing-platform/pkg/utils"
 	"github.com/swiftbit/ticketing-platform/services/user/internal/domain/logic"
-	"github.com/swiftbit/ticketing-platform/services/user/internal/domain/model/entity"
 )
 
 // UserRpcServer 实现 pb.UserServer 接口；暴露下单前的购票人校验与只读收藏清单
@@ -47,18 +45,17 @@ func (s *UserRpcServer) VerifyTicketUser(ctx context.Context, req *pb.VerifyTick
 	return &pb.VerifyTicketUserResp{Code: 0, Msg: "ok"}, nil
 }
 
-// ListWishlist 只读返回该用户的 programId 列表，字段、顺序与有界规则与 HTTP 清单一致
+// ListWishlist 只读返回该用户的节目 ID 与总数：不补齐节目摘要，摘要由调用方按需向 program 获取
 func (s *UserRpcServer) ListWishlist(ctx context.Context, req *pb.ListWishlistReq) (*pb.ListWishlistResp, error) {
 	if req.GetUserId() <= 0 {
 		return wishlistError(common.ErrInvalidParam), nil
 	}
 
-	list, err := s.wishlistLogic.ListWishlist(ctx, req.GetUserId(), int(req.GetLimit()))
+	programIds, err := s.wishlistLogic.ListWishlistProgramIds(ctx, req.GetUserId(), int(req.GetLimit()))
 	if err != nil {
 		return wishlistError(err), nil
 	}
-	ids := utils.Map(list, func(item *entity.Wishlist) int64 { return item.ProgramId })
-	return &pb.ListWishlistResp{Code: 0, Msg: "ok", ProgramIds: ids}, nil
+	return &pb.ListWishlistResp{Code: 0, Msg: "ok", ProgramIds: programIds}, nil
 }
 
 // verifyError 把领域错误归一为校验响应

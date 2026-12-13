@@ -48,15 +48,26 @@ func (r *WishlistRepositoryImpl) DeleteWishlist(ctx context.Context, wishlist *e
 	return nil
 }
 
-// ListWishlistByUserId 按用户列出收藏关系，按 created_at DESC, program_id DESC 排序
-func (r *WishlistRepositoryImpl) ListWishlistByUserId(ctx context.Context, userId int64, limit int) ([]*entity.Wishlist, error) {
+// ListWishlistByUserId 按用户分页列出该页收藏关系，按 created_at DESC, program_id DESC 排序
+func (r *WishlistRepositoryImpl) ListWishlistByUserId(ctx context.Context, userId int64, page, pageSize int) ([]*entity.Wishlist, error) {
 	var list []*entity.Wishlist
 	if err := r.DBWithContext(ctx).Model(&model.Wishlist{}).
 		Where("user_id = ?", userId).
 		Order("created_at DESC, program_id DESC").
-		Scopes(utils.Paginate(1, limit)).
+		Scopes(utils.Paginate(page, pageSize)).
 		Find(&list).Error; err != nil {
 		return nil, fmt.Errorf("查询收藏清单（用户 %d）: %w", userId, err)
 	}
 	return list, nil
+}
+
+// CountWishlist 统计该用户的收藏关系总数
+func (r *WishlistRepositoryImpl) CountWishlist(ctx context.Context, userId int64) (int64, error) {
+	var total int64
+	if err := r.DBWithContext(ctx).Model(&model.Wishlist{}).
+		Where("user_id = ?", userId).
+		Count(&total).Error; err != nil {
+		return 0, fmt.Errorf("统计收藏数量（用户 %d）: %w", userId, err)
+	}
+	return total, nil
 }

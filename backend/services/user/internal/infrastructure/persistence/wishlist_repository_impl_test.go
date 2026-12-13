@@ -2,6 +2,7 @@ package persistence
 
 import (
 	"context"
+	"database/sql/driver"
 	"testing"
 
 	"github.com/DATA-DOG/go-sqlmock"
@@ -57,7 +58,8 @@ func TestDeleteWishlist_ZeroRows(t *testing.T) {
 	}
 }
 
-func TestListWishlistByUserId_OrderedAndLimited(t *testing.T) {
+// TestListWishlistByUserId_FirstPage 断言第一页的排序与 LIMIT 参数
+func TestListWishlistByUserId_FirstPage(t *testing.T) {
 	db, mock := newTestDB(t)
 	repo := NewWishlistRepository(infra.NewTxManager(db))
 
@@ -66,10 +68,10 @@ func TestListWishlistByUserId_OrderedAndLimited(t *testing.T) {
 		AddRow(int64(1001), int64(2002)).
 		AddRow(int64(1001), int64(2001))
 	mock.ExpectQuery("SELECT .+ FROM .wishlist. WHERE user_id = \\? ORDER BY created_at DESC, program_id DESC LIMIT \\?").
-		WithArgs(int64(1001), 50).
+		WithArgs(int64(1001), 20).
 		WillReturnRows(rows)
 
-	list, err := repo.ListWishlistByUserId(context.Background(), 1001, 50)
+	list, err := repo.ListWishlistByUserId(context.Background(), 1001, 1, 20)
 	if err != nil {
 		t.Fatalf("查询收藏清单失败: %v", err)
 	}
@@ -86,17 +88,39 @@ func TestListWishlistByUserId_OrderedAndLimited(t *testing.T) {
 	}
 }
 
-func TestListWishlistByUserId_LimitNormalized(t *testing.T) {
+// TestListWishlistByUserId_SecondPage 断言第二页按 20 条偏移 20 条
+func TestListWishlistByUserId_SecondPage(t *testing.T) {
+	db, mock := newTestDB(t)
+	repo := NewWishlistRepository(infra.NewTxManager(db))
+
+	mock.ExpectQuery("SELECT .+ FROM .wishlist. WHERE user_id = \\? ORDER BY created_at DESC, program_id DESC LIMIT \\? OFFSET \\?").
+		WithArgs(int64(1001), 20, 20).
+		WillReturnRows(sqlmock.NewRows([]string{"user_id", "program_id"}).
+			AddRow(int64(1001), int64(2001)))
+
+	list, err := repo.ListWishlistByUserId(context.Background(), 1001, 2, 20)
+	if err != nil {
+		t.Fatalf("查询第二页失败: %v", err)
+	}
+	if len(list) != 1 || list[0].ProgramId != 2001 {
+		t.Fatalf("第二页结果错误: %+v", list)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("未满足的 SQL 期望: %v", err)
+	}
+}
+
+// TestListWishlistByUserId_PaginationNormalized 断言分页边界收敛：零值取默认 20、超上限截断 50
+func TestListWishlistByUserId_PaginationNormalized(t *testing.T) {
 	cases := []struct {
-		name  string
-		limit int
-		want  int
+		name     string
+		page     int
+		pageSize int
+		wantArgs []driver.Value
 	}{
-		{name: "零值取默认", limit: 0, want: 20},
-		{name: "负值取默认", limit: -1, want: 20},
-		{name: "区间内原样", limit: 10, want: 10},
-		{name: "边界 50", limit: 50, want: 50},
-		{name: "超上限截断", limit: 100, want: 50},
+		{name: "pageSize 零值取默认 20", page: 1, pageSize: 0, wantArgs: []driver.Value{int64(1001), 20}},
+		{name: "pageSize 超上限截断 50", page: 1, pageSize: 100, wantArgs: []driver.Value{int64(1001), 50}},
+		{name: "page 零值取 1", page: 0, pageSize: 10, wantArgs: []driver.Value{int64(1001), 10}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -104,15 +128,57 @@ func TestListWishlistByUserId_LimitNormalized(t *testing.T) {
 			repo := NewWishlistRepository(infra.NewTxManager(db))
 
 			mock.ExpectQuery("SELECT .+ FROM .wishlist. WHERE user_id = \\? ORDER BY created_at DESC, program_id DESC LIMIT \\?").
-				WithArgs(int64(1001), c.want).
+				WithArgs(c.wantArgs...).
 				WillReturnRows(sqlmock.NewRows([]string{"user_id", "program_id"}))
 
-			if _, err := repo.ListWishlistByUserId(context.Background(), 1001, c.limit); err != nil {
+			if _, err := repo.ListWishlistByUserId(context.Background(), 1001, c.page, c.pageSize); err != nil {
 				t.Fatalf("查询收藏清单失败: %v", err)
 			}
 			if err := mock.ExpectationsWereMet(); err != nil {
 				t.Fatalf("未满足的 SQL 期望: %v", err)
 			}
 		})
+	}
+}
+
+// TestListWishlistByUserId_Empty 断言空结果返回空集合且不报错
+func TestListWishlistByUserId_Empty(t *testing.T) {
+	db, mock := newTestDB(t)
+	repo := NewWishlistRepository(infra.NewTxManager(db))
+
+	mock.ExpectQuery("SELECT .+ FROM .wishlist. WHERE user_id = \\? ORDER BY created_at DESC, program_id DESC LIMIT \\?").
+		WithArgs(int64(1001), 20).
+		WillReturnRows(sqlmock.NewRows([]string{"user_id", "program_id"}))
+
+	list, err := repo.ListWishlistByUserId(context.Background(), 1001, 1, 20)
+	if err != nil {
+		t.Fatalf("空结果不应报错: %v", err)
+	}
+	if len(list) != 0 {
+		t.Fatalf("空结果条数 = %d, 期望 0", len(list))
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("未满足的 SQL 期望: %v", err)
+	}
+}
+
+// TestCountWishlistByUserId 断言按用户统计收藏总数的 COUNT 语句与扫描结果
+func TestCountWishlistByUserId(t *testing.T) {
+	db, mock := newTestDB(t)
+	repo := NewWishlistRepository(infra.NewTxManager(db))
+
+	mock.ExpectQuery("SELECT count\\(\\*\\) FROM .wishlist. WHERE user_id = \\?").
+		WithArgs(int64(1001)).
+		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(int64(7)))
+
+	total, err := repo.CountWishlist(context.Background(), 1001)
+	if err != nil {
+		t.Fatalf("统计收藏数量失败: %v", err)
+	}
+	if total != 7 {
+		t.Errorf("总数 = %d, 期望 7", total)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("未满足的 SQL 期望: %v", err)
 	}
 }

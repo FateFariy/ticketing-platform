@@ -18,13 +18,14 @@ type UserLogicImpl struct {
 // 编译期断言：实现组合接口
 var _ UserLogic = (*UserLogicImpl)(nil)
 
-// NewUserLogic 构造组合领域服务；收藏角色由装配层显式注入
-func NewUserLogic(repo adapter.UserRepository, wishlistRepo adapter.WishlistRepository, store adapter.LoginStateStore,
+// NewUserLogic 构造组合领域服务；收藏角色由装配层显式注入仓储与节目查询端口
+func NewUserLogic(repo adapter.UserRepository, wishlistRepo adapter.WishlistRepository,
+	programs adapter.ProgramQueryClient, store adapter.LoginStateStore,
 	tokens tokenstore.Store, secret string, expire time.Duration, refreshSecret string, refreshExpire time.Duration) UserLogic {
 	return &UserLogicImpl{
 		UserAuthLogic:   NewUserAuthLogicImpl(repo, store, tokens, secret, expire, refreshSecret, refreshExpire),
 		UserInfoLogic:   NewUserInfoLogicImpl(repo),
 		TicketUserLogic: NewTicketUserLogicImpl(repo),
-		WishlistLogic:   NewWishlistLogicImpl(wishlistRepo),
+		WishlistLogic:   NewWishlistLogicImpl(wishlistRepo, programs),
 	}
 }

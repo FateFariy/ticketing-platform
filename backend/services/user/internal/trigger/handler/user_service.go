@@ -3,13 +3,13 @@ package handler
 
 import (
 	"context"
-	"strconv"
 
 	"github.com/swiftbit/ticketing-platform/pkg/auth"
 	"github.com/swiftbit/ticketing-platform/pkg/utils"
 	"github.com/swiftbit/ticketing-platform/services/user/api"
 	"github.com/swiftbit/ticketing-platform/services/user/internal/domain/logic"
 	"github.com/swiftbit/ticketing-platform/services/user/internal/domain/model/entity"
+	"github.com/swiftbit/ticketing-platform/services/user/internal/domain/model/vo"
 )
 
 var _ api.HTTPServer = (*UserService)(nil)
@@ -41,6 +41,8 @@ func (s *UserService) Login(ctx context.Context, req *api.LoginReq) (*api.LoginR
 	}
 	return &api.LoginResp{
 		UserId:       result.UserId,
+		Name:         result.Name,
+		AvatarUrl:    result.AvatarUrl,
 		AccessToken:  result.AccessToken,
 		RefreshToken: result.RefreshToken,
 	}, nil
@@ -70,13 +72,14 @@ func (s *UserService) GetUser(ctx context.Context) (*api.GetUserResp, error) {
 		return nil, err
 	}
 	return &api.GetUserResp{
-		UserId:   info.UserId,
-		Name:     info.Name,
-		RelName:  info.RelName,
-		Mobile:   info.Mobile,
-		Gender:   info.Gender,
-		IdNumber: info.IdNumber,
-		Address:  info.Address,
+		UserId:    info.UserId,
+		Name:      info.Name,
+		RelName:   info.RelName,
+		Mobile:    info.Mobile,
+		Gender:    info.Gender,
+		IdNumber:  info.IdNumber,
+		Address:   info.Address,
+		AvatarUrl: info.AvatarUrl,
 	}, nil
 }
 
@@ -140,13 +143,30 @@ func (s *UserService) DeleteWishlist(ctx context.Context, req *api.DeleteWishlis
 	return s.userLogic.DeleteWishlist(ctx, userId, req.ProgramId)
 }
 
-// ListWishlist 查询当前登录用户的收藏节目清单，只返回 programId
+// ListWishlist 查询当前登录用户的收藏清单，条目携带节目摘要与节目状态
 func (s *UserService) ListWishlist(ctx context.Context, req *api.ListWishlistReq) (*api.ListWishlistResp, error) {
 	userId, _ := auth.UserIdFrom(ctx)
-	list, err := s.userLogic.ListWishlist(ctx, userId, req.Limit)
+	items, total, err := s.userLogic.ListWishlist(ctx, userId, req.Page, req.PageSize)
 	if err != nil {
 		return nil, err
 	}
-	ids := utils.Map(list, func(item *entity.Wishlist) string { return strconv.FormatInt(item.ProgramId, 10) })
-	return &api.ListWishlistResp{ProgramIds: ids}, nil
+	return &api.ListWishlistResp{
+		Items: utils.Map(items, toWishlistItem),
+		Total: total,
+	}, nil
+}
+
+// toWishlistItem 把收藏条目值对象转换为 HTTP 条目
+func toWishlistItem(item *vo.WishlistItem) *api.WishlistItem {
+	return &api.WishlistItem{
+		ProgramId:   item.ProgramId,
+		ShelfStatus: int32(item.ShelfStatus),
+		Title:       item.Title,
+		ImageUrl:    item.ImageUrl,
+		City:        item.City,
+		Venue:       item.Venue,
+		ShowTime:    item.ShowTime,
+		MinPrice:    item.MinPrice,
+		Genres:      utils.CloneNonNil(item.Genres),
+	}
 }

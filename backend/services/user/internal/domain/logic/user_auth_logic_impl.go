@@ -108,11 +108,17 @@ func (l *UserAuthLogicImpl) Login(ctx context.Context, mobile, password string) 
 		return nil, err
 	}
 
-	// 登录态存储的有效期由存储层按令牌自身有效期叠加鉴权容差后写入，业务侧只给令牌有效期
+	// 登录态存储的有效期由存储层按令牌自身有效期叠加鉴权容差后写入
 	if err = l.tokens.SaveSession(ctx, u.UserId, access, l.ttl, refresh, l.refreshTTL); err != nil {
 		return nil, err
 	}
-	return &vo.LoginResult{UserId: u.UserId, AccessToken: access, RefreshToken: refresh}, nil
+	return &vo.LoginResult{
+		UserId:       u.UserId,
+		Name:         u.Name,
+		AvatarUrl:    u.AvatarUrl,
+		AccessToken:  access,
+		RefreshToken: refresh,
+	}, nil
 }
 
 // Refresh 凭 refresh token 验签后原子换发 access token：refresh 令牌与登录态缓存不一致时判定无效；

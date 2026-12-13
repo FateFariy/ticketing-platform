@@ -125,7 +125,7 @@ func (x *VerifyTicketUserResp) GetMsg() string {
 	return ""
 }
 
-// 只读收藏清单：响应只含 programId
+// 只读收藏清单：gRPC 仅返回节目 ID 与总数
 type ListWishlistReq struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	UserId        int64                  `protobuf:"varint,1,opt,name=userId,proto3" json:"userId,omitempty"`
