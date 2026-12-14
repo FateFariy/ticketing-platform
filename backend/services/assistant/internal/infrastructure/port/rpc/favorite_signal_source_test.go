@@ -56,7 +56,8 @@ func TestFavoriteSignalSourceMapping(t *testing.T) {
 	if user.req.GetUserId() != 12 || user.req.GetLimit() != 2 {
 		t.Errorf("收藏清单入参错误: %+v", user.req)
 	}
-	if got := programs.listReq.GetProgramIds(); len(got) != 2 || got[0] != 34 || got[1] != 35 {
+	// limit 只作为查询参数下传，去重在本服务完成但不截断，假客户端返回的 36 也应进入补齐
+	if got := programs.listReq.GetProgramIds(); len(got) != 3 || got[0] != 34 || got[1] != 35 || got[2] != 36 {
 		t.Errorf("节目 ID 应去重: %+v", programs.listReq)
 	}
 	if signals == nil || len(signals.ProgramIds) != 1 || signals.ProgramIds[0] != 34 {

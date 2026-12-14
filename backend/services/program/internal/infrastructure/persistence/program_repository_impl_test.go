@@ -15,6 +15,7 @@ import (
 
 	"github.com/swiftbit/ticketing-platform/pkg/common"
 	"github.com/swiftbit/ticketing-platform/pkg/infra"
+	"github.com/swiftbit/ticketing-platform/services/program/internal/domain/model/enum"
 	"github.com/swiftbit/ticketing-platform/services/program/internal/domain/model/vo"
 	errorx "github.com/swiftbit/ticketing-platform/services/program/internal/error"
 )
@@ -213,6 +214,99 @@ func TestSearchPrograms_PriceRange(t *testing.T) {
 	if strings.Contains(lastSQL, "EXISTS") {
 		t.Fatalf("不应再出现 EXISTS 子查询: %s", lastSQL)
 	}
+	expectMet(t, mock)
+}
+
+// TestSearchPrograms_SortDefault 验证默认排序（显式 default）仍按售卖开始时间倒序，且排序与分页共存
+func TestSearchPrograms_SortDefault(t *testing.T) {
+	db, mock := newTestDB(t)
+	repo := newProgramRepository(infra.NewTxManager(db))
+
+	mock.ExpectQuery(".*").WillReturnRows(sqlmock.NewRows([]string{"count(*)"}).AddRow(int64(1)))
+	mock.ExpectQuery(".*").WillReturnRows(programRows())
+
+	_, total, err := repo.SearchPrograms(context.Background(), &vo.ProgramQuery{
+		Sort: enum.ProgramSortDefault, SortDir: enum.SortDirectionDesc, Page: 2, PageSize: 20,
+	})
+	if err != nil {
+		t.Fatalf("检索失败: %v", err)
+	}
+	if total != 1 {
+		t.Fatalf("期望 total=1，实际 %d", total)
+	}
+	// 默认排序不接受方向参数，固定为 sale_start_time DESC, id DESC，且排序片段必须出现在 LIMIT 之前
+	assertSQL(t, "ORDER BY sale_start_time DESC, id DESC", "LIMIT ?")
+	if strings.Index(lastSQL, "ORDER BY") > strings.Index(lastSQL, "LIMIT") {
+		t.Fatalf("排序应位于分页之前: %s", lastSQL)
+	}
+	expectMet(t, mock)
+}
+
+// TestSearchPrograms_SortTimeAsc 验证按最早场次时间升序：子查询排除已删除场次且以 id DESC 兜底
+func TestSearchPrograms_SortTimeAsc(t *testing.T) {
+	db, mock := newTestDB(t)
+	repo := newProgramRepository(infra.NewTxManager(db))
+
+	mock.ExpectQuery(".*").WillReturnRows(sqlmock.NewRows([]string{"count(*)"}).AddRow(int64(1)))
+	mock.ExpectQuery(".*").WillReturnRows(programRows())
+
+	_, total, err := repo.SearchPrograms(context.Background(), &vo.ProgramQuery{
+		Sort: enum.ProgramSortTime, SortDir: enum.SortDirectionAsc, Page: 1, PageSize: 20,
+	})
+	if err != nil {
+		t.Fatalf("检索失败: %v", err)
+	}
+	if total != 1 {
+		t.Fatalf("期望 total=1，实际 %d", total)
+	}
+	// 排序值为未删除场次的最早时间，方向取入参 asc，并用 id DESC 兜底保证翻页稳定
+	assertSQL(t, "MIN(program_show.show_time)", "program_show.deleted = 0",
+		"ORDER BY (SELECT MIN(program_show.show_time) FROM program_show "+
+			"WHERE program_show.program_id = program.id AND program_show.deleted = 0) ASC, id DESC", "LIMIT ?")
+	expectMet(t, mock)
+}
+
+// TestSearchPrograms_SortTimeDesc 验证同一排序字段的方向关键字随 sortDir 变化为 DESC
+func TestSearchPrograms_SortTimeDesc(t *testing.T) {
+	db, mock := newTestDB(t)
+	repo := newProgramRepository(infra.NewTxManager(db))
+
+	mock.ExpectQuery(".*").WillReturnRows(sqlmock.NewRows([]string{"count(*)"}).AddRow(int64(1)))
+	mock.ExpectQuery(".*").WillReturnRows(programRows())
+
+	_, total, err := repo.SearchPrograms(context.Background(), &vo.ProgramQuery{
+		Sort: enum.ProgramSortTime, SortDir: enum.SortDirectionDesc, Page: 1, PageSize: 20,
+	})
+	if err != nil {
+		t.Fatalf("检索失败: %v", err)
+	}
+	if total != 1 {
+		t.Fatalf("期望 total=1，实际 %d", total)
+	}
+	assertSQL(t, "MIN(program_show.show_time)", "program_show.deleted = 0",
+		"ORDER BY (SELECT MIN(program_show.show_time) FROM program_show "+
+			"WHERE program_show.program_id = program.id AND program_show.deleted = 0) DESC, id DESC", "LIMIT ?")
+	expectMet(t, mock)
+}
+
+// TestSearchPrograms_SortPriceDesc 验证按最低票价降序排序，并与分页共存
+func TestSearchPrograms_SortPriceDesc(t *testing.T) {
+	db, mock := newTestDB(t)
+	repo := newProgramRepository(infra.NewTxManager(db))
+
+	mock.ExpectQuery(".*").WillReturnRows(sqlmock.NewRows([]string{"count(*)"}).AddRow(int64(1)))
+	mock.ExpectQuery(".*").WillReturnRows(programRows())
+
+	_, total, err := repo.SearchPrograms(context.Background(), &vo.ProgramQuery{
+		Sort: enum.ProgramSortPrice, SortDir: enum.SortDirectionDesc, Page: 1, PageSize: 20,
+	})
+	if err != nil {
+		t.Fatalf("检索失败: %v", err)
+	}
+	if total != 1 {
+		t.Fatalf("期望 total=1，实际 %d", total)
+	}
+	assertSQL(t, "ORDER BY min_price DESC, id DESC", "LIMIT ?")
 	expectMet(t, mock)
 }
 

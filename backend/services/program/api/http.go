@@ -17,6 +17,9 @@ type HTTPServer interface {
 
 	// Remain 查询票档实时余量
 	Remain(ctx context.Context, req *RemainReq) (*RemainResp, error)
+
+	// ListProgramTypes 查询节目类型树
+	ListProgramTypes(ctx context.Context) (*ListProgramTypesResp, error)
 }
 
 // SearchProgramsHandler GET /programs —— 多条件检索已上架节目
@@ -32,4 +35,9 @@ func GetProgramDetailHandler(srv HTTPServer) http.HandlerFunc {
 // RemainHandler GET /programs/:programId/categories/:ticketCategoryId/remain —— 票档实时余量
 func RemainHandler(srv HTTPServer) http.HandlerFunc {
 	return common.BindHandler(srv.Remain)
+}
+
+// ListProgramTypesHandler GET /program-types —— 节目类型树
+func ListProgramTypesHandler(srv HTTPServer) http.HandlerFunc {
+	return common.BindNoReqHandler(srv.ListProgramTypes)
 }

@@ -17,21 +17,24 @@ const (
 	programInfoKeyTemplate       = "program:info:%d"       // 节目信息缓存 key，占 1 个整数
 	programShowsKeyTemplate      = "program:shows:%d"      // 节目场次列表缓存 key，占 1 个整数
 	programCategoriesKeyTemplate = "program:categories:%d" // 节目票档列表缓存 key，占 1 个整数
+	programTypesKey              = "program:types"         // 节目类型全量节点缓存 key，单 key 整表缓存
 )
 
 // CachedProgramRepository 内嵌 GORM 仓储，给详情链路的静态信息加缓存
 type CachedProgramRepository struct {
 	*programRepositoryImpl
-	cache *cache.Client
+	cache     *cache.Client
+	typeCache *cache.Client
 }
 
 var _ adapter.ProgramRepository = (*CachedProgramRepository)(nil)
 
 // NewCachedProgramRepository 构造带缓存的节目仓储
-func NewCachedProgramRepository(tx *infra.TxManager, cli *cache.Client) *CachedProgramRepository {
+func NewCachedProgramRepository(tx *infra.TxManager, programCache, typeCache *cache.Client) *CachedProgramRepository {
 	return &CachedProgramRepository{
 		programRepositoryImpl: newProgramRepository(tx),
-		cache:                 cli,
+		cache:                 programCache,
+		typeCache:             typeCache,
 	}
 }
 
@@ -114,4 +117,21 @@ func (c *CachedProgramRepository) ListCategoriesByProgramIds(ctx context.Context
 	}
 
 	return map[int64][]*entity.TicketCategory{programId: bucket}, nil
+}
+
+// ListProgramTypes 全量类型节点整表缓存：空集合按普通结果缓存，缓存故障时回源
+func (c *CachedProgramRepository) ListProgramTypes(ctx context.Context) ([]*entity.ProgramType, error) {
+	var nodes []*entity.ProgramType
+	err := c.typeCache.TakeCtxWithFallback(ctx, &nodes, programTypesKey, func(val any) error {
+		loaded, err := c.programRepositoryImpl.ListProgramTypes(ctx)
+		if err != nil {
+			return err
+		}
+		*val.(*[]*entity.ProgramType) = loaded
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return nodes, nil
 }

@@ -18,6 +18,8 @@ type SearchProgramsReq struct {
 	PriceMax string   `json:"priceMax,optional"` // 元，十进制字符串
 	Page     int      `json:"page,optional"`     // 页码，从 1 起，默认 1
 	PageSize int      `json:"pageSize,optional"` // 每页条数，默认 20、最大 50
+	Sort     string   `json:"sort,optional"`     // 排序字段，default / time / price，非识别按 default
+	SortDir  string   `json:"sortDir,optional"`  // 排序方向，asc / desc，非识别按 asc
 }
 
 // ShowTimeItem 场次条目
@@ -87,4 +89,17 @@ type RemainReq struct {
 // RemainResp 票档余量响应
 type RemainResp struct {
 	Remain int64 `json:"remain"`
+}
+
+// ProgramTypeItem 类型树节点条目
+type ProgramTypeItem struct {
+	TypeId   int64              `json:"typeId,string"`   // 类型 ID，字符串输出避免精度丢失
+	ParentId int64              `json:"parentId,string"` // 父类型 ID，0 表示根
+	Name     string             `json:"name"`            // 类型名称
+	Children []*ProgramTypeItem `json:"children"`        // 子类型，无子节点时为空数组
+}
+
+// ListProgramTypesResp 类型树响应
+type ListProgramTypesResp struct {
+	Types []*ProgramTypeItem `json:"types"` // 顶层根类型，空结果返回 []
 }

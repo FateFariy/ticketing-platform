@@ -7,6 +7,7 @@ import (
 
 	"github.com/swiftbit/ticketing-platform/pkg/common"
 	"github.com/swiftbit/ticketing-platform/pkg/utils"
+	"github.com/swiftbit/ticketing-platform/services/program/internal/domain/model/enum"
 )
 
 // SearchProgramsParams 节目检索的协议无关原始参数，日期与金额沿用协议侧字符串表示
@@ -22,6 +23,8 @@ type SearchProgramsParams struct {
 	PriceMax string
 	Page     int
 	PageSize int
+	Sort     string
+	SortDir  string
 }
 
 // ProgramQuery 检索领域入参
@@ -37,6 +40,8 @@ type ProgramQuery struct {
 	PriceMax *common.Decimal
 	Page     int
 	PageSize int
+	Sort     enum.ProgramSort
+	SortDir  enum.SortDirection
 }
 
 // NewProgramQuery 归一并校验原始检索参数
@@ -60,6 +65,13 @@ func NewProgramQuery(p *SearchProgramsParams) (*ProgramQuery, error) {
 		return nil, common.ErrInvalidParam
 	}
 
+	sort := enum.NormalizeProgramSort(p.Sort)
+	sortDir := enum.NormalizeSortDirection(p.SortDir)
+	if sort == enum.ProgramSortDefault {
+		// 默认排序的字段已含固定方向，方向参数对它不生效，归一为 asc 以免出现"声明了却不生效"的残留值
+		sortDir = enum.SortDirectionAsc
+	}
+
 	return &ProgramQuery{
 		Keyword:  strings.TrimSpace(p.Keyword),
 		City:     strings.TrimSpace(p.City),
@@ -72,6 +84,8 @@ func NewProgramQuery(p *SearchProgramsParams) (*ProgramQuery, error) {
 		PriceMax: maxPrice,
 		Page:     p.Page,
 		PageSize: p.PageSize,
+		Sort:     sort,
+		SortDir:  sortDir,
 	}, nil
 }
 

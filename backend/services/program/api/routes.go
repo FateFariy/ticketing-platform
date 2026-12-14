@@ -27,6 +27,11 @@ func RegisterHandlers(server *rest.Server, srv HTTPServer) {
 			Path:    "/programs/:programId/categories/:ticketCategoryId/remain",
 			Handler: RemainHandler(srv),
 		},
+		{
+			Method:  http.MethodGet,
+			Path:    "/program-types",
+			Handler: ListProgramTypesHandler(srv),
+		},
 	}
 	server.AddRoutes(routes, rest.WithPrefix("/api/v1"))
 }

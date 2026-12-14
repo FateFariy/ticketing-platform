@@ -5,6 +5,7 @@ import (
 	"context"
 
 	"github.com/swiftbit/ticketing-platform/services/program/internal/domain/model/aggregate"
+	"github.com/swiftbit/ticketing-platform/services/program/internal/domain/model/entity"
 	"github.com/swiftbit/ticketing-platform/services/program/internal/domain/model/vo"
 )
 
@@ -21,4 +22,7 @@ type ProgramLogic interface {
 
 	// Remain 查询票档实时余量
 	Remain(ctx context.Context, programId, ticketCategoryId int64) (int64, error)
+
+	// GetProgramTypeTree 返回启用且可归属的类型树
+	GetProgramTypeTree(ctx context.Context) ([]*entity.ProgramType, error)
 }

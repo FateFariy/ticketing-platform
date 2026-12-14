@@ -13,6 +13,7 @@ import (
 	"github.com/swiftbit/ticketing-platform/pkg/utils"
 	"github.com/swiftbit/ticketing-platform/services/program/internal/domain/adapter"
 	"github.com/swiftbit/ticketing-platform/services/program/internal/domain/model/entity"
+	"github.com/swiftbit/ticketing-platform/services/program/internal/domain/model/enum"
 	"github.com/swiftbit/ticketing-platform/services/program/internal/domain/model/vo"
 	errorx "github.com/swiftbit/ticketing-platform/services/program/internal/error"
 	"github.com/swiftbit/ticketing-platform/services/program/internal/infrastructure/persistence/model"
@@ -23,6 +24,14 @@ var (
 		"id", "title", "city", "venue", "genres", "artists",
 		"listed", "sale_start_time", "limit_per_user", "image_url", "min_price", "max_price",
 	}
+)
+
+const (
+	// defaultProgramOrderBy 保持变更前的固定排序，未传排序参数时结果顺序
+	defaultProgramOrderBy = "sale_start_time DESC, id DESC"
+	// earliestShowTimeExpr 取未删除场次的最早时间，与响应 showTime 同源；走关联子查询可复用 program_show 的
+	// (program_id, show_time) 索引，且不像 JOIN + GROUP BY 那样改变 Count 与 programColumns 的投影语义
+	earliestShowTimeExpr = "(SELECT MIN(program_show.show_time) FROM program_show WHERE program_show.program_id = program.id AND program_show.deleted = 0)"
 )
 
 // programRepositoryImpl 基于 GORM 的 ProgramRepository 实现
@@ -90,10 +99,18 @@ func (r *programRepositoryImpl) SearchPrograms(ctx context.Context, q *vo.Progra
 		return nil, 0, fmt.Errorf("统计节目总数: %w", err)
 	}
 
+	orderBy := defaultProgramOrderBy
+	switch q.Sort {
+	case enum.ProgramSortTime:
+		orderBy = earliestShowTimeExpr + " " + strings.ToUpper(string(q.SortDir)) + ", id DESC"
+	case enum.ProgramSortPrice:
+		orderBy = "min_price " + strings.ToUpper(string(q.SortDir)) + ", id DESC"
+	}
+
 	var programs []*entity.Program
 	if err = applyFilters(r.DBWithContext(ctx).Model(&model.Program{}).
 		Select(programColumns), showIds).
-		Order("sale_start_time DESC, id DESC").
+		Order(orderBy).
 		Scopes(utils.Paginate(q.Page, q.PageSize)).
 		Find(&programs).Error; err != nil {
 		return nil, 0, fmt.Errorf("检索节目: %w", err)
@@ -191,6 +208,16 @@ func (r *programRepositoryImpl) ListSeatsByProgramId(ctx context.Context, progra
 		return nil, fmt.Errorf("查询节目 %d 座位: %w", programId, err)
 	}
 	return seats, nil
+}
+
+// ListProgramTypes 返回全部未删除的类型节点，不按 listed 过滤也不排序
+func (r *programRepositoryImpl) ListProgramTypes(ctx context.Context) ([]*entity.ProgramType, error) {
+	var nodes []*entity.ProgramType
+	if err := r.DBWithContext(ctx).Model(&model.ProgramType{}).
+		Find(&nodes).Error; err != nil {
+		return nil, fmt.Errorf("查询节目类型: %w", err)
+	}
+	return nodes, nil
 }
 
 // likePattern 生成包含匹配的 LIKE 参数

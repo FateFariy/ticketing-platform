@@ -27,4 +27,7 @@ type ProgramRepository interface {
 
 	// ListSeatsByProgramId 返回节目下全部座位静态属性，供库存初始化使用
 	ListSeatsByProgramId(ctx context.Context, programId int64) ([]*entity.Seat, error)
+
+	// ListProgramTypes 返回全部未删除的类型节点，可见性与层级组装由领域层负责
+	ListProgramTypes(ctx context.Context) ([]*entity.ProgramType, error)
 }

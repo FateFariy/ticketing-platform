@@ -42,6 +42,7 @@ func (e *queryError) Unwrap() error { return e.err }
 type Client struct {
 	cache   gzcache.Cache
 	barrier syncx.SingleFlight // 与缓存节点共享的单飞，用于故障回源
+	Expiry  time.Duration
 }
 
 // New 构造缓存客户端：仅支持 Redis DB 0，连接或探活失败返回 error
@@ -72,6 +73,7 @@ func New(conf infra.RedisConf, opts Options) (*Client, error) {
 			gzcache.WithNotFoundExpiry(opts.NotFoundExpiry),
 		),
 		barrier: barrier,
+		Expiry:  opts.Expiry,
 	}, nil
 }
 
@@ -114,7 +116,7 @@ func (c *Client) takeWithFallback(ctx context.Context, val any, key string, quer
 		if err != nil {
 			return nil, err
 		}
-		if err := c.cache.SetCtx(ctx, key, val); err != nil {
+		if err = c.cache.SetWithExpireCtx(ctx, key, val, c.Expiry); err != nil {
 			logx.WithContext(ctx).Errorf("回填缓存失败 key=%q: %v", key, err)
 		}
 		return raw, nil

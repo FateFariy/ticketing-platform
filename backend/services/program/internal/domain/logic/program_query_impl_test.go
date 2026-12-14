@@ -3,6 +3,7 @@ package logic
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -26,6 +27,7 @@ type fakeProgramRepo struct {
 	searchPage     int
 	searchPageSize int
 	listIds        []int64
+	programTypes   []*entity.ProgramType
 }
 
 var _ adapter.ProgramRepository = (*fakeProgramRepo)(nil)
@@ -55,6 +57,10 @@ func (f *fakeProgramRepo) ListCategoriesByProgramIds(_ context.Context, _ []int6
 
 func (f *fakeProgramRepo) ListSeatsByProgramId(_ context.Context, _ int64) ([]*entity.Seat, error) {
 	return f.seats, f.seatsErr
+}
+
+func (f *fakeProgramRepo) ListProgramTypes(_ context.Context) ([]*entity.ProgramType, error) {
+	return f.programTypes, nil
 }
 
 type fakeRemainStore struct {
@@ -106,6 +112,29 @@ func sampleCategories() map[int64][]*entity.TicketCategory {
 			sampleCategory(3002, 1001, 2001, "380.00"),
 		},
 	}
+}
+
+// sampleProgramType 构造类型节点，listed 取 0 停用、1 启用
+func sampleProgramType(id, parentId int64, sort int32, listed int32) *entity.ProgramType {
+	return &entity.ProgramType{ID: id, ParentId: parentId, Name: "类型", Sort: sort, Listed: listed}
+}
+
+// collectTypeIds 前序展开树的 ID，同时校验每个节点的子节点集合非 nil
+func collectTypeIds(t *testing.T, nodes []*entity.ProgramType) []int64 {
+	t.Helper()
+	ids := []int64{}
+	var walk func([]*entity.ProgramType)
+	walk = func(items []*entity.ProgramType) {
+		for _, item := range items {
+			if item.Children == nil {
+				t.Fatalf("节点 %d 的子节点集合不应为 nil", item.ID)
+			}
+			ids = append(ids, item.ID)
+			walk(item.Children)
+		}
+	}
+	walk(nodes)
+	return ids
 }
 
 // TestSearchPrograms_Pagination 验证分页参数透传与 total 透传
@@ -308,6 +337,110 @@ func TestRemain(t *testing.T) {
 			}
 			if err != nil || got != tc.want {
 				t.Fatalf("期望 %d，实际 %d, %v", tc.want, got, err)
+			}
+		})
+	}
+}
+
+// TestGetProgramTypeTree 覆盖可见性、父链归属、同层排序与根剪枝
+func TestGetProgramTypeTree(t *testing.T) {
+	ctx := context.Background()
+	cases := []struct {
+		name      string
+		nodes     []*entity.ProgramType
+		wantRoots int
+		wantIds   []int64
+	}{
+		{
+			name: "停用的叶子不出现",
+			nodes: []*entity.ProgramType{
+				sampleProgramType(1, 0, 0, 1),
+				sampleProgramType(11, 1, 1, 1),
+				sampleProgramType(12, 1, 2, 0),
+			},
+			wantRoots: 1,
+			wantIds:   []int64{1, 11},
+		},
+		{
+			name: "父节点停用导致整枝隐藏",
+			nodes: []*entity.ProgramType{
+				sampleProgramType(1, 0, 0, 1),
+				sampleProgramType(11, 1, 1, 0),
+				sampleProgramType(12, 11, 2, 1),
+			},
+			wantRoots: 0,
+			wantIds:   []int64{},
+		},
+		{
+			name: "父链上一级停用导致间接隐藏",
+			nodes: []*entity.ProgramType{
+				sampleProgramType(1, 0, 0, 1),
+				sampleProgramType(11, 1, 1, 0),
+				sampleProgramType(12, 11, 2, 1),
+				sampleProgramType(13, 12, 3, 1),
+			},
+			wantRoots: 0,
+			wantIds:   []int64{},
+		},
+		{
+			name: "父类型不存在导致节点不出现",
+			nodes: []*entity.ProgramType{
+				sampleProgramType(1, 0, 0, 1),
+				sampleProgramType(11, 1, 1, 1),
+				sampleProgramType(12, 999, 2, 1),
+				sampleProgramType(13, 12, 3, 1),
+			},
+			wantRoots: 1,
+			wantIds:   []int64{1, 11},
+		},
+		{
+			name: "同层按 Sort 升序且 Sort 相同按 ID 升序",
+			nodes: []*entity.ProgramType{
+				sampleProgramType(201, 0, 1, 1),
+				sampleProgramType(202, 0, 1, 1),
+				sampleProgramType(203, 0, 0, 1),
+				sampleProgramType(301, 201, 0, 1),
+				sampleProgramType(303, 203, 0, 1),
+				sampleProgramType(101, 202, 2, 1),
+				sampleProgramType(103, 202, 1, 1),
+				sampleProgramType(105, 202, 1, 1),
+			},
+			wantRoots: 3,
+			wantIds:   []int64{203, 303, 201, 301, 202, 103, 105, 101},
+		},
+		{
+			name: "子节点全部停用导致根被剪枝",
+			nodes: []*entity.ProgramType{
+				sampleProgramType(1, 0, 0, 1),
+				sampleProgramType(11, 1, 1, 0),
+				sampleProgramType(12, 1, 2, 0),
+			},
+			wantRoots: 0,
+			wantIds:   []int64{},
+		},
+		{
+			name:      "空数据返回空切片",
+			nodes:     nil,
+			wantRoots: 0,
+			wantIds:   []int64{},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			instance := NewProgramQueryImpl(&fakeProgramRepo{programTypes: tc.nodes}, &fakeRemainStore{})
+			got, err := instance.GetProgramTypeTree(ctx)
+			if err != nil {
+				t.Fatalf("组树失败: %v", err)
+			}
+			if got == nil {
+				t.Fatal("无可见节点时应返回空切片而非 nil")
+			}
+			if len(got) != tc.wantRoots {
+				t.Fatalf("期望 %d 个根，实际 %d 个: %v", tc.wantRoots, len(got), collectTypeIds(t, got))
+			}
+			if ids := collectTypeIds(t, got); !slices.Equal(ids, tc.wantIds) {
+				t.Fatalf("期望节点序列 %v，实际 %v", tc.wantIds, ids)
 			}
 		})
 	}

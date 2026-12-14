@@ -38,6 +38,8 @@ func (s *ProgramService) SearchPrograms(ctx context.Context, req *api.SearchProg
 		PriceMax: req.PriceMax,
 		Page:     req.Page,
 		PageSize: req.PageSize,
+		Sort:     req.Sort,
+		SortDir:  req.SortDir,
 	})
 	if err != nil {
 		return nil, err
@@ -71,6 +73,29 @@ func (s *ProgramService) Remain(ctx context.Context, req *api.RemainReq) (*api.R
 		return nil, err
 	}
 	return &api.RemainResp{Remain: remain}, nil
+}
+
+// ListProgramTypes 查询节目类型树
+func (s *ProgramService) ListProgramTypes(ctx context.Context) (*api.ListProgramTypesResp, error) {
+	types, err := s.programLogic.GetProgramTypeTree(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return &api.ListProgramTypesResp{Types: toProgramTypeItems(types)}, nil
+}
+
+// toProgramTypeItems 递归转换类型树节点；空集合初始化为空切片，保证叶子节点与空树输出 [] 而非 null
+func toProgramTypeItems(nodes []*entity.ProgramType) []*api.ProgramTypeItem {
+	items := make([]*api.ProgramTypeItem, 0, len(nodes))
+	for _, node := range nodes {
+		items = append(items, &api.ProgramTypeItem{
+			TypeId:   node.ID,
+			ParentId: node.ParentId,
+			Name:     node.Name,
+			Children: toProgramTypeItems(node.Children),
+		})
+	}
+	return items
 }
 
 // toSummaryItem 把领域聚合转换为 HTTP DTO，字符串格式化在此处完成

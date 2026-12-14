@@ -28,14 +28,18 @@ Redis:
   Password: ""
   DB: 0
 
-# 标签归一：目录取值缓存过期时间，上限 1h
+# 标签归一：目录取值缓存过期时间
 TagNormalize:
   CacheTTL: 5m
 
-# 节目静态信息缓存：TTL 上限 1h，票档余量不进入缓存
+# 节目静态信息缓存：票档余量不进入缓存
 ProgramCache:
   TTL: 5m
   NotFoundTTL: 1m
+
+# 节目类型缓存：类型节点全量列表的缓存过期时间
+ProgramTypeCache:
+  TTL: 5m
 
 # 节目图片静态托管：图片文件目录，相对 backend/ 工作目录，可覆盖为绝对路径
 Image:

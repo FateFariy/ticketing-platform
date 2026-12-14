@@ -3,7 +3,6 @@ package logic
 import (
 	"cmp"
 	"context"
-	"fmt"
 	"slices"
 
 	"github.com/swiftbit/ticketing-platform/pkg/logx"
@@ -105,7 +104,7 @@ func (s *ProgramQueryImpl) GetProgramDetail(ctx context.Context, programId int64
 func (s *ProgramQueryImpl) Remain(ctx context.Context, programId, ticketCategoryId int64) (int64, error) {
 	categories, err := s.repo.ListCategoriesByProgramIds(ctx, []int64{programId})
 	if err != nil {
-		return 0, fmt.Errorf("查询节目 %d 票档: %w", programId, err)
+		return 0, err
 	}
 	if !slices.ContainsFunc(categories[programId], func(c *entity.TicketCategory) bool {
 		return c.ID == ticketCategoryId
@@ -123,6 +122,37 @@ func (s *ProgramQueryImpl) Remain(ctx context.Context, programId, ticketCategory
 	return remain, nil
 }
 
+// GetProgramTypeTree 返回启用且可归属的类型树
+func (s *ProgramQueryImpl) GetProgramTypeTree(ctx context.Context) ([]*entity.ProgramType, error) {
+	types, err := s.repo.ListProgramTypes(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	// 第一轮按父类型 ID 建可见索引：停用节点不入索引，其子节点随之失去挂载点。
+	byParent := make(map[int64][]*entity.ProgramType, len(types))
+	for _, node := range types {
+		if node.Listed != 1 {
+			continue
+		}
+		byParent[node.ParentId] = append(byParent[node.ParentId], node)
+	}
+
+	// 第二轮只从可见根向下挂载。凡能被挂载的节点，其父链必然逐级存在且可见；
+	// 父链中断的节点没有挂载入口，环内节点也没有可达根，二者自然丢弃，无需额外环检测。
+	roots := byParent[0]
+	sortTypeNodes(roots)
+	result := make([]*entity.ProgramType, 0, len(roots))
+	for _, root := range roots {
+		mountTypeChildren(root, byParent)
+		// 子节点全不可见的根只剩空壳，按契约不返回。
+		if len(root.Children) > 0 {
+			result = append(result, root)
+		}
+	}
+	return result, nil
+}
+
 // loadProjections 按候选节目批量补场次与票档
 func (s *ProgramQueryImpl) loadProjections(ctx context.Context, programs []*entity.Program) (
 	map[int64][]*entity.ShowTime, map[int64][]*entity.TicketCategory, error,
@@ -130,11 +160,11 @@ func (s *ProgramQueryImpl) loadProjections(ctx context.Context, programs []*enti
 	ids := utils.Map(programs, func(program *entity.Program) int64 { return program.ID })
 	shows, err := s.repo.ListShowTimesByProgramIds(ctx, ids)
 	if err != nil {
-		return nil, nil, fmt.Errorf("批量查询场次: %w", err)
+		return nil, nil, err
 	}
 	categories, err := s.repo.ListCategoriesByProgramIds(ctx, ids)
 	if err != nil {
-		return nil, nil, fmt.Errorf("批量查询票档: %w", err)
+		return nil, nil, err
 	}
 	return shows, categories, nil
 }
@@ -166,4 +196,25 @@ func (s *ProgramQueryImpl) toAggregate(program *entity.Program, rawShows []*enti
 		Categories: categories,
 		Remains:    remains,
 	}
+}
+
+// mountTypeChildren 递归挂载子节点，子节点集合始终初始化为空切片，保证叶子节点输出 [] 而非 null
+func mountTypeChildren(node *entity.ProgramType, byParent map[int64][]*entity.ProgramType) {
+	children := byParent[node.ID]
+	sortTypeNodes(children)
+	node.Children = make([]*entity.ProgramType, 0, len(children))
+	for _, child := range children {
+		mountTypeChildren(child, byParent)
+		node.Children = append(node.Children, child)
+	}
+}
+
+// sortTypeNodes 同层排序：Sort 升序，Sort 相同按 ID 升序，保证数据不变时顺序稳定
+func sortTypeNodes(nodes []*entity.ProgramType) {
+	slices.SortFunc(nodes, func(a, b *entity.ProgramType) int {
+		if compared := cmp.Compare(a.Sort, b.Sort); compared != 0 {
+			return compared
+		}
+		return cmp.Compare(a.ID, b.ID)
+	})
 }

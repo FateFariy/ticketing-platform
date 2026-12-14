@@ -53,7 +53,16 @@ func Build(c *config.Config) (*infra.Server, error) {
 	}
 	logx.Infof("[program] 标签缓存已装配: TTL=%s", c.TagNormalize.CacheTTL)
 
-	cachedRepo := persistence.NewCachedProgramRepository(infra.NewTxManager(db), programCache)
+	typeCache, err := cachepkg.New(c.Redis, cachepkg.Options{
+		Name:   "program-type-cache",
+		Expiry: c.ProgramTypeCache.TTL,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("初始化节目类型缓存失败: %w", err)
+	}
+	logx.Infof("[program] 类型缓存已装配: TTL=%s", c.ProgramTypeCache.TTL)
+
+	cachedRepo := persistence.NewCachedProgramRepository(infra.NewTxManager(db), programCache, typeCache)
 	remainStore := storage.NewSeatRemainStore(rdb)
 	programLogic := logic.NewProgramQueryImpl(cachedRepo, remainStore)
 	seatInventoryStore := storage.NewSeatInventoryStore(rdb)
