@@ -3,9 +3,9 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 
 import { ALL_CITIES, HOT_CITIES, NATIONWIDE } from '@/constants/cities'
 import type { CityOption } from '@/constants/cities'
-import { useCityStore } from '@/stores/city'
 
-const cityStore = useCityStore()
+const props = defineProps<{ modelValue: string }>()
+const emit = defineEmits<{ (e: 'update:modelValue', value: string): void }>()
 
 const query = ref('')
 const isOpen = ref(false)
@@ -79,7 +79,7 @@ function resetHighlight(): void {
 /** 打开面板时清空搜索，并把键盘高亮定位到当前城市 */
 function openPanel(): void {
   query.value = ''
-  const currentIndex = filteredOptions.value.findIndex((option) => option.name === cityStore.city)
+  const currentIndex = filteredOptions.value.findIndex((option) => option.name === props.modelValue)
   highlightIndex.value = currentIndex >= 0 ? currentIndex : 0
   isOpen.value = true
   void nextTick(() => searchInput.value?.focus())
@@ -114,9 +114,9 @@ function moveHighlight(step: number): void {
   highlightIndex.value = (current + step + length) % length
 }
 
-/** 选中候选后写入 store 并关闭面板 */
+/** 选中候选后回写受控值并关闭面板 */
 function selectOption(option: CityOption): void {
-  cityStore.selectCity(option.name)
+  emit('update:modelValue', option.name)
   closePanel()
 }
 
@@ -183,7 +183,7 @@ onBeforeUnmount(() => {
       :aria-expanded="isOpen"
       @click="togglePanel"
     >
-      <span class="city-selector__label">{{ cityStore.city }}</span>
+      <span class="city-selector__label">{{ modelValue }}</span>
       <span class="city-selector__arrow" :class="{ 'is-open': isOpen }" aria-hidden="true">▾</span>
     </button>
 
@@ -218,11 +218,11 @@ onBeforeUnmount(() => {
             :key="option.name"
             class="city-selector__chip"
             :class="{
-              'is-active': option.name === cityStore.city,
+              'is-active': option.name === modelValue,
               'is-highlighted': index === activeIndex,
             }"
             role="option"
-            :aria-selected="option.name === cityStore.city"
+            :aria-selected="option.name === modelValue"
             @mouseenter="setHighlight(index)"
             @click="selectOption(option)"
           >
@@ -237,11 +237,11 @@ onBeforeUnmount(() => {
             :key="option.name"
             class="city-selector__chip"
             :class="{
-              'is-active': option.name === cityStore.city,
+              'is-active': option.name === modelValue,
               'is-highlighted': filteredHot.length + index === activeIndex,
             }"
             role="option"
-            :aria-selected="option.name === cityStore.city"
+            :aria-selected="option.name === modelValue"
             @mouseenter="setHighlight(filteredHot.length + index)"
             @click="selectOption(option)"
           >

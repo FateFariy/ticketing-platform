@@ -129,3 +129,38 @@ export function formatPriceInteger(value: string): string {
   const decimalIndex = value.indexOf('.')
   return decimalIndex === -1 ? value : value.slice(0, decimalIndex)
 }
+
+/**
+ * formatCountdown 按 UTC+8 绝对时刻计算支付剩余时间，输出 mm:ss。
+ * now 为毫秒时间戳；输入非法返回空串，已过期返回 00:00。
+ */
+export function formatCountdown(deadline: string, now: number): string {
+  const matched = DATE_TIME_PATTERN.exec(deadline)
+  if (!matched) return ''
+
+  const [, yearText, monthText, dayText, hourText, minuteText, secondText] = matched
+  if (!yearText || !monthText || !dayText || !hourText || !minuteText || !secondText) return ''
+
+  const year = Number(yearText)
+  const month = Number(monthText)
+  const day = Number(dayText)
+  const hour = Number(hourText)
+  const minute = Number(minuteText)
+  const second = Number(secondText)
+  if (!isValidDateTime(year, month, day, hour, minute, second)) return ''
+
+  const deadlineMs = Date.parse(
+    `${yearText}-${monthText}-${dayText}T${hourText}:${minuteText}:${secondText}+08:00`,
+  )
+  if (Number.isNaN(deadlineMs)) return ''
+
+  const remainingSeconds = Math.max(0, Math.floor((deadlineMs - now) / 1000))
+  const minutes = Math.floor(remainingSeconds / 60)
+  const seconds = remainingSeconds % 60
+  return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`
+}
+
+/** formatSeatNo 将排号与列号拼接为座位文案，列号不足两位时左侧补零 */
+export function formatSeatNo(rowNo: number, colNo: number): string {
+  return `${rowNo} 排 ${String(colNo).padStart(2, '0')} 号`
+}

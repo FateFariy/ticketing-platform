@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Star, StarFilled } from '@element-plus/icons-vue'
 import { computed, onMounted, ref } from 'vue'
-import { RouterLink, useRoute } from 'vue-router'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 
 import PurchaseBar from './components/PurchaseBar.vue'
 import ShowTimePicker from './components/ShowTimePicker.vue'
@@ -9,6 +9,7 @@ import TicketCategoryPicker from './components/TicketCategoryPicker.vue'
 import { useProgramDetail } from './composables/useProgramDetail'
 
 const route = useRoute()
+const router = useRouter()
 const programId = computed(() => {
   const value = route.params.programId
   return typeof value === 'string' ? value : ''
@@ -40,12 +41,12 @@ onMounted(() => {
   void loadDetail()
 })
 
-// 购买仅做交接提示，交接参数固定为 programId 与 ticketCategoryId
+// 购买交接：携带节目与票档进入确认订单页
 function handlePurchase(): void {
   if (!canPurchase.value) return
-  ElMessage({
-    message: '下单流程待接入，交接参数：programId、ticketCategoryId',
-    type: 'info',
+  void router.push({
+    path: '/orders/confirm',
+    query: { programId: programId.value, ticketCategoryId: selectedCategoryId.value },
   })
 }
 

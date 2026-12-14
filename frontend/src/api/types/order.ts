@@ -64,6 +64,8 @@ export interface OrderResp {
   status: number
   orderPrice: string
   createdAt: string
+  /** 支付截止时间，UTC+8 字符串 */
+  payDeadline: string
   /** 节目标题 */
   title: string
   /** 节目海报地址*/

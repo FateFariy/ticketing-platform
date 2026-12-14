@@ -22,6 +22,11 @@ const router = createRouter({
           component: () => import('@/views/program/ProgramDetailView.vue'),
         },
         {
+          path: 'search',
+          name: 'search',
+          component: () => import('@/views/search/SearchView.vue'),
+        },
+        {
           path: 'orders',
           name: 'orders',
           component: () => import('@/views/order/OrderListView.vue'),
@@ -40,15 +45,23 @@ const router = createRouter({
           meta: { requiresAuth: true, meSidebar: true },
         },
         {
-          // 支付与详情目标路径先注册占位，避免被兜底路由重定向回首页
-          path: 'checkout/:orderNo',
-          name: 'checkout',
+          // 支付发起跳板：调起支付后以 payUrl 跳转第三方支付页
+          path: 'pay/:orderNo',
+          name: 'pay',
           component: () => import('@/views/order/OrderPlaceholderView.vue'),
+        },
+        {
+          // 确认订单：承接节目详情交接的 programId 与 ticketCategoryId
+          path: 'orders/confirm',
+          name: 'order-confirm',
+          component: () => import('@/views/order/OrderConfirmView.vue'),
+          meta: { requiresAuth: true },
         },
         {
           path: 'orders/:orderNo',
           name: 'order-detail',
-          component: () => import('@/views/order/OrderPlaceholderView.vue'),
+          component: () => import('@/views/order/OrderDetailView.vue'),
+          meta: { requiresAuth: true },
         },
       ],
     },

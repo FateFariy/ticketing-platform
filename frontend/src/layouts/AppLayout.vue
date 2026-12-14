@@ -7,9 +7,11 @@ import HeaderUserMenu from '@/components/HeaderUserMenu.vue'
 import LoginModal from '@/components/LoginModal.vue'
 import MeSidebar from '@/components/me/MeSidebar.vue'
 import { useAuthStore } from '@/stores/auth'
+import { useCityStore } from '@/stores/city'
 import { open as openLoginModal } from '@/stores/loginModal'
 
 const auth = useAuthStore()
+const cityStore = useCityStore()
 const route = useRoute()
 
 /** 「我的」域页面按路由元信息决定是否展示侧栏 */
@@ -30,7 +32,7 @@ function handleLoginClick(): void {
             <span class="tk-brand__mark">票</span>
             <span class="tk-brand__name">聚票</span>
           </RouterLink>
-          <CitySelector />
+          <CitySelector :model-value="cityStore.city" @update:model-value="cityStore.selectCity" />
           <nav class="tk-nav">
             <RouterLink class="tk-nav__link is-active" to="/">首页</RouterLink>
             <RouterLink class="tk-nav__link" to="/assistant">AI 助手</RouterLink>

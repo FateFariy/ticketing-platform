@@ -55,6 +55,10 @@ export default defineConfig(({ mode }) => {
           target: env.VITE_USER_API,
           changeOrigin: true,
         },
+        '/api/v1/program-types': {
+          target: env.VITE_PROGRAM_API,
+          changeOrigin: true,
+        },
         '/api/v1/programs': {
           target: env.VITE_PROGRAM_API,
           changeOrigin: true,

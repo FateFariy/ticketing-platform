@@ -46,6 +46,19 @@ export interface ProgramDetailItem extends ProgramSummaryItem {
   detailImageUrls: string[] // 详情图地址，按入库顺序
 }
 
+/** 节目类型树节点 */
+export interface ProgramTypeItem {
+  typeId: string // 类型 ID，字符串避免精度丢失
+  parentId: string // 父类型 ID，0 表示根
+  name: string // 类型名称
+  children: ProgramTypeItem[] // 子节点，无子节点时为空数组
+}
+
+/** 节目类型树响应 */
+export interface ListProgramTypesResp {
+  types: ProgramTypeItem[] // 顶层根类型，空结果返回 []
+}
+
 /** 节目检索请求，未传字段视为不过滤 */
 export interface SearchProgramsReq {
   /** 标题子串 */
@@ -64,6 +77,8 @@ export interface SearchProgramsReq {
   /** 页码，从 1 起 */
   page?: number
   pageSize?: number
+  sort?: 'default' | 'time' | 'price' // 排序字段，默认 default
+  sortDir?: 'asc' | 'desc' // 排序方向，默认 asc
 }
 
 /** 节目检索响应 */
