@@ -34,9 +34,9 @@ function goHome(): void {
   void router.push('/')
 }
 
-/** 去支付与查看直接导航至已注册的占位路径 */
-function goCheckout(orderNo: string): void {
-  void router.push(`/checkout/${orderNo}`)
+/** 去支付进入支付发起跳板，查看进入订单详情 */
+function goPay(orderNo: string): void {
+  void router.push(`/pay/${orderNo}`)
 }
 
 function goDetail(orderNo: string): void {
@@ -64,7 +64,7 @@ function goDetail(orderNo: string): void {
       <p v-if="actionError" class="order-list__action-error">{{ actionError }}</p>
       <OrderTable
         :orders="orders"
-        @pay="goCheckout"
+        @pay="goPay"
         @view="goDetail"
         @cancel="cancel"
         @refund="refund"
