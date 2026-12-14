@@ -62,16 +62,17 @@ type OrderTicketItem struct {
 
 // OrderResp 订单详情响应
 type OrderResp struct {
-	OrderNo    int64              `json:"orderNo,string"`
-	Status     int32              `json:"status"`
-	OrderPrice common.Decimal     `json:"orderPrice"`
-	CreatedAt  string             `json:"createdAt"` // UTC+8 字符串
-	Title      string             `json:"title"`     // 节目标题，未命中为空串
-	ImageUrl   string             `json:"imageUrl"`  // 节目海报地址，未配置为空串
-	Venue      string             `json:"venue"`     // 场馆
-	City       string             `json:"city"`      // 城市
-	ShowTime   string             `json:"showTime"`  // 演出时间，UTC+8 字符串
-	Tickets    []*OrderTicketItem `json:"tickets"`
+	OrderNo     int64              `json:"orderNo,string"`
+	Status      int32              `json:"status"`
+	OrderPrice  common.Decimal     `json:"orderPrice"`
+	CreatedAt   string             `json:"createdAt"`   // UTC+8 字符串
+	PayDeadline string             `json:"payDeadline"` // 支付截止时间，UTC+8 字符串
+	Title       string             `json:"title"`       // 节目标题，未命中为空串
+	ImageUrl    string             `json:"imageUrl"`    // 节目海报地址，未配置为空串
+	Venue       string             `json:"venue"`       // 场馆
+	City        string             `json:"city"`        // 城市
+	ShowTime    string             `json:"showTime"`    // 演出时间，UTC+8 字符串
+	Tickets     []*OrderTicketItem `json:"tickets"`
 }
 
 // PayOrderReq 模拟支付请求，渠道必填

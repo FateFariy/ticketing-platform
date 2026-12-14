@@ -1,7 +1,11 @@
 // Package model 定义 order 服务的 GORM 行模型，一表一文件
 package model
 
-import "github.com/swiftbit/ticketing-platform/pkg/common"
+import (
+	"time"
+
+	"github.com/swiftbit/ticketing-platform/pkg/common"
+)
 
 // Order order 表行模型
 type Order struct {
@@ -14,4 +18,5 @@ type Order struct {
 	OrderPrice              common.Decimal `gorm:"column:order_price;type:decimal(10,2)"`
 	PayChannel              string         `gorm:"column:pay_channel;type:varchar(32)"`
 	OrderStatus             int8           `gorm:"column:order_status;type:tinyint"`
+	PayDeadline             time.Time      `gorm:"column:pay_deadline;type:datetime"`
 }

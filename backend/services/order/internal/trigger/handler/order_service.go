@@ -68,16 +68,17 @@ func (s *OrderService) GetOrder(ctx context.Context, req *api.GetOrderReq) (*api
 		return nil, err
 	}
 	return &api.OrderResp{
-		OrderNo:    order.Order.OrderNo,
-		Status:     int32(order.Order.OrderStatus),
-		OrderPrice: order.Order.OrderPrice,
-		CreatedAt:  utils.FormatDateTime(order.Order.CreatedAt),
-		Title:      order.Program.Title,
-		ImageUrl:   order.Program.ImageUrl,
-		Venue:      order.Program.Venue,
-		City:       order.Program.City,
-		ShowTime:   order.Program.ShowTime,
-		Tickets:    utils.Map(order.Tickets, toOrderTicketItem),
+		OrderNo:     order.Order.OrderNo,
+		Status:      int32(order.Order.OrderStatus),
+		OrderPrice:  order.Order.OrderPrice,
+		CreatedAt:   utils.FormatDateTime(order.Order.CreatedAt),
+		PayDeadline: utils.FormatDateTime(order.Order.PayDeadline),
+		Title:       order.Program.Title,
+		ImageUrl:    order.Program.ImageUrl,
+		Venue:       order.Program.Venue,
+		City:        order.Program.City,
+		ShowTime:    order.Program.ShowTime,
+		Tickets:     utils.Map(order.Tickets, toOrderTicketItem),
 	}, nil
 }
 

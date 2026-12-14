@@ -52,15 +52,17 @@ func sampleOrder() *entity.Order {
 		OrderStatus:      enum.OrderStatusNoPay,
 		OrderPrice:       common.RequireFromString("19.90"),
 		CreatedAt:        time.Date(2026, 11, 11, 10, 0, 0, 0, time.UTC),
+		PayDeadline:      time.Date(2026, 11, 11, 10, 15, 0, 0, time.UTC),
 	}
 }
 
 func orderRows() *sqlmock.Rows {
 	return sqlmock.NewRows([]string{
 		"id", "order_no", "user_id", "program_id", "program_ticket_category_id", "ticket_count",
-		"order_price", "pay_channel", "order_status", "created_at", "updated_at", "deleted",
+		"order_price", "pay_channel", "order_status", "created_at", "pay_deadline", "updated_at", "deleted",
 	}).AddRow(int64(9001), int64(1001), int64(12), int64(34), int64(56), int64(2),
 		"19.90", "mock", int8(0), time.Date(2026, 11, 11, 10, 0, 0, 0, time.UTC),
+		time.Date(2026, 11, 11, 10, 15, 0, 0, time.UTC),
 		time.Date(2026, 11, 11, 10, 0, 0, 0, time.UTC), int64(0))
 }
 
@@ -77,6 +79,9 @@ func TestInsertOrderAndTickets(t *testing.T) {
 	err := repo.Do(ctx, func(txCtx context.Context) error {
 		if err := repo.InsertOrder(txCtx, sampleOrder()); err != nil {
 			return err
+		}
+		if !strings.Contains(lastSQL, "pay_deadline") {
+			t.Errorf("订单 INSERT 缺少 pay_deadline: %s", lastSQL)
 		}
 		return repo.InsertOrderTickets(txCtx, []*entity.OrderTicket{{OrderNo: 1001, SeatId: 78}})
 	})
@@ -103,6 +108,9 @@ func TestSelectOrderByNo(t *testing.T) {
 	}
 	if got.PayChannel != "mock" {
 		t.Errorf("支付渠道 = %q，期望 mock", got.PayChannel)
+	}
+	if want := time.Date(2026, 11, 11, 10, 15, 0, 0, time.UTC); !got.PayDeadline.Equal(want) {
+		t.Errorf("支付截止时间 = %v，期望 %v", got.PayDeadline, want)
 	}
 	if !strings.Contains(lastSQL, "order_no") || !strings.Contains(lastSQL, "pay_channel") {
 		t.Errorf("主单查询 SQL 错误: %s", lastSQL)

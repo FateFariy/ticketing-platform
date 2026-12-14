@@ -41,6 +41,7 @@ func (r *TicketOrderRepositoryImpl) InsertOrder(ctx context.Context, order *enti
 		OrderPrice:              order.OrderPrice,
 		PayChannel:              order.PayChannel,
 		OrderStatus:             int8(order.OrderStatus),
+		PayDeadline:             order.PayDeadline,
 	}).Error; err != nil {
 		return fmt.Errorf("写入订单 %d: %w", order.OrderNo, err)
 	}

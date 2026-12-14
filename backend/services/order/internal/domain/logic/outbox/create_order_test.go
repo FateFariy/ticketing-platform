@@ -261,8 +261,16 @@ func TestCreateOrderHandlerLockedCommits(t *testing.T) {
 	if err := json.Unmarshal(delay.Payload, &delayPayload); err != nil {
 		t.Fatalf("解析延迟取消 payload 失败: %v", err)
 	}
-	if want := now.Add(15 * time.Minute); !delayPayload.DueAt.Equal(want) {
-		t.Errorf("延迟取消到期时间 = %v，期望 %v", delayPayload.DueAt, want)
+	wantDueAt := now.Add(15 * time.Minute)
+	if !delayPayload.DueAt.Equal(wantDueAt) {
+		t.Errorf("延迟取消到期时间 = %v，期望 %v", delayPayload.DueAt, wantDueAt)
+	}
+	if !order.CreatedAt.Equal(now) || !order.PayDeadline.Equal(wantDueAt) {
+		t.Errorf("落库时间锚点错误: created_at=%v pay_deadline=%v，期望 %v / %v",
+			order.CreatedAt, order.PayDeadline, now, wantDueAt)
+	}
+	if !order.PayDeadline.Equal(delayPayload.DueAt) {
+		t.Errorf("支付截止时间与延迟取消 DueAt 不同源: %v != %v", order.PayDeadline, delayPayload.DueAt)
 	}
 }
 

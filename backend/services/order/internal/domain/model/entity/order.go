@@ -21,6 +21,7 @@ type Order struct {
 	OrderPrice       common.Decimal   `gorm:"column:order_price"`                // 订单总价（元）
 	PayChannel       string           `gorm:"column:pay_channel"`                // 最近一次选择或尝试支付的渠道
 	CreatedAt        time.Time        `gorm:"column:created_at"`                 // 创建时间
+	PayDeadline      time.Time        `gorm:"column:pay_deadline"`               // 支付截止时间，创建时间 + 支付超时
 }
 
 // TransitTo 把订单流转到目标状态；同状态幂等成功，非法迁移返回 4003

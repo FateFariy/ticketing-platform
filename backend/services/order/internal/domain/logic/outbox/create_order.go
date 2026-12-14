@@ -90,6 +90,8 @@ func (h *CreateOrderHandler) commitReady(ctx context.Context, message *entity.Ou
 		return fmt.Errorf("查询订单 %d 判断幂等: %w", payload.OrderNo, err)
 	}
 
+	now := h.now()
+	dueAt := now.Add(h.payTimeout)
 	detail := &aggregate.OrderDetail{
 		Order: &entity.Order{
 			OrderNo:          payload.OrderNo,
@@ -99,11 +101,11 @@ func (h *CreateOrderHandler) commitReady(ctx context.Context, message *entity.Ou
 			TicketCount:      int32(payload.Count),
 			OrderStatus:      enum.OrderStatusNoPay,
 			OrderPrice:       payload.Price.Mul(common.NewFromInt(payload.Count)),
-			CreatedAt:        h.now(),
+			CreatedAt:        now,
+			PayDeadline:      dueAt,
 		},
 		Tickets: buildTicketsFromSeats(payload, seats),
 	}
-	dueAt := h.now().Add(h.payTimeout)
 	delayMessage := entity.NewDelayCancelMessage(&vo.DelayCancelPayload{
 		OrderNo: payload.OrderNo,
 		DueAt:   dueAt,

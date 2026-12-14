@@ -15,6 +15,7 @@ CREATE TABLE IF NOT EXISTS `order`
     pay_channel                VARCHAR(32)     NOT NULL DEFAULT '' COMMENT '最近一次选择或尝试支付的渠道',
     order_status               TINYINT         NOT NULL COMMENT '0 待支付 1 已支付 2 已取消 3 已退款',
     created_at                 DATETIME        NOT NULL COMMENT '创建时间',
+    pay_deadline               DATETIME        NOT NULL COMMENT '支付截止时间，创建时间 + 支付超时',
     updated_at                 DATETIME        NOT NULL COMMENT '更新时间',
     deleted                    BIGINT UNSIGNED NOT NULL DEFAULT 0 COMMENT '0 未删除，1 已删除',
     PRIMARY KEY (id),

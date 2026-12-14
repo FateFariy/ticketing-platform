@@ -10,10 +10,6 @@ import (
 	"github.com/swiftbit/ticketing-platform/services/order/internal/domain/logic/outbox"
 )
 
-const (
-	maxProgramLimitCacheTTL = time.Hour // 节目限购阈值缓存过期时间上限
-)
-
 // Config order 服务的运行时配置
 type Config struct {
 	pkgconfig.BaseConfig
@@ -44,17 +40,17 @@ func (c Config) Validate() error {
 
 // ProgramLimitCacheConf 节目限购阈值缓存配置
 type ProgramLimitCacheConf struct {
-	TTL         time.Duration `json:",default=5m"` // 命中值过期时间，上限 1h
-	NotFoundTTL time.Duration `json:",default=1m"` // 节目不存在负缓存过期时间，上限 1h
+	TTL         time.Duration `json:",default=5m"` // 命中值过期时间
+	NotFoundTTL time.Duration `json:",default=1m"` // 节目不存在负缓存过期时间
 }
 
-// validate 校验缓存过期时间：必须大于 0 且不超过上限
+// validate 校验缓存过期时间必须大于 0
 func (c ProgramLimitCacheConf) validate() error {
-	if c.TTL <= 0 || c.TTL > maxProgramLimitCacheTTL {
-		return fmt.Errorf("order 配置非法: ProgramLimitCache.TTL 必须在 0~%s 之间", maxProgramLimitCacheTTL)
+	if c.TTL <= 0 {
+		return fmt.Errorf("order 配置非法: ProgramLimitCache.TTL 必须大于 0")
 	}
-	if c.NotFoundTTL <= 0 || c.NotFoundTTL > maxProgramLimitCacheTTL {
-		return fmt.Errorf("order 配置非法: ProgramLimitCache.NotFoundTTL 必须在 0~%s 之间", maxProgramLimitCacheTTL)
+	if c.NotFoundTTL <= 0 {
+		return fmt.Errorf("order 配置非法: ProgramLimitCache.NotFoundTTL 必须大于 0")
 	}
 	return nil
 }
