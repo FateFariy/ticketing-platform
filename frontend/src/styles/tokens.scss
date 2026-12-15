@@ -46,6 +46,9 @@
   --tk-color-on-card-muted: #d8cdbe; // 海报卡场次文字
   --tk-color-field: #faf6ee; // 表单输入项底色
   --tk-color-danger-soft: #fbebe6; // 校验提示底色
+  --tk-color-toast-bg: #fff7f3; // 售罄提示与内联提示底色
+  --tk-color-toast-border: #f0cfc6; // 售罄提示描边
+  --tk-color-disabled-bg: #e9e2d7; // 禁用态按钮底色
   --tk-color-scrim: rgb(0 0 0 / 40%); // 弹窗遮罩
   --tk-shadow-modal: 0 6px 20px 0 rgb(60 40 25 / 7%); // 弹窗投影
   --tk-shadow-panel: 0 18px 44px rgb(60 40 25 / 16%), 0 2px 8px rgb(60 40 25 / 6%); // 下拉面板投影
@@ -54,6 +57,7 @@
   // 圆角
   --tk-radius-sm: 8px;
   --tk-radius-md: 12px;
+  --tk-radius-card: 16px; // 内容卡片圆角
   --tk-radius-lg: 20px;
   --tk-radius-banner: 18px; // 轮播与海报卡圆角
   --tk-radius-poster: 16px; // 详情页海报圆角
@@ -68,9 +72,11 @@
   --tk-space-6: 24px;
   --tk-space-7: 28px;
   --tk-space-8: 32px;
+  --tk-space-10: 40px; // 双栏卡片间距
 
   // 字号
   --tk-font-xs: 12px;
+  --tk-font-page-title: 26px; // 页面主标题
   --tk-font-badge: 11px; // 卡片角标
   --tk-font-week: 11px; // 开售面板星期
   --tk-font-chip: 13px; // 检索标签与城市条目

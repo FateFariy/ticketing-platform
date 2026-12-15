@@ -230,7 +230,6 @@ function toggleFavorite(): void {
 .program-detail__poster {
   width: 400px;
   overflow: hidden;
-  background: var(--tk-gradient-brand);
   border-radius: var(--tk-radius-poster);
 }
 

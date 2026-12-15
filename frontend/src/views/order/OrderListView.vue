@@ -65,7 +65,7 @@ function goDetail(orderNo: string): void {
       <OrderTable
         :orders="orders"
         @pay="goPay"
-        @view="goDetail"
+        @open="goDetail"
         @cancel="cancel"
         @refund="refund"
       />

@@ -139,8 +139,13 @@ function goTo(index: number): void {
 
   &--fallback {
     color: var(--tk-color-text);
-    background: var(--tk-color-surface);
-    
+    background: transparent;
+
+    // 占位提示下移，避开轮播顶部标题与右上角日期
+    :deep(.image-with-fallback__fallback) {
+      padding-top: 34%;
+    }
+
     .carousel__scrim {
       display: none;
     }

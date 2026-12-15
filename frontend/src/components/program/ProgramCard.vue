@@ -38,7 +38,7 @@ const props = withDefaults(defineProps<Props>(), {
   showPrice: true,
 })
 
-// 图片占位时卡片切浅色底，避免露出品牌渐变冒充图片
+// 占位态仅用于上移提示文案，避免与卡片底部信息重叠
 const imageFallback = ref(true)
 
 // 外部深链优先，未指定时回落到节目详情路由
@@ -108,7 +108,7 @@ const remain = computed(() =>
 
   &--fallback {
     color: var(--tk-color-text);
-    background: var(--tk-color-surface);
+    background: transparent;
 
     // 占位提示上移，避开卡片底部叠加的标题信息
     .program-card__image :deep(.image-with-fallback__fallback) {

@@ -12,8 +12,8 @@ const props = defineProps<Props>()
 const emit = defineEmits<{
   pay: [orderNo: string]
   cancel: [orderNo: string]
-  view: [orderNo: string]
   refund: [orderNo: string]
+  open: [orderNo: string]
 }>()
 
 /** 状态徽章文案，未知状态不展示徽章 */
@@ -50,7 +50,12 @@ function statusClass(status: number): string {
 
 <template>
   <div class="order-table">
-    <article v-for="item in props.orders" :key="item.orderNo" class="order-table__row">
+    <article
+      v-for="item in props.orders"
+      :key="item.orderNo"
+      class="order-table__row"
+      @click="emit('open', item.orderNo)"
+    >
       <div class="order-table__poster">
         <ImageWithFallback
           :src="item.imageUrl"
@@ -74,23 +79,24 @@ function statusClass(status: number): string {
 
       <div class="order-table__actions">
         <template v-if="item.status === 0">
-          <button type="button" class="order-table__action is-primary" @click="emit('pay', item.orderNo)">
+          <button
+            type="button"
+            class="order-table__action is-primary"
+            @click.stop="emit('pay', item.orderNo)"
+          >
             去支付
           </button>
-          <button type="button" class="order-table__action" @click="emit('cancel', item.orderNo)">
+          <button type="button" class="order-table__action" @click.stop="emit('cancel', item.orderNo)">
             取消
           </button>
         </template>
-        <template v-else-if="item.status === 1">
-          <button type="button" class="order-table__action" @click="emit('view', item.orderNo)">
-            查看
-          </button>
-          <button type="button" class="order-table__action" @click="emit('refund', item.orderNo)">
-            退款
-          </button>
-        </template>
-        <button v-else type="button" class="order-table__action" @click="emit('view', item.orderNo)">
-          查看
+        <button
+          v-else-if="item.status === 1"
+          type="button"
+          class="order-table__action"
+          @click.stop="emit('refund', item.orderNo)"
+        >
+          退款
         </button>
       </div>
     </article>
@@ -113,6 +119,7 @@ function statusClass(status: number): string {
   gap: var(--tk-space-5);
   align-items: center;
   padding: var(--tk-space-4);
+  cursor: pointer;
 
   &:not(:last-child) {
     border-bottom: 1px solid var(--tk-color-divider);
@@ -157,9 +164,9 @@ function statusClass(status: number): string {
 
 .order-table__meta {
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
   gap: var(--tk-space-2);
-  align-items: flex-end;
+  align-items: center;
 }
 
 .order-table__price {
@@ -194,6 +201,9 @@ function statusClass(status: number): string {
 .order-table__actions {
   display: flex;
   gap: var(--tk-space-2);
+  justify-content: flex-end;
+  // 固定为两枚按钮的宽度，保证仅有一枚或没有按钮时右端仍与主操作列对齐
+  min-width: calc(64px * 2 + var(--tk-space-2));
 }
 
 .order-table__action {
