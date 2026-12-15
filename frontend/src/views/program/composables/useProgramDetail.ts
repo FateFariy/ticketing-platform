@@ -28,7 +28,6 @@ export interface UseProgramDetail {
   selectedShowTime: ComputedRef<ShowTimeItem | null>
   remain: Ref<number>
   remainCategoryId: Ref<string>
-  remainLoading: Ref<boolean>
   remainFailed: Ref<boolean>
   remainOf: (category: ProgramCategoryItem) => number
   canPurchase: ComputedRef<boolean>
@@ -48,7 +47,6 @@ export function useProgramDetail(programId: string): UseProgramDetail {
   const selectedCategoryId: Ref<string> = ref('')
   const remain: Ref<number> = ref(0)
   const remainCategoryId: Ref<string> = ref('')
-  const remainLoading: Ref<boolean> = ref(false)
   const remainFailed: Ref<boolean> = ref(false)
 
   // 余量请求序号：切换场次或票档后，旧响应的序号不再匹配，一律丢弃
@@ -88,7 +86,6 @@ export function useProgramDetail(programId: string): UseProgramDetail {
   // 使在途余量请求失效：没有后续查询时（如切到场次但无票档）也不允许旧响应落地
   function invalidateRemain(): void {
     requestSeq += 1
-    remainLoading.value = false
   }
 
   // 清空余量状态：重新加载详情或切换场次时使用
@@ -102,7 +99,6 @@ export function useProgramDetail(programId: string): UseProgramDetail {
   /** 查询指定票档的实时余量，仅最后一次查询的结果可以写入状态 */
   async function refreshRemain(ticketCategoryId: string): Promise<void> {
     const seq = ++requestSeq
-    remainLoading.value = true
     remainFailed.value = false
     try {
       const resp = await getRemain(programId, ticketCategoryId)
@@ -126,10 +122,6 @@ export function useProgramDetail(programId: string): UseProgramDetail {
         default:
           // 3001/3007 与其他失败（含网络错误）一致：只进票档区内联失败态，详情保持可见
           remainFailed.value = true
-      }
-    } finally {
-      if (seq === requestSeq) {
-        remainLoading.value = false
       }
     }
   }
@@ -212,7 +204,6 @@ export function useProgramDetail(programId: string): UseProgramDetail {
     selectedShowTime,
     remain,
     remainCategoryId,
-    remainLoading,
     remainFailed,
     remainOf,
     canPurchase,

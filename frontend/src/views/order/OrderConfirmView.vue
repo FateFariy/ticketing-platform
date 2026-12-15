@@ -157,7 +157,9 @@ void load()
                 <el-button disabled class="order-confirm__quantity-value">1</el-button>
                 <el-button disabled aria-label="增加数量">+</el-button>
               </el-button-group>
-              <span class="order-confirm__hint">每位用户限购 {{ limitPerUser }} 张</span>
+              <span v-if="limitPerUser > 0" class="order-confirm__hint">
+                每位用户限购 {{ limitPerUser }} 张
+              </span>
             </div>
           </div>
 

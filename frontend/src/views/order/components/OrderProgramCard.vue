@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 
 import type { OrderResp } from '@/api/types/order'
+import ImageWithFallback from '@/components/ImageWithFallback.vue'
 import { formatPrice } from '@/utils/format'
 
 interface Props {
@@ -24,8 +25,11 @@ const location = computed<string>(() => {
 <template>
   <section class="order-program-card">
     <div class="order-program-card__poster">
-      <img v-if="order.imageUrl" :src="order.imageUrl" :alt="order.title" />
-      <div v-else class="order-program-card__placeholder" aria-hidden="true"></div>
+      <ImageWithFallback
+        :src="order.imageUrl"
+        :alt="order.title"
+        fallback-icon-size="18px"
+      />
     </div>
     <div class="order-program-card__info">
       <h2 class="order-program-card__title">{{ order.title }}</h2>
@@ -48,18 +52,6 @@ const location = computed<string>(() => {
   height: 96px;
   overflow: hidden;
   border-radius: var(--tk-radius-sm);
-
-  img {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-  }
-}
-
-.order-program-card__placeholder {
-  width: 100%;
-  height: 100%;
-  background: var(--tk-gradient-brand);
 }
 
 .order-program-card__info {

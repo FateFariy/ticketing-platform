@@ -36,6 +36,7 @@ declare module 'vue' {
     ElSteps: typeof import('element-plus/es')['ElSteps']
     ElTag: typeof import('element-plus/es')['ElTag']
     HeaderUserMenu: typeof import('./components/HeaderUserMenu.vue')['default']
+    ImageWithFallback: typeof import('./components/ImageWithFallback.vue')['default']
     LoginModal: typeof import('./components/LoginModal.vue')['default']
     MeSidebar: typeof import('./components/me/MeSidebar.vue')['default']
     ProgramCard: typeof import('./components/program/ProgramCard.vue')['default']

@@ -3,6 +3,8 @@ import { Star, StarFilled } from '@element-plus/icons-vue'
 import { computed, onMounted, ref } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 
+import ImageWithFallback from '@/components/ImageWithFallback.vue'
+
 import PurchaseBar from './components/PurchaseBar.vue'
 import ShowTimePicker from './components/ShowTimePicker.vue'
 import TicketCategoryPicker from './components/TicketCategoryPicker.vue'
@@ -26,7 +28,6 @@ const {
   selectedCategoryId,
   remain,
   remainCategoryId,
-  remainLoading,
   remainFailed,
   canPurchase,
   loadDetail,
@@ -81,13 +82,7 @@ function toggleFavorite(): void {
 
       <section class="program-detail__hero">
         <div class="program-detail__poster">
-          <img
-            v-if="program.imageUrl"
-            class="program-detail__poster-image"
-            :src="program.imageUrl"
-            :alt="program.title"
-          />
-          <div v-else class="program-detail__poster-placeholder" aria-hidden="true"></div>
+          <ImageWithFallback :src="program.imageUrl" :alt="program.title" />
         </div>
 
         <div class="program-detail__info">
@@ -98,7 +93,10 @@ function toggleFavorite(): void {
               {{ genre }}
             </span>
             <span class="program-detail__tag">{{ program.city }}</span>
-            <span class="program-detail__tag program-detail__tag--limit">
+            <span
+              v-if="program.limitPerUser > 0"
+              class="program-detail__tag program-detail__tag--limit"
+            >
               限购 {{ program.limitPerUser }} 张
             </span>
           </div>
@@ -134,7 +132,6 @@ function toggleFavorite(): void {
               :selected-id="selectedCategoryId"
               :remain-category-id="remainCategoryId"
               :realtime-remain="remain"
-              :loading="remainLoading"
               :failed="remainFailed"
               @select="selectCategory"
               @retry="retryRemain"
@@ -160,18 +157,10 @@ function toggleFavorite(): void {
         </div>
       </section>
 
-      <section class="program-detail__section" aria-label="演出简介">
-        <h2 class="program-detail__section-title">演出简介</h2>
+      <section class="program-detail__section" aria-label="演出介绍">
+        <h2 class="program-detail__section-title">演出介绍</h2>
         <p class="program-detail__description">{{ program.description }}</p>
-      </section>
-
-      <section
-        v-if="program.detailImageUrls.length > 0"
-        class="program-detail__section"
-        aria-label="演出详情图"
-      >
-        <h2 class="program-detail__section-title">演出详情</h2>
-        <div class="program-detail__gallery">
+        <div v-if="program.detailImageUrls.length > 0" class="program-detail__gallery">
           <img
             v-for="(url, index) in program.detailImageUrls"
             :key="`${index}-${url}`"
@@ -243,15 +232,6 @@ function toggleFavorite(): void {
   overflow: hidden;
   background: var(--tk-gradient-brand);
   border-radius: var(--tk-radius-poster);
-}
-
-.program-detail__poster-image,
-.program-detail__poster-placeholder {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-  background: var(--tk-gradient-brand);
 }
 
 .program-detail__info {
@@ -394,21 +374,19 @@ function toggleFavorite(): void {
 .program-detail__description {
   margin: 0;
   color: var(--tk-color-text-secondary);
-  font-size: var(--tk-font-sm);
+  font-size: var(--tk-font-md);
   line-height: 1.7;
 }
 
 .program-detail__gallery {
   display: flex;
   flex-direction: column;
-  gap: var(--tk-space-4);
 }
 
 .program-detail__gallery-image {
   display: block;
   width: 100%;
   height: auto;
-  border-radius: var(--tk-radius-md);
 }
 
 @media (max-width: 1024px) {

@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 
 import type { ProgramSummaryItem } from '@/api/types/program'
+import ImageWithFallback from '@/components/ImageWithFallback.vue'
 import { formatPriceInteger } from '@/utils/format'
 
 interface Props {
@@ -17,6 +18,13 @@ const slides = computed<ProgramSummaryItem[]>(() =>
 )
 
 const currentIndex = ref(0)
+
+const imageFallback = ref(true)
+
+// 切换幻灯片时重置占位态，由新图片的 load/error 重新判定
+watch(currentIndex, () => {
+  imageFallback.value = true
+})
 
 // 轮播项变少或换批时收敛下标，避免指向已不存在的幻灯片
 watch(slides, (value) => {
@@ -54,17 +62,18 @@ function goTo(index: number): void {
 </script>
 
 <template>
-  <section class="carousel" aria-label="主推演出轮播">
+  <section
+    class="carousel"
+    :class="{ 'carousel--fallback': imageFallback }"
+    aria-label="主推演出轮播"
+  >
     <template v-if="current">
       <RouterLink class="carousel__slide" :to="'/programs/' + current.programId">
-        <img
-          v-if="current.imageUrl"
-          class="carousel__image"
+        <ImageWithFallback
           :src="current.imageUrl"
           :alt="current.title"
-          loading="lazy"
+          @fallback-change="imageFallback = $event"
         />
-        <div v-else class="carousel__placeholder" aria-hidden="true"></div>
         <div class="carousel__scrim" aria-hidden="true"></div>
 
         <span class="carousel__badge">本周主推</span>
@@ -74,7 +83,6 @@ function goTo(index: number): void {
           <p class="carousel__meta">{{ location }}</p>
           <p class="carousel__pricing">
             <span class="carousel__price">¥{{ formatPriceInteger(current.minPrice) }} 起</span>
-            <span class="carousel__hint">余量与票档以详情页为准</span>
           </p>
         </div>
 
@@ -128,6 +136,65 @@ function goTo(index: number): void {
   color: var(--tk-color-on-brand);
   background: var(--tk-gradient-brand);
   border-radius: var(--tk-radius-banner);
+
+  &--fallback {
+    color: var(--tk-color-text);
+    background: var(--tk-color-surface);
+    
+    .carousel__scrim {
+      display: none;
+    }
+
+    .carousel__badge {
+      color: var(--tk-color-accent);
+      background: var(--tk-color-pill-bg);
+      border-color: var(--tk-color-border);
+    }
+
+    .carousel__title,
+    .carousel__meta,
+    .carousel__date-time {
+      color: var(--tk-color-text-secondary);
+    }
+
+    .carousel__title {
+      color: var(--tk-color-text);
+    }
+
+    .carousel__price {
+      color: var(--tk-color-primary);
+    }
+
+    .carousel__date-divider {
+      background: var(--tk-color-border);
+    }
+
+    .carousel__dot {
+      background: var(--tk-color-border);
+
+      &--active {
+        background: var(--tk-color-text-secondary);
+      }
+
+      &:focus-visible {
+        outline-color: var(--tk-color-text-secondary);
+      }
+    }
+
+    .carousel__arrow {
+      color: var(--tk-color-text-secondary);
+      background: var(--tk-color-pill-bg);
+      border-color: var(--tk-color-border);
+
+      &:hover {
+        background: var(--tk-color-divider);
+      }
+
+      &:focus-visible {
+        outline-color: var(--tk-color-text-secondary);
+      }
+    }
+  }
 }
 
 .carousel__slide,
@@ -142,18 +209,6 @@ function goTo(index: number): void {
 .carousel__slide:focus-visible {
   outline: 2px solid var(--tk-color-primary);
   outline-offset: -2px;
-}
-
-.carousel__image {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.carousel__placeholder {
-  width: 100%;
-  height: 100%;
-  background: var(--tk-gradient-brand);
 }
 
 .carousel__scrim {
@@ -212,11 +267,6 @@ function goTo(index: number): void {
   font-size: var(--tk-font-price-lg);
   font-weight: 600;
   color: var(--tk-color-primary-light);
-}
-
-.carousel__hint {
-  font-size: var(--tk-font-xs);
-  color: var(--tk-color-on-brand);
 }
 
 .carousel__date {

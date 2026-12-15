@@ -2,7 +2,6 @@ import { createRouter, createWebHistory } from 'vue-router'
 
 import AppLayout from '@/layouts/AppLayout.vue'
 import { useAuthStore } from '@/stores/auth'
-import { open as openLoginModal } from '@/stores/loginModal'
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
@@ -73,13 +72,13 @@ const router = createRouter({
   ],
 })
 
-// 前置守卫：未登录访问受保护路由时改道首页、唤起弹窗并记录目标路径；
-// 改道而非 return false，确保首次直达时布局仍挂载，弹窗才能展示
-router.beforeEach((to) => {
+// 前置守卫：未登录访问受保护路由时提示「请先登录」，不唤起登录弹窗；
+// 站内导航取消即可停留原页，首次直达无当前页可停留则改道首页，避免布局未挂载出现空白
+router.beforeEach((to, from) => {
   const auth = useAuthStore()
   if (to.meta.requiresAuth && !auth.isLoggedIn) {
-    openLoginModal(to.fullPath)
-    return { path: '/' }
+    ElMessage.info('请先登录')
+    return from.matched.length === 0 ? { path: '/' } : false
   }
   return true
 })

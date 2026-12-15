@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 
 import type { ProgramCategoryItem } from '@/api/types/program'
+import ImageWithFallback from '@/components/ImageWithFallback.vue'
 import { formatPriceInteger, formatShowTime } from '@/utils/format'
 
 /** 卡片实际使用的节目字段，允许收藏条目等精简结构直接复用 */
@@ -37,6 +38,9 @@ const props = withDefaults(defineProps<Props>(), {
   showPrice: true,
 })
 
+// 图片占位时卡片切浅色底，避免露出品牌渐变冒充图片
+const imageFallback = ref(true)
+
 // 外部深链优先，未指定时回落到节目详情路由
 const link = computed(() => props.to ?? `/programs/${props.item.programId}`)
 const location = computed(() => props.locationText ?? (props.item.venue || props.item.city))
@@ -50,20 +54,18 @@ const remain = computed(() =>
 </script>
 
 <template>
-  <div class="program-card">
+  <div class="program-card" :class="{ 'program-card--fallback': imageFallback }">
     <component
       :is="props.navigable ? RouterLink : 'div'"
       class="program-card__link"
       v-bind="props.navigable ? { to: link, 'aria-label': props.item.title } : {}"
     >
-      <img
-        v-if="props.item.imageUrl"
+      <ImageWithFallback
         class="program-card__image"
         :src="props.item.imageUrl"
         :alt="props.item.title"
-        loading="lazy"
+        @fallback-change="imageFallback = $event"
       />
-      <div v-else class="program-card__placeholder" aria-hidden="true"></div>
 
       <span v-if="props.badge" class="program-card__badge">{{ props.badge }}</span>
 
@@ -103,6 +105,36 @@ const remain = computed(() =>
       transform: scale(1.04);
     }
   }
+
+  &--fallback {
+    color: var(--tk-color-text);
+    background: var(--tk-color-surface);
+
+    // 占位提示上移，避开卡片底部叠加的标题信息
+    .program-card__image :deep(.image-with-fallback__fallback) {
+      padding-bottom: 34%;
+    }
+
+    .program-card__scrim {
+      display: none;
+    }
+
+    .program-card__badge {
+      color: var(--tk-color-accent);
+      background: var(--tk-color-pill-bg);
+    }
+
+    .program-card__title,
+    .program-card__price {
+      color: var(--tk-color-text);
+    }
+
+    .program-card__location,
+    .program-card__time,
+    .program-card__description {
+      color: var(--tk-color-text-secondary);
+    }
+  }
 }
 
 .program-card__link {
@@ -132,16 +164,7 @@ const remain = computed(() =>
 }
 
 .program-card__image {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
   transition: transform 0.3s ease;
-}
-
-.program-card__placeholder {
-  width: 100%;
-  height: 100%;
-  background: var(--tk-gradient-brand);
 }
 
 .program-card__badge {

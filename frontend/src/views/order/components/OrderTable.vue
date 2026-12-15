@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { OrderItem } from '@/api/types/order'
+import ImageWithFallback from '@/components/ImageWithFallback.vue'
 import { formatPrice } from '@/utils/format'
 
 interface Props {
@@ -51,8 +52,11 @@ function statusClass(status: number): string {
   <div class="order-table">
     <article v-for="item in props.orders" :key="item.orderNo" class="order-table__row">
       <div class="order-table__poster">
-        <img v-if="item.imageUrl" :src="item.imageUrl" :alt="item.title" />
-        <div v-else class="order-table__poster-placeholder" aria-hidden="true"></div>
+        <ImageWithFallback
+          :src="item.imageUrl"
+          :alt="item.title"
+          fallback-icon-size="18px"
+        />
       </div>
 
       <div class="order-table__info">
@@ -120,18 +124,6 @@ function statusClass(status: number): string {
   height: 96px;
   overflow: hidden;
   border-radius: var(--tk-radius-sm);
-
-  img {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-  }
-}
-
-.order-table__poster-placeholder {
-  width: 100%;
-  height: 100%;
-  background: var(--tk-gradient-brand);
 }
 
 .order-table__info {

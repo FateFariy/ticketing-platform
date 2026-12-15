@@ -7,7 +7,6 @@ interface Props {
   selectedId: string
   remainCategoryId: string
   realtimeRemain: number
-  loading: boolean
   failed: boolean
 }
 
@@ -48,16 +47,13 @@ function effectiveRemain(item: ProgramCategoryItem): number {
           :aria-pressed="item.ticketCategoryId === props.selectedId ? 'true' : 'false'"
           @click="emit('select', item.ticketCategoryId)"
         >
-          <span class="ticket-category-picker__name">
-            {{ item.ticketCategoryId === props.selectedId ? `✓ ${item.name}` : item.name }}
-          </span>
+          <span class="ticket-category-picker__name">{{ item.name }}</span>
           <span class="ticket-category-picker__price">¥{{ formatPrice(item.price) }}</span>
         </button>
       </el-badge>
     </div>
 
     <div class="ticket-category-picker__status">
-      <span v-if="props.loading" class="ticket-category-picker__loading">余票查询中…</span>
       <div v-if="props.failed" class="ticket-category-picker__error">
         <span>余票信息加载失败</span>
         <button type="button" class="ticket-category-picker__retry" @click="emit('retry')">
@@ -133,11 +129,6 @@ function effectiveRemain(item: ProgramCategoryItem): number {
   flex-direction: column;
   gap: var(--tk-space-1);
   margin-top: var(--tk-space-2);
-}
-
-.ticket-category-picker__loading {
-  color: var(--tk-color-text-muted);
-  font-size: var(--tk-font-xs);
 }
 
 .ticket-category-picker__error {
