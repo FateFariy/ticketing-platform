@@ -54,7 +54,7 @@ func (s *SeatInventoryStoreImpl) InitProgram(ctx context.Context, in *vo.InitPro
 			encodeSeats(category.Seats),
 		}
 		if err := s.run(ctx, initSeatsScript, keys, args...); err != nil {
-			return fmt.Errorf("初始化票档 %d 库存: %w", category.TicketCategoryId, err)
+			return fmt.Errorf("初始化节目 %d 票档 %d 库存: %w", in.ProgramId, category.TicketCategoryId, err)
 		}
 	}
 	return nil

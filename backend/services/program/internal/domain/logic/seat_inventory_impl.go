@@ -2,7 +2,6 @@ package logic
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/swiftbit/ticketing-platform/pkg/common"
 	"github.com/swiftbit/ticketing-platform/pkg/utils"
@@ -50,7 +49,7 @@ func (s *SeatInventoryImpl) InitProgram(ctx context.Context, programId int64) er
 	}
 	categoriesByProgram, err := s.repo.ListCategoriesByProgramIds(ctx, []int64{programId})
 	if err != nil {
-		return fmt.Errorf("查询节目 %d 票档: %w", programId, err)
+		return err
 	}
 	categories := categoriesByProgram[programId]
 	if len(categories) == 0 {
@@ -76,7 +75,7 @@ func (s *SeatInventoryImpl) InitProgram(ctx context.Context, programId int64) er
 		Categories: utils.Map(categories, mapper),
 	}
 	if err := s.store.InitProgram(ctx, in); err != nil {
-		return fmt.Errorf("初始化节目 %d 库存: %w", programId, err)
+		return err
 	}
 	return nil
 }

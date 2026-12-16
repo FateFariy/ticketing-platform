@@ -192,7 +192,7 @@ func (r *programRepositoryImpl) ListCategoriesByProgramIds(ctx context.Context, 
 	if err := r.DBWithContext(ctx).Model(&model.TicketCategory{}).
 		Where("program_id IN ?", programIds).
 		Find(&categories).Error; err != nil {
-		return nil, fmt.Errorf("查询票档: %w", err)
+		return nil, fmt.Errorf("查询节目 %v 票档: %w", programIds, err)
 	}
 	return utils.GroupBy(categories, func(c *entity.TicketCategory) (int64, *entity.TicketCategory) {
 		return c.ProgramId, c
