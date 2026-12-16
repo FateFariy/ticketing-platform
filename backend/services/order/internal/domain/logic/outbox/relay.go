@@ -91,7 +91,7 @@ func (r *Relay) RunOnce(ctx context.Context) (*RunResult, error) {
 func (r *Relay) DispatchOne(ctx context.Context, message *entity.OutboxMessage) error {
 	claimed, err := r.outbox.UpdateMessageClaim(ctx, message.MessageId)
 	if err != nil {
-		return fmt.Errorf("抢占消息 %s: %w", message.MessageId, err)
+		return err
 	}
 	if claimed == 0 {
 		return nil
@@ -107,7 +107,7 @@ func (r *Relay) DispatchOne(ctx context.Context, message *entity.OutboxMessage) 
 		return err
 	}
 	if err = r.outbox.UpdateMessageConsumed(ctx, message.MessageId); err != nil {
-		return fmt.Errorf("标记消息 %s 已消费: %w", message.MessageId, err)
+		return err
 	}
 	return nil
 }

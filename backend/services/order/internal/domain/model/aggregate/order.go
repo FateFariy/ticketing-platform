@@ -28,5 +28,6 @@ func (d *OrderDetail) OrderEventSeatPayload() *vo.OrderEventSeatPayload {
 		ProgramId:        d.Order.ProgramId,
 		TicketCategoryId: d.Order.TicketCategoryId,
 		SeatIds:          utils.Map(d.Tickets, func(t *entity.OrderTicket) int64 { return t.SeatId }),
+		Count:            int64(d.Order.TicketCount),
 	}
 }

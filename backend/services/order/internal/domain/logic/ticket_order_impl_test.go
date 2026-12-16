@@ -315,7 +315,7 @@ func (h *eventHandler) Handle(ctx context.Context, message *entity.OutboxMessage
 			}
 		}
 		return h.limit.Release(ctx, payload.Seat.UserId, payload.Seat.ProgramId, payload.Seat.OrderNo,
-			int64(len(payload.Seat.SeatIds)))
+			payload.Seat.Count)
 	case enum.MsgTypeOrderPaid:
 		var payload vo.OrderPaidEventPayload
 		if err := json.Unmarshal(message.Payload, &payload); err != nil {
@@ -334,7 +334,7 @@ func (h *eventHandler) Handle(ctx context.Context, message *entity.OutboxMessage
 			return err
 		}
 		return h.limit.Release(ctx, payload.Seat.UserId, payload.Seat.ProgramId, payload.Seat.OrderNo,
-			int64(len(payload.Seat.SeatIds)))
+			payload.Seat.Count)
 	default:
 		return nil
 	}
@@ -1040,11 +1040,18 @@ func TestCancelOrder(t *testing.T) {
 		t.Errorf("取消应推进为已取消并释放座位，status=%d release=%d",
 			d.repo.orders[order.Order.OrderNo].OrderStatus, d.inventory.releaseCalls)
 	}
+	if d.limit.releaseCalls != 1 || len(d.limit.members) != 0 {
+		t.Errorf("取消应扣减限购票数一次并清空占用, calls=%d members=%d",
+			d.limit.releaseCalls, len(d.limit.members))
+	}
 	if err := d.logic.CancelOrder(ctx, order.Order.OrderNo); err != nil {
 		t.Fatalf("重复取消应成功，实际 %v", err)
 	}
 	if d.inventory.releaseCalls != 1 {
 		t.Errorf("重复取消不应再次释放座位，实际 %d", d.inventory.releaseCalls)
+	}
+	if d.limit.releaseCalls != 1 {
+		t.Errorf("重复取消不应重复扣减限购票数, calls=%d", d.limit.releaseCalls)
 	}
 
 	d2 := newTestLogic(t)
@@ -1054,6 +1061,35 @@ func TestCancelOrder(t *testing.T) {
 	}
 	if err := d2.logic.CancelOrder(ctx, order2.Order.OrderNo); !errors.Is(err, errorx.ErrOrderStatusInvalid) {
 		t.Errorf("已支付订单取消应返回 4003，实际 %v", err)
+	}
+}
+
+// TestCancelRefundReleaseLimitOnlyOwnOrder 覆盖取消与退款只释放本订单占用的限购票数，不影响其他订单
+func TestCancelRefundReleaseLimitOnlyOwnOrder(t *testing.T) {
+	d := newTestLogic(t)
+	ctx := context.Background()
+	first := createSample(t, d)
+	secondCmd := sampleCmd()
+	secondCmd.SeatIds = []int64{79} // 换座位避开创建幂等窗口，确保生成另一笔订单
+	second, err := d.createOrder(ctx, secondCmd)
+	if err != nil {
+		t.Fatalf("创建第二笔订单失败: %v", err)
+	}
+	if len(d.limit.members) != 2 {
+		t.Fatalf("两笔订单应各占用一张票, members=%d", len(d.limit.members))
+	}
+	if err := d.logic.CancelOrder(ctx, first.Order.OrderNo); err != nil {
+		t.Fatalf("取消第一笔订单失败: %v", err)
+	}
+	if _, ok := d.limit.members[strconv.FormatInt(second.Order.OrderNo, 10)+":0"]; !ok {
+		t.Fatalf("取消不应释放其他订单的限购票数: %+v", d.limit.members)
+	}
+	payToPayed(t, d, second.Order.OrderNo)
+	if err := d.logic.RefundOrder(ctx, second.Order.OrderNo, 12); err != nil {
+		t.Fatalf("退款第二笔订单失败: %v", err)
+	}
+	if len(d.limit.members) != 0 {
+		t.Errorf("两笔订单取消与退款后应全部释放限购票数, members=%d", len(d.limit.members))
 	}
 }
 
@@ -1225,6 +1261,10 @@ func TestRefundOrder(t *testing.T) {
 		}
 		if d.inventory.reclaimCalls != 1 {
 			t.Errorf("退款成功应回补座位一次, reclaim=%d", d.inventory.reclaimCalls)
+		}
+		if d.limit.releaseCalls != 1 || len(d.limit.members) != 0 {
+			t.Errorf("退款应扣减限购票数一次并清空占用, calls=%d members=%d",
+				d.limit.releaseCalls, len(d.limit.members))
 		}
 	})
 

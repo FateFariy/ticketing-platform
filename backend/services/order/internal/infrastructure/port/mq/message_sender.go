@@ -11,6 +11,7 @@ import (
 
 	orderpb "github.com/swiftbit/ticketing-platform/pkg/grpc/gen/order"
 	"github.com/swiftbit/ticketing-platform/pkg/infra/rocketmq"
+	"github.com/swiftbit/ticketing-platform/services/order/internal/domain/adapter"
 	"github.com/swiftbit/ticketing-platform/services/order/internal/domain/logic/outbox"
 	"github.com/swiftbit/ticketing-platform/services/order/internal/domain/model/entity"
 	"github.com/swiftbit/ticketing-platform/services/order/internal/domain/model/enum"
@@ -48,19 +49,24 @@ func (s *messageSender) send(ctx context.Context, message *rocketmq.Message) err
 	return s.sender.SendSync(ctx, message)
 }
 
-// NewOrderEventHandlers 一次构造三个事件 Handler，共享同一个私有发送器
-func NewOrderEventHandlers(sender mqSender, topic string, now func() time.Time) (
+// NewOrderEventHandlers 一次构造三个事件 Handler，共享同一个私有发送器与限购计数端口
+func NewOrderEventHandlers(sender mqSender, topic string, limitCounter adapter.LimitCounter, now func() time.Time) (
 	*CancelledEventHandler, *PaidEventHandler, *RefundedEventHandler, error) {
 	base, err := newMessageSender(sender, topic, now)
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	return &CancelledEventHandler{base}, &PaidEventHandler{base}, &RefundedEventHandler{base}, nil
+	if limitCounter == nil {
+		return nil, nil, nil, errors.New("构造订单事件 Handler 失败: 限购计数端口未注入")
+	}
+	return &CancelledEventHandler{base, limitCounter}, &PaidEventHandler{base},
+		&RefundedEventHandler{base, limitCounter}, nil
 }
 
-// CancelledEventHandler 发布订单取消事件
+// CancelledEventHandler 发布订单取消事件并释放限购票数
 type CancelledEventHandler struct {
 	*messageSender
+	limitCounter adapter.LimitCounter
 }
 
 var _ outbox.Handler = (*CancelledEventHandler)(nil)
@@ -68,7 +74,7 @@ var _ outbox.Handler = (*CancelledEventHandler)(nil)
 // MessageType 返回取消事件类型
 func (h *CancelledEventHandler) MessageType() enum.MsgType { return enum.MsgTypeOrderCancelled }
 
-// Handle 解析取消负载并发布事件
+// Handle 解析取消负载并发布事件，发布成功后释放本订单占用的限购票数
 func (h *CancelledEventHandler) Handle(ctx context.Context, message *entity.OutboxMessage) error {
 	payload, err := decodePayload[vo.OrderCancelledEventPayload](message)
 	if err != nil {
@@ -81,7 +87,11 @@ func (h *CancelledEventHandler) Handle(ctx context.Context, message *entity.Outb
 			PayChannel: payload.PayChannel,
 		},
 	}
-	return h.send(ctx, envelopeMessage(envelope))
+	if err := h.send(ctx, envelopeMessage(envelope)); err != nil {
+		return err
+	}
+	return h.limitCounter.Release(ctx, payload.Seat.UserId, payload.Seat.ProgramId,
+		payload.Seat.OrderNo, payload.Seat.Count)
 }
 
 // PaidEventHandler 发布订单支付成功事件
@@ -107,9 +117,10 @@ func (h *PaidEventHandler) Handle(ctx context.Context, message *entity.OutboxMes
 	return h.send(ctx, envelopeMessage(envelope))
 }
 
-// RefundedEventHandler 发布订单退款事件
+// RefundedEventHandler 发布订单退款事件并释放限购票数
 type RefundedEventHandler struct {
 	*messageSender
+	limitCounter adapter.LimitCounter
 }
 
 var _ outbox.Handler = (*RefundedEventHandler)(nil)
@@ -117,7 +128,7 @@ var _ outbox.Handler = (*RefundedEventHandler)(nil)
 // MessageType 返回退款事件类型
 func (h *RefundedEventHandler) MessageType() enum.MsgType { return enum.MsgTypeOrderRefunded }
 
-// Handle 解析退款负载并发布事件
+// Handle 解析退款负载并发布事件，发布成功后释放本订单占用的限购票数
 func (h *RefundedEventHandler) Handle(ctx context.Context, message *entity.OutboxMessage) error {
 	payload, err := decodePayload[vo.OrderRefundedEventPayload](message)
 	if err != nil {
@@ -131,7 +142,11 @@ func (h *RefundedEventHandler) Handle(ctx context.Context, message *entity.Outbo
 			Amount:     payload.Amount.String(),
 		},
 	}
-	return h.send(ctx, envelopeMessage(envelope))
+	if err := h.send(ctx, envelopeMessage(envelope)); err != nil {
+		return err
+	}
+	return h.limitCounter.Release(ctx, payload.Seat.UserId, payload.Seat.ProgramId,
+		payload.Seat.OrderNo, payload.Seat.Count)
 }
 
 func newEnvelope(message *entity.OutboxMessage, eventType string, orderNo int64, now func() time.Time) *orderpb.OrderEventEnvelope {

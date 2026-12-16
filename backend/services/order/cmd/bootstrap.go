@@ -95,7 +95,7 @@ func Build(c *config.Config) (*infra.Server, error) {
 		dispatcher logic.OutboxDispatcher
 	)
 	if c.Outbox.Enabled {
-		cancelled, paid, refunded, err := portmq.NewOrderEventHandlers(producer, c.RocketMQ.Topic, time.Now)
+		cancelled, paid, refunded, err := portmq.NewOrderEventHandlers(producer, c.RocketMQ.Topic, limitCounter, time.Now)
 		if err != nil {
 			return nil, fmt.Errorf("构造订单事件 Handler 失败: %w", err)
 		}

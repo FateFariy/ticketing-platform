@@ -9,6 +9,7 @@ import (
 	"github.com/swiftbit/ticketing-platform/pkg/common"
 	orderpb "github.com/swiftbit/ticketing-platform/pkg/grpc/gen/order"
 	rocketmq "github.com/swiftbit/ticketing-platform/pkg/infra/rocketmq"
+	"github.com/swiftbit/ticketing-platform/services/order/internal/domain/adapter"
 	"github.com/swiftbit/ticketing-platform/services/order/internal/domain/model/entity"
 	"github.com/swiftbit/ticketing-platform/services/order/internal/domain/model/enum"
 	"github.com/swiftbit/ticketing-platform/services/order/internal/domain/model/vo"
@@ -31,9 +32,37 @@ func (f *fakeMqSender) SendSync(_ context.Context, message *rocketmq.Message) er
 	return nil
 }
 
+type limitRelease struct {
+	userId    int64
+	programId int64
+	orderNo   int64
+	count     int64
+}
+
+// fakeLimitCounter 记录限购扣减调用，不依赖 Redis
+type fakeLimitCounter struct {
+	releases   []limitRelease
+	releaseErr error
+}
+
+var _ adapter.LimitCounter = (*fakeLimitCounter)(nil)
+
+func (f *fakeLimitCounter) TryReserve(context.Context, int64, int64, int64, int64, int64) (bool, error) {
+	return true, nil
+}
+
+func (f *fakeLimitCounter) Release(_ context.Context, userId, programId, orderNo, count int64) error {
+	f.releases = append(f.releases, limitRelease{userId, programId, orderNo, count})
+	return f.releaseErr
+}
+
+func (f *fakeLimitCounter) Rebuild(context.Context, int64, int64, map[int64]int64) error {
+	return nil
+}
+
 func testEventSeat() *vo.OrderEventSeatPayload {
 	return &vo.OrderEventSeatPayload{
-		OrderNo: 1001, UserId: 2001, ProgramId: 3001, TicketCategoryId: 4001, SeatIds: []int64{11, 12},
+		OrderNo: 1001, UserId: 2001, ProgramId: 3001, TicketCategoryId: 4001, SeatIds: []int64{11, 12}, Count: 3,
 	}
 }
 
@@ -42,20 +71,22 @@ func TestOrderEventHandlers(t *testing.T) {
 	clock := func() time.Time { return occurredAt }
 	amount := common.RequireFromString("380.00")
 	cases := []struct {
-		name        string
-		message     *entity.OutboxMessage
-		wantType    enum.MsgType
-		wantEvent   string
-		wantEventId string
-		wantKind    string
+		name         string
+		message      *entity.OutboxMessage
+		wantType     enum.MsgType
+		wantEvent    string
+		wantEventId  string
+		wantKind     string
+		wantReleases int
 	}{
 		{
-			name:        "取消事件",
-			message:     entity.NewOrderCancelledMessage(testEventSeat(), "mock"),
-			wantType:    enum.MsgTypeOrderCancelled,
-			wantEvent:   enum.EventOrderCancelled,
-			wantEventId: "1001:" + enum.EventOrderCancelled,
-			wantKind:    "cancelled",
+			name:         "取消事件",
+			message:      entity.NewOrderCancelledMessage(testEventSeat(), "mock"),
+			wantType:     enum.MsgTypeOrderCancelled,
+			wantEvent:    enum.EventOrderCancelled,
+			wantEventId:  "1001:" + enum.EventOrderCancelled,
+			wantKind:     "cancelled",
+			wantReleases: 1,
 		},
 		{
 			name:        "支付事件",
@@ -66,18 +97,20 @@ func TestOrderEventHandlers(t *testing.T) {
 			wantKind:    "paid",
 		},
 		{
-			name:        "退款事件",
-			message:     entity.NewOrderRefundedMessage(testEventSeat(), amount, "mock"),
-			wantType:    enum.MsgTypeOrderRefunded,
-			wantEvent:   enum.EventOrderRefunded,
-			wantEventId: "1001:" + enum.EventOrderRefunded,
-			wantKind:    "refund",
+			name:         "退款事件",
+			message:      entity.NewOrderRefundedMessage(testEventSeat(), amount, "mock"),
+			wantType:     enum.MsgTypeOrderRefunded,
+			wantEvent:    enum.EventOrderRefunded,
+			wantEventId:  "1001:" + enum.EventOrderRefunded,
+			wantKind:     "refund",
+			wantReleases: 1,
 		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			fake := &fakeMqSender{}
-			cancelled, paid, refunded, err := NewOrderEventHandlers(fake, "order-events", clock)
+			limit := &fakeLimitCounter{}
+			cancelled, paid, refunded, err := NewOrderEventHandlers(fake, "order-events", limit, clock)
 			if err != nil {
 				t.Fatalf("构造事件 Handler 失败: %v", err)
 			}
@@ -111,7 +144,31 @@ func TestOrderEventHandlers(t *testing.T) {
 				t.Fatalf("事件信封不符合预期: %+v", envelope)
 			}
 			assertEnvelopePayload(t, envelope, tc.wantKind, amount)
+			if len(limit.releases) != tc.wantReleases {
+				t.Fatalf("限购扣减次数 = %d, want %d", len(limit.releases), tc.wantReleases)
+			}
+			for _, release := range limit.releases {
+				if release != (limitRelease{userId: 2001, programId: 3001, orderNo: 1001, count: 3}) {
+					t.Fatalf("限购扣减参数错误: %+v", release)
+				}
+			}
 		})
+	}
+}
+
+func TestOrderEventHandlersReleaseError(t *testing.T) {
+	want := errors.New("redis unavailable")
+	fake := &fakeMqSender{}
+	limit := &fakeLimitCounter{releaseErr: want}
+	cancelled, _, _, err := NewOrderEventHandlers(fake, "order-events", limit, time.Now)
+	if err != nil {
+		t.Fatalf("构造事件 Handler 失败: %v", err)
+	}
+	if err := cancelled.Handle(context.Background(), entity.NewOrderCancelledMessage(testEventSeat(), "mock")); !errors.Is(err, want) {
+		t.Fatalf("Handle 错误 = %v, want %v", err, want)
+	}
+	if len(fake.messages) != 1 {
+		t.Fatalf("限购扣减失败不应阻断事件发布，实际发送 %d 条", len(fake.messages))
 	}
 }
 
@@ -173,7 +230,7 @@ func TestDelayCancelHandlerUnrecoverablePayload(t *testing.T) {
 
 func TestEventHandlersUnrecoverable(t *testing.T) {
 	fake := &fakeMqSender{}
-	cancelled, _, _, err := NewOrderEventHandlers(fake, "order-events", time.Now)
+	cancelled, _, _, err := NewOrderEventHandlers(fake, "order-events", &fakeLimitCounter{}, time.Now)
 	if err != nil {
 		t.Fatalf("构造事件 Handler 失败: %v", err)
 	}
@@ -191,7 +248,7 @@ func TestEventHandlersUnrecoverable(t *testing.T) {
 func TestEventHandlersSendError(t *testing.T) {
 	want := errors.New("broker unavailable")
 	fake := &fakeMqSender{err: want}
-	_, paid, _, err := NewOrderEventHandlers(fake, "order-events", time.Now)
+	_, paid, _, err := NewOrderEventHandlers(fake, "order-events", &fakeLimitCounter{}, time.Now)
 	if err != nil {
 		t.Fatalf("构造事件 Handler 失败: %v", err)
 	}
@@ -211,13 +268,19 @@ func TestNewMessageSendersInvalid(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if _, _, _, err := NewOrderEventHandlers(tc.sender, tc.topic, time.Now); err == nil {
+			if _, _, _, err := NewOrderEventHandlers(tc.sender, tc.topic, &fakeLimitCounter{}, time.Now); err == nil {
 				t.Fatal("构造非法参数应返回错误")
 			}
 			if _, err := NewDelayCancelHandler(tc.sender, tc.topic, time.Now); err == nil {
 				t.Fatal("构造非法参数应返回错误")
 			}
 		})
+	}
+}
+
+func TestNewOrderEventHandlersNilLimit(t *testing.T) {
+	if _, _, _, err := NewOrderEventHandlers(&fakeMqSender{}, "order-events", nil, time.Now); err == nil {
+		t.Fatal("限购计数依赖为空应返回错误")
 	}
 }
 

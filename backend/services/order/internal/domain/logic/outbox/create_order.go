@@ -59,7 +59,7 @@ func (h *CreateOrderHandler) Handle(ctx context.Context, message *entity.OutboxM
 	}
 	state, seats, err := h.programs.GetLockResult(ctx, payload.ProgramId, payload.OrderNo, payload.TicketCategoryId)
 	if err != nil {
-		return fmt.Errorf("回查订单 %d 锁座结果: %w", payload.OrderNo, err)
+		return err
 	}
 	switch state {
 	case enum.LockResultStateLocked:
@@ -87,7 +87,7 @@ func (h *CreateOrderHandler) commitReady(ctx context.Context, message *entity.Ou
 		return nil
 	}
 	if !errors.Is(err, errorx.ErrOrderNotFound) {
-		return fmt.Errorf("查询订单 %d 判断幂等: %w", payload.OrderNo, err)
+		return err
 	}
 
 	now := h.now()
@@ -129,7 +129,7 @@ func (h *CreateOrderHandler) commitReady(ctx context.Context, message *entity.Ou
 func (h *CreateOrderHandler) handleCommitFailure(ctx context.Context, message *entity.OutboxMessage,
 	payload *vo.CreateOrderPayload, cause error) error {
 	if message.RetryCount+1 < h.maxRetry {
-		return fmt.Errorf("落库订单 %d: %w", payload.OrderNo, cause)
+		return cause
 	}
 	if err := h.compensate(ctx, payload); err != nil {
 		return err

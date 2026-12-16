@@ -19,6 +19,7 @@ type OrderEventSeatPayload struct {
 	ProgramId        int64   `json:"programId"`        // 节目 ID
 	TicketCategoryId int64   `json:"ticketCategoryId"` // 票档 ID
 	SeatIds          []int64 `json:"seatIds"`          // 座位集合
+	Count            int64   `json:"count"`            // 预留票数，取消/退款据此释放限购计数
 }
 
 // OrderCancelledEventPayload 订单取消事件 payload

@@ -115,7 +115,7 @@ func (s *LimitCounterImpl) Release(ctx context.Context, userId, programId, order
 	key := limitCounterKey(userId, programId)
 	args := limitMembers(orderNo, count)
 	if err := releaseReserveScript.Run(ctx, s.rdb, []string{key}, args...).Err(); err != nil {
-		return fmt.Errorf("扣减限购计数 %s: %w", key, err)
+		return fmt.Errorf("扣减订单 %d 限购计数 %s: %w", orderNo, key, err)
 	}
 	return nil
 }
