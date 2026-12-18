@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { Star, StarFilled } from '@element-plus/icons-vue'
-import { computed, onMounted, ref } from 'vue'
+import { ArrowLeft, Star, StarFilled } from '@element-plus/icons-vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 
 import ImageWithFallback from '@/components/ImageWithFallback.vue'
+import { useAuthStore } from '@/stores/auth'
+import { open as openLoginModal } from '@/stores/loginModal'
 
 import PurchaseBar from './components/PurchaseBar.vue'
 import ShowTimePicker from './components/ShowTimePicker.vue'
@@ -12,6 +14,7 @@ import { useProgramDetail } from './composables/useProgramDetail'
 
 const route = useRoute()
 const router = useRouter()
+const auth = useAuthStore()
 const programId = computed(() => {
   const value = route.params.programId
   return typeof value === 'string' ? value : ''
@@ -38,6 +41,11 @@ const {
 
 const favorited = ref(false)
 
+// 路由先设「演出详情」，节目加载完成后覆盖为节目名
+watch(program, (value) => {
+  if (value) document.title = `${value.title} - 聚票`
+})
+
 onMounted(() => {
   void loadDetail()
 })
@@ -51,8 +59,28 @@ function handlePurchase(): void {
   })
 }
 
-// 收藏只切换本地展示态，不调用收藏接口
+// 直达详情页时 history.state.back 为空，此时回首页，避免 router.back() 把用户带离站点
+function handleBack(): void {
+  const state: unknown = window.history.state
+  if (
+    state &&
+    typeof state === 'object' &&
+    'back' in state &&
+    typeof state.back === 'string' &&
+    state.back.length > 0
+  ) {
+    router.back()
+    return
+  }
+  void router.push('/')
+}
+
+// 收藏仅对登录用户开放：未登录时唤起登录弹窗，不改动本地收藏态
 function toggleFavorite(): void {
+  if (!auth.isLoggedIn) {
+    openLoginModal()
+    return
+  }
   favorited.value = !favorited.value
 }
 </script>
@@ -72,13 +100,18 @@ function toggleFavorite(): void {
     </div>
 
     <template v-else-if="program">
-      <nav class="program-detail__breadcrumb" aria-label="面包屑">
-        <RouterLink to="/">首页</RouterLink>
-        <span aria-hidden="true">/</span>
-        <span>演出检索</span>
-        <span aria-hidden="true">/</span>
-        <span>{{ program.title }}</span>
-      </nav>
+      <div class="program-detail__header">
+        <el-button
+          class="program-detail__back"
+          circle
+          aria-label="返回上一页"
+          title="返回上一页"
+          @click="handleBack"
+        >
+          <el-icon><ArrowLeft /></el-icon>
+        </el-button>
+        <h1 class="program-detail__header-title">演出详情</h1>
+      </div>
 
       <section class="program-detail__hero">
         <div class="program-detail__poster">
@@ -86,7 +119,7 @@ function toggleFavorite(): void {
         </div>
 
         <div class="program-detail__info">
-          <h1 class="program-detail__title">{{ program.title }}</h1>
+          <h2 class="program-detail__title">{{ program.title }}</h2>
 
           <div class="program-detail__tags">
             <span v-for="genre in program.genres" :key="genre" class="program-detail__tag">
@@ -207,16 +240,33 @@ function toggleFavorite(): void {
   cursor: pointer;
 }
 
-.program-detail__breadcrumb {
+.program-detail__header {
   display: flex;
   align-items: center;
-  gap: var(--tk-space-2);
-  color: var(--tk-color-text-muted);
-  font-size: var(--tk-font-xs);
+  gap: var(--tk-space-3);
+}
 
-  a {
-    color: inherit;
-    text-decoration: none;
+.program-detail__header-title {
+  margin: 0;
+  color: var(--tk-color-text);
+  font-size: var(--tk-font-page-title);
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.program-detail__back {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  color: var(--tk-color-text-secondary);
+  font-size: var(--tk-font-sm);
+  background: var(--tk-color-panel);
+  border: 1px solid var(--tk-color-border);
+
+  &:hover {
+    color: var(--tk-color-accent);
+    background: var(--tk-color-selected-soft);
   }
 }
 
@@ -230,7 +280,6 @@ function toggleFavorite(): void {
 .program-detail__poster {
   width: 400px;
   overflow: hidden;
-  border-radius: var(--tk-radius-poster);
 }
 
 .program-detail__info {

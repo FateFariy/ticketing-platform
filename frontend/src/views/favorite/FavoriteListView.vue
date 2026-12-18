@@ -1,12 +1,9 @@
 <script setup lang="ts">
 import { onMounted } from 'vue'
-import { useRouter } from 'vue-router'
 
 import FavoriteCardGrid from './components/FavoriteCardGrid.vue'
 import FavoritePagination from './components/FavoritePagination.vue'
 import { useFavorites } from './composables/useFavorites'
-
-const router = useRouter()
 
 const {
   page,
@@ -26,11 +23,6 @@ onMounted(() => {
   void retry()
 })
 
-/** 空态入口回到首页 */
-function goHome(): void {
-  void router.push('/')
-}
-
 /** 取消收藏后清空提示并原地刷新 */
 function handleRemove(programId: string): void {
   clearActionError()
@@ -49,18 +41,12 @@ function handleRemove(programId: string): void {
 
     <div v-else-if="items.length === 0" class="favorite-list__state">
       <p class="favorite-list__state-text">暂无收藏</p>
-      <button type="button" class="favorite-list__action" @click="goHome">去看演出</button>
     </div>
 
     <template v-else>
       <p v-if="actionError" class="favorite-list__action-error">{{ actionError }}</p>
       <FavoriteCardGrid :items="items" @remove="handleRemove" />
-      <FavoritePagination
-        :total="total"
-        :page="page"
-        :page-size="pageSize"
-        @change="goToPage"
-      />
+      <FavoritePagination :total="total" :page="page" :page-size="pageSize" @change="goToPage" />
     </template>
   </section>
 </template>

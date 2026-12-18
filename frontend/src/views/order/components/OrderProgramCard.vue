@@ -51,7 +51,6 @@ const location = computed<string>(() => {
   width: 72px;
   height: 96px;
   overflow: hidden;
-  border-radius: var(--tk-radius-sm);
 }
 
 .order-program-card__info {

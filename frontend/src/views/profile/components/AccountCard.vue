@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { computed } from 'vue'
+
 import type { UserProfile } from '@/api/types/user'
 
 import { genderLabel, maskIdNumber, maskMobile } from '../utils/profileFormat'
@@ -8,7 +10,12 @@ interface Props {
   failed: boolean
 }
 
-defineProps<Props>()
+const props = defineProps<Props>()
+
+/** 头像取名称首字，与侧栏一致：昵称优先、回落用户标识，缺失时用品牌字占位 */
+const avatarText = computed(
+  () => (props.profile?.name || props.profile?.userId || '').slice(0, 1) || '票',
+)
 
 const emit = defineEmits<{
   retry: []
@@ -28,7 +35,7 @@ const emit = defineEmits<{
 
     <template v-else-if="profile">
       <div class="account-card__identity">
-        <span class="account-card__avatar" aria-hidden="true">{{ profile.relName.slice(0, 1) }}</span>
+        <span class="account-card__avatar" aria-hidden="true">{{ avatarText }}</span>
         <div class="account-card__names">
           <p class="account-card__name">{{ profile.name }}</p>
           <p class="account-card__sub">{{ maskMobile(profile.mobile) }}</p>
@@ -143,7 +150,7 @@ const emit = defineEmits<{
   flex: 1;
   flex-direction: column;
   gap: var(--tk-space-3);
-  margin: var(--tk-space-4) var(--tk-space-6) 0;
+  margin: var(--tk-space-4) var(--tk-space-6) var(--tk-space-5);
   padding-top: var(--tk-space-3);
   border-top: 1px solid var(--tk-color-divider);
 }

@@ -65,7 +65,9 @@ function onCancel(): void {
         >
           {{ expanded ? '收起' : `展开全部 ${ticketUsers.length} 位` }}
         </button>
-        <el-button type="primary" plain size="small" @click="emit('add')">+ 新增购票人</el-button>
+        <el-button class="ticket-users__add" type="primary" plain size="small" @click="emit('add')">
+          + 新增购票人
+        </el-button>
       </div>
     </div>
 
@@ -77,7 +79,9 @@ function onCancel(): void {
     <div v-else-if="ticketUsers.length === 0" class="ticket-users__state">
       <span>还没有购票人</span>
       <span class="ticket-users__hint">添加后购票时可直接选择，无需重复填写证件信息</span>
-      <el-button type="primary" plain size="small" @click="emit('add')">+ 新增购票人</el-button>
+      <el-button class="ticket-users__add" type="primary" plain size="small" @click="emit('add')">
+        + 新增购票人
+      </el-button>
     </div>
 
     <template v-else>
@@ -110,6 +114,7 @@ function onCancel(): void {
           <span class="ticket-users__op">
             <el-popconfirm
               title="确认删除该购票人？"
+              confirm-button-type="danger"
               confirm-button-text="删除"
               cancel-button-text="取消"
               @confirm="onConfirm(item.id)"
@@ -176,6 +181,18 @@ function onCancel(): void {
   &:hover {
     opacity: 0.72;
   }
+}
+
+.ticket-users__add.el-button--primary.is-plain,
+.ticket-users__add.el-button--primary.is-plain:hover,
+.ticket-users__add.el-button--primary.is-plain:focus {
+  color: var(--tk-color-primary);
+  background: var(--tk-color-selected-soft);
+  border-color: transparent;
+}
+
+.ticket-users__add.el-button--primary.is-plain:hover {
+  background: var(--tk-color-selected-soft-hover);
 }
 
 .ticket-users__state {

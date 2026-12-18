@@ -81,11 +81,10 @@ async function handleLogout(): Promise<void> {
   display: flex;
   flex-direction: column;
   gap: var(--tk-space-6);
-  min-height: 320px;
+  min-height: calc(100vh - var(--tk-header-height));
   padding: var(--tk-space-6) var(--tk-space-4);
-  background: var(--tk-color-surface);
-  border: 1px solid var(--tk-color-border);
-  border-radius: var(--tk-radius-md);
+  background: var(--tk-color-panel);
+  border-right: 1px solid var(--tk-color-border);
 }
 
 .me-sidebar__identity {
@@ -102,10 +101,10 @@ async function handleLogout(): Promise<void> {
   place-items: center;
   width: 64px;
   height: 64px;
-  color: var(--tk-color-on-primary);
+  color: var(--tk-color-primary);
   font-size: var(--tk-font-xl);
   font-weight: 600;
-  background: var(--tk-color-primary);
+  background: var(--tk-color-selected-soft);
   border-radius: 50%;
 }
 
@@ -149,7 +148,9 @@ async function handleLogout(): Promise<void> {
   font-weight: 500;
   text-decoration: none;
   border-radius: var(--tk-radius-sm);
-  transition: background-color 160ms ease, color 160ms ease;
+  transition:
+    background-color 160ms ease,
+    color 160ms ease;
 
   &:hover {
     color: var(--tk-color-primary);
@@ -205,6 +206,8 @@ async function handleLogout(): Promise<void> {
     gap: var(--tk-space-4);
     min-height: 0;
     padding: var(--tk-space-2) var(--tk-space-4);
+    border-right: 0;
+    border-bottom: 1px solid var(--tk-color-border);
   }
 
   .me-sidebar__identity {

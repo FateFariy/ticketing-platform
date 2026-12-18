@@ -132,18 +132,18 @@ function goTo(index: number): void {
 <style scoped lang="scss">
 .carousel {
   position: relative;
+  display: grid;
+  grid-template: 1fr / 1fr;
+  min-height: 0;
   overflow: hidden;
   color: var(--tk-color-on-brand);
-  background: var(--tk-gradient-brand);
-  border-radius: var(--tk-radius-banner);
 
   &--fallback {
     color: var(--tk-color-text);
-    background: transparent;
 
-    // 占位提示下移，避开轮播顶部标题与右上角日期
+    // 占位提示按容器高度下移，避开顶部角标、日期与居中文案
     :deep(.image-with-fallback__fallback) {
-      padding-top: 34%;
+      transform: translateY(18%);
     }
 
     .carousel__scrim {
@@ -204,9 +204,10 @@ function goTo(index: number): void {
 
 .carousel__slide,
 .carousel__skeleton {
-  position: relative;
+  position: absolute;
+  inset: 0;
   display: block;
-  aspect-ratio: 880 / 336;
+  min-height: 0;
   color: inherit;
   text-decoration: none;
 }
@@ -225,8 +226,8 @@ function goTo(index: number): void {
 
 .carousel__badge {
   position: absolute;
-  top: 42px;
-  left: 48px;
+  top: 12%;
+  left: 5%;
   display: flex;
   align-items: center;
   height: 24px;
@@ -240,8 +241,8 @@ function goTo(index: number): void {
 
 .carousel__content {
   position: absolute;
-  top: 82px;
-  left: 48px;
+  top: 28%;
+  left: 5%;
   display: flex;
   flex-direction: column;
   gap: var(--tk-space-3);
@@ -276,8 +277,8 @@ function goTo(index: number): void {
 
 .carousel__date {
   position: absolute;
-  top: 36px;
-  right: 48px;
+  top: 10%;
+  right: 5%;
   display: flex;
   flex-direction: column;
   align-items: flex-end;
@@ -304,8 +305,9 @@ function goTo(index: number): void {
 
 .carousel__dots {
   position: absolute;
-  bottom: var(--tk-space-7);
-  left: 48px;
+  bottom: 8%;
+  left: 5%;
+  z-index: 1;
   display: flex;
   gap: var(--tk-space-2);
 }
@@ -331,8 +333,9 @@ function goTo(index: number): void {
 
 .carousel__arrows {
   position: absolute;
-  right: 40px;
-  bottom: var(--tk-space-6);
+  right: 4.5%;
+  bottom: 7%;
+  z-index: 1;
   display: flex;
   gap: 10px;
   // 圆角边缘命中的是容器，避免落到 cursor: auto 出现文本光标
@@ -361,6 +364,15 @@ function goTo(index: number): void {
 
   &:focus-visible {
     outline: 1px solid var(--tk-color-on-brand);
+  }
+}
+
+@media (max-width: 1024px) {
+  .carousel__slide,
+  .carousel__skeleton {
+    position: relative;
+    inset: auto;
+    aspect-ratio: 880 / 336;
   }
 }
 

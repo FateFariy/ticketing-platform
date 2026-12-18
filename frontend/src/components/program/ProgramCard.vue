@@ -98,7 +98,6 @@ const remain = computed(() =>
   overflow: hidden;
   color: var(--tk-color-on-brand);
   background: var(--tk-gradient-brand);
-  border-radius: var(--tk-radius-banner);
 
   &:hover {
     .program-card__image {

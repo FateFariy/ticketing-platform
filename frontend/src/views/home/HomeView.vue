@@ -164,7 +164,7 @@ onBeforeUnmount(() => {
   display: grid;
   grid-template-columns: minmax(0, 880px) minmax(0, 376px);
   gap: var(--tk-space-6);
-  align-items: start;
+  align-items: stretch;
 }
 
 .home__section-title {

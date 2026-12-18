@@ -404,7 +404,6 @@ void load()
   width: 72px;
   height: 96px;
   overflow: hidden;
-  border-radius: 10px;
 }
 
 .order-confirm__program-info {

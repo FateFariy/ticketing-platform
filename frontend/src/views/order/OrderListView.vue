@@ -29,11 +29,6 @@ onMounted(() => {
   void retry()
 })
 
-/** 空态入口回到首页 */
-function goHome(): void {
-  void router.push('/')
-}
-
 /** 去支付进入支付发起跳板，查看进入订单详情 */
 function goPay(orderNo: string): void {
   void router.push(`/pay/${orderNo}`)
@@ -57,7 +52,6 @@ function goDetail(orderNo: string): void {
 
     <div v-else-if="orders.length === 0" class="order-list__state">
       <p class="order-list__state-text">暂无订单</p>
-      <button type="button" class="order-list__action" @click="goHome">去看演出</button>
     </div>
 
     <template v-else>
@@ -69,12 +63,7 @@ function goDetail(orderNo: string): void {
         @cancel="cancel"
         @refund="refund"
       />
-      <OrderPagination
-        :total="total"
-        :page="page"
-        :page-size="pageSize"
-        @change="goToPage"
-      />
+      <OrderPagination :total="total" :page="page" :page-size="pageSize" @change="goToPage" />
     </template>
   </section>
 </template>

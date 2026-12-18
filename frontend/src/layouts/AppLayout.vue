@@ -17,6 +17,12 @@ const route = useRoute()
 /** 「我的」域页面按路由元信息决定是否展示侧栏 */
 const showMeSidebar = computed(() => route.meta.meSidebar === true)
 
+/** 顶栏导航按当前路由高亮，离开对应页面后不再保持选中态 */
+const navItems = [
+  { path: '/', label: '首页' },
+  { path: '/assistant', label: 'AI 助手' },
+] as const
+
 /** 主动登录不记录回跳路径，登录后停留在当前页面 */
 function handleLoginClick(): void {
   openLoginModal()
@@ -34,8 +40,15 @@ function handleLoginClick(): void {
           </RouterLink>
           <CitySelector :model-value="cityStore.city" @update:model-value="cityStore.selectCity" />
           <nav class="tk-nav">
-            <RouterLink class="tk-nav__link is-active" to="/">首页</RouterLink>
-            <RouterLink class="tk-nav__link" to="/assistant">AI 助手</RouterLink>
+            <RouterLink
+              v-for="item in navItems"
+              :key="item.path"
+              class="tk-nav__link"
+              :class="{ 'is-active': route.path === item.path }"
+              :to="item.path"
+            >
+              {{ item.label }}
+            </RouterLink>
           </nav>
         </div>
 
@@ -46,7 +59,7 @@ function handleLoginClick(): void {
       </div>
     </header>
 
-    <main class="tk-main">
+    <main class="tk-main" :class="{ 'tk-main--me': showMeSidebar }">
       <div class="tk-container" :class="{ 'tk-container--me': showMeSidebar }">
         <MeSidebar v-if="showMeSidebar" />
         <div class="tk-content">
@@ -150,7 +163,7 @@ function handleLoginClick(): void {
 
     &::after {
       position: absolute;
-      bottom: 0;
+      bottom: var(--tk-space-5);
       left: 50%;
       width: 28px;
       height: 2px;
@@ -176,6 +189,10 @@ function handleLoginClick(): void {
   padding: var(--tk-space-6) 0;
 }
 
+.tk-main--me {
+  padding: 0;
+}
+
 .tk-container {
   max-width: var(--tk-content-max-width);
   margin: 0 auto;
@@ -188,11 +205,15 @@ function handleLoginClick(): void {
   display: grid;
   grid-template-columns: var(--me-sidebar-width) minmax(0, 1fr);
   gap: var(--tk-space-6);
-  align-items: start;
+  align-items: stretch;
 }
 
 .tk-content {
   min-width: 0;
+}
+
+.tk-container--me > .tk-content {
+  padding: var(--tk-space-6) 0;
 }
 
 @media (max-width: 900px) {
