@@ -4,7 +4,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { ALL_CITIES, HOT_CITIES, NATIONWIDE } from '@/constants/cities'
 import type { CityOption } from '@/constants/cities'
 
-const props = defineProps<{ modelValue: string }>()
+const props = defineProps<{ modelValue: string; triggerLabel?: string }>()
 const emit = defineEmits<{ (e: 'update:modelValue', value: string): void }>()
 
 const query = ref('')
@@ -183,7 +183,7 @@ onBeforeUnmount(() => {
       :aria-expanded="isOpen"
       @click="togglePanel"
     >
-      <span class="city-selector__label">{{ modelValue }}</span>
+      <span class="city-selector__label">{{ triggerLabel ?? modelValue }}</span>
       <span class="city-selector__arrow" :class="{ 'is-open': isOpen }" aria-hidden="true">▾</span>
     </button>
 

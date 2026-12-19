@@ -16,9 +16,9 @@ export default defineConfig(({ mode }) => {
     plugins: [
       vue(),
       vueDevTools(),
-      // Element Plus API 按需自动引入；声明文件放 src 下以便 tsconfig 覆盖
+      // Element Plus API 按需自动引入；样式同样走 sass 源文件，确保函数式组件继承主题覆盖
       AutoImport({
-        resolvers: [ElementPlusResolver()],
+        resolvers: [ElementPlusResolver({ importStyle: 'sass' })],
         dts: 'src/auto-imports.d.ts',
       }),
       // Element Plus 组件按需注册，样式使用 sass 源文件以便主题覆盖
