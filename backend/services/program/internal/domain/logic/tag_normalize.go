@@ -8,15 +8,15 @@ import (
 
 	"github.com/swiftbit/ticketing-platform/pkg/utils"
 	"github.com/swiftbit/ticketing-platform/services/program/internal/domain/adapter"
-	"github.com/swiftbit/ticketing-platform/services/program/internal/domain/model/enum"
+	"github.com/swiftbit/ticketing-platform/services/program/internal/domain/model/vo"
 )
 
 const tagCandidateLimit = 3 // 单次归一最多返回的候选数
 
 // TagNormalizer 标签归一能力
 type TagNormalizer interface {
-	// NormalizeTags 按维度批量归一多个取值，返回值与入参等长，逐值给出候选
-	NormalizeTags(ctx context.Context, dimension enum.TagDimension, values []string) ([][]string, error)
+	// NormalizeTags 按维度批量归一多组取值，结果与入参组等长同序；单组失败只置该组 Err
+	NormalizeTags(ctx context.Context, items []*vo.TagNormalizeItem) ([]*vo.TagNormalizeItemResult, error)
 }
 
 // TagNormalizeImpl 基于目录标签字典的归一实现：读取取值集合后在内存中完成候选匹配
@@ -31,25 +31,35 @@ func NewTagNormalize(dictionary adapter.TagDictionary) *TagNormalizeImpl {
 	return &TagNormalizeImpl{dictionary: dictionary}
 }
 
-// NormalizeTags 校验维度后读取一次取值集合，逐值匹配；
-// 返回值与入参等长，单值无候选为空切片且不影响同批其余项
-func (t *TagNormalizeImpl) NormalizeTags(ctx context.Context, dimension enum.TagDimension,
-	values []string) ([][]string, error) {
-	if !dimension.IsValid() {
-		return nil, fmt.Errorf("标签归一不支持的维度: %q", dimension)
+// NormalizeTags 逐组读取一次取值集合后匹配；结果按请求组顺序返回，
+// 单组字典失败只标记该组 Err，单值无候选为空切片且不影响同组其余项
+func (t *TagNormalizeImpl) NormalizeTags(ctx context.Context, items []*vo.TagNormalizeItem) ([]*vo.TagNormalizeItemResult, error) {
+	results := make([]*vo.TagNormalizeItemResult, 0, len(items))
+	for _, item := range items {
+		result := &vo.TagNormalizeItemResult{Dimension: item.Dimension}
+		if !item.Dimension.IsValid() {
+			result.Err = fmt.Sprintf("标签归一不支持的维度: %q", item.Dimension)
+			results = append(results, result)
+			continue
+		}
+		if len(item.Values) == 0 {
+			result.Candidates = [][]string{}
+			results = append(results, result)
+			continue
+		}
+		catalog, err := t.dictionary.ListTagValues(ctx, item.Dimension)
+		if err != nil {
+			result.Err = err.Error()
+			results = append(results, result)
+			continue
+		}
+		result.Candidates = make([][]string, 0, len(item.Values))
+		for _, value := range item.Values {
+			result.Candidates = append(result.Candidates, matchTagCandidates(value, catalog))
+		}
+		results = append(results, result)
 	}
-	if len(values) == 0 {
-		return [][]string{}, nil
-	}
-	catalog, err := t.dictionary.ListTagValues(ctx, dimension)
-	if err != nil {
-		return nil, err
-	}
-	candidates := make([][]string, 0, len(values))
-	for _, value := range values {
-		candidates = append(candidates, matchTagCandidates(value, catalog))
-	}
-	return candidates, nil
+	return results, nil
 }
 
 // tagCandidate 候选与请求值的相似度

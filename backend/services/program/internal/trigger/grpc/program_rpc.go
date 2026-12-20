@@ -84,22 +84,43 @@ func (s *ProgramRpcServer) GetProgramDetail(ctx context.Context, req *pb.GetProg
 	return &pb.GetProgramDetailResp{Code: 0, Msg: "ok", Program: toPbDetail(detail)}, nil
 }
 
-// NormalizeTags 批量按维度把请求取值归一到目录规范候选，逐值返回且与入参等长
-func (s *ProgramRpcServer) NormalizeTags(ctx context.Context,
-	req *pb.NormalizeTagsReq) (*pb.NormalizeTagsResp, error) {
-	dimension, ok := tagDimensions[req.GetDimension()]
-	if !ok {
-		return normalizeTagsError(common.ErrInvalidParam), nil
+// NormalizeTags 一次请求按维度批量归一；单组不合法只写该组 error，整批仍成功
+func (s *ProgramRpcServer) NormalizeTags(ctx context.Context, req *pb.NormalizeTagsReq) (*pb.NormalizeTagsResp, error) {
+	reqItems := req.GetItems()
+	results := make([]*pb.NormalizeTagResult, 0, len(reqItems))
+	items := make([]*vo.TagNormalizeItem, 0, len(reqItems))
+	seen := make(map[pb.TagDimension]bool, len(reqItems))
+	for _, reqItem := range reqItems {
+		dimension, ok := tagDimensions[reqItem.GetDimension()]
+		if !ok || seen[reqItem.GetDimension()] || len(reqItem.GetValues()) == 0 {
+			results = append(results, &pb.NormalizeTagResult{
+				Dimension: reqItem.GetDimension(),
+				Error:     common.ErrInvalidParam.Msg,
+			})
+			continue
+		}
+		seen[reqItem.GetDimension()] = true
+		items = append(items, &vo.TagNormalizeItem{Dimension: dimension, Values: reqItem.GetValues()})
 	}
-	normalized, err := s.tagNormalizer.NormalizeTags(ctx, dimension, req.GetValues())
+	if len(items) == 0 {
+		return &pb.NormalizeTagsResp{Code: 0, Msg: "ok", Results: results}, nil
+	}
+	normalized, err := s.tagNormalizer.NormalizeTags(ctx, items)
 	if err != nil {
 		return normalizeTagsError(err), nil
 	}
-	items := make([]*pb.NormalizeTagCandidates, 0, len(normalized))
-	for _, candidates := range normalized {
-		items = append(items, &pb.NormalizeTagCandidates{Candidates: utils.CloneNonNil(candidates)})
+	for _, item := range normalized {
+		result := &pb.NormalizeTagResult{Dimension: pbTagDimensions[item.Dimension]}
+		if item.Err != "" {
+			result.Error = item.Err
+		} else {
+			result.Items = utils.Map(item.Candidates, func(candidates []string) *pb.NormalizeTagCandidates {
+				return &pb.NormalizeTagCandidates{Candidates: utils.CloneNonNil(candidates)}
+			})
+		}
+		results = append(results, result)
 	}
-	return &pb.NormalizeTagsResp{Code: 0, Msg: "ok", Items: items}, nil
+	return &pb.NormalizeTagsResp{Code: 0, Msg: "ok", Results: results}, nil
 }
 
 // tagDimensions pb 标签维度到领域维度的映射
@@ -108,6 +129,14 @@ var tagDimensions = map[pb.TagDimension]enum.TagDimension{
 	pb.TagDimension_TAG_DIMENSION_VENUE:  enum.TagDimensionVenue,
 	pb.TagDimension_TAG_DIMENSION_ARTIST: enum.TagDimensionArtist,
 	pb.TagDimension_TAG_DIMENSION_CITY:   enum.TagDimensionCity,
+}
+
+// pbTagDimensions 领域标签维度到 pb 维度的映射
+var pbTagDimensions = map[enum.TagDimension]pb.TagDimension{
+	enum.TagDimensionGenre:  pb.TagDimension_TAG_DIMENSION_GENRE,
+	enum.TagDimensionVenue:  pb.TagDimension_TAG_DIMENSION_VENUE,
+	enum.TagDimensionArtist: pb.TagDimension_TAG_DIMENSION_ARTIST,
+	enum.TagDimensionCity:   pb.TagDimension_TAG_DIMENSION_CITY,
 }
 
 // Remain 查询票档实时余量

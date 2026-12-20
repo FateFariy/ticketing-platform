@@ -160,19 +160,32 @@ enum TagDimension {
   TAG_DIMENSION_CITY = 4;         // 城市
 }
 
-message NormalizeTagsReq {
+// NormalizeTagItem 单个标签维度的待归一取值
+message NormalizeTagItem {
   TagDimension dimension = 1;     // 标签维度
-  repeated string values = 2;     // 同一维度的多个取值
+  repeated string values = 2;     // 同一维度的多个取值，不可为空
+}
+
+// NormalizeTagsReq 多维度批量归一请求：维度不可重复，每组取值不可为空
+message NormalizeTagsReq {
+  repeated NormalizeTagItem items = 1;
 }
 
 message NormalizeTagCandidates {
   repeated string candidates = 1; // 单个取值的规范候选，按相似度从高到低，最多 3 个
 }
 
+// NormalizeTagResult 单个维度的归一结果，error 非空表示该维度归一失败
+message NormalizeTagResult {
+  TagDimension dimension = 1;     // 与请求组维度一致
+  repeated NormalizeTagCandidates items = 2; // 与同组 values 等长，逐值返回候选
+  string error = 3;               // 成功为空，失败为错误文本
+}
+
 message NormalizeTagsResp {
   int32 code = 1;
   string msg = 2;
-  repeated NormalizeTagCandidates items = 3; // 与 values 等长，逐值返回候选
+  repeated NormalizeTagResult results = 3; // 各组归一结果
 }
 
 // LockResultState 锁座结果三态

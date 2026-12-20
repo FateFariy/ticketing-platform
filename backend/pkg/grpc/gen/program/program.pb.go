@@ -1523,17 +1523,70 @@ func (x *GetProgramDetailResp) GetProgram() *ProgramDetail {
 	return nil
 }
 
-type NormalizeTagsReq struct {
+// NormalizeTagItem 单个标签维度的待归一取值
+type NormalizeTagItem struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Dimension     TagDimension           `protobuf:"varint,1,opt,name=dimension,proto3,enum=program.TagDimension" json:"dimension,omitempty"` // 标签维度
-	Values        []string               `protobuf:"bytes,2,rep,name=values,proto3" json:"values,omitempty"`                                  // 同一维度的多个取值
+	Values        []string               `protobuf:"bytes,2,rep,name=values,proto3" json:"values,omitempty"`                                  // 同一维度的多个取值，不可为空
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *NormalizeTagItem) Reset() {
+	*x = NormalizeTagItem{}
+	mi := &file_program_program_proto_msgTypes[18]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *NormalizeTagItem) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*NormalizeTagItem) ProtoMessage() {}
+
+func (x *NormalizeTagItem) ProtoReflect() protoreflect.Message {
+	mi := &file_program_program_proto_msgTypes[18]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use NormalizeTagItem.ProtoReflect.Descriptor instead.
+func (*NormalizeTagItem) Descriptor() ([]byte, []int) {
+	return file_program_program_proto_rawDescGZIP(), []int{18}
+}
+
+func (x *NormalizeTagItem) GetDimension() TagDimension {
+	if x != nil {
+		return x.Dimension
+	}
+	return TagDimension_TAG_DIMENSION_UNSPECIFIED
+}
+
+func (x *NormalizeTagItem) GetValues() []string {
+	if x != nil {
+		return x.Values
+	}
+	return nil
+}
+
+// NormalizeTagsReq 多维度批量归一请求：维度不可重复，每组取值不可为空
+type NormalizeTagsReq struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Items         []*NormalizeTagItem    `protobuf:"bytes,1,rep,name=items,proto3" json:"items,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *NormalizeTagsReq) Reset() {
 	*x = NormalizeTagsReq{}
-	mi := &file_program_program_proto_msgTypes[18]
+	mi := &file_program_program_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1545,7 +1598,7 @@ func (x *NormalizeTagsReq) String() string {
 func (*NormalizeTagsReq) ProtoMessage() {}
 
 func (x *NormalizeTagsReq) ProtoReflect() protoreflect.Message {
-	mi := &file_program_program_proto_msgTypes[18]
+	mi := &file_program_program_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1558,19 +1611,12 @@ func (x *NormalizeTagsReq) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NormalizeTagsReq.ProtoReflect.Descriptor instead.
 func (*NormalizeTagsReq) Descriptor() ([]byte, []int) {
-	return file_program_program_proto_rawDescGZIP(), []int{18}
+	return file_program_program_proto_rawDescGZIP(), []int{19}
 }
 
-func (x *NormalizeTagsReq) GetDimension() TagDimension {
+func (x *NormalizeTagsReq) GetItems() []*NormalizeTagItem {
 	if x != nil {
-		return x.Dimension
-	}
-	return TagDimension_TAG_DIMENSION_UNSPECIFIED
-}
-
-func (x *NormalizeTagsReq) GetValues() []string {
-	if x != nil {
-		return x.Values
+		return x.Items
 	}
 	return nil
 }
@@ -1584,7 +1630,7 @@ type NormalizeTagCandidates struct {
 
 func (x *NormalizeTagCandidates) Reset() {
 	*x = NormalizeTagCandidates{}
-	mi := &file_program_program_proto_msgTypes[19]
+	mi := &file_program_program_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1596,7 +1642,7 @@ func (x *NormalizeTagCandidates) String() string {
 func (*NormalizeTagCandidates) ProtoMessage() {}
 
 func (x *NormalizeTagCandidates) ProtoReflect() protoreflect.Message {
-	mi := &file_program_program_proto_msgTypes[19]
+	mi := &file_program_program_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1609,7 +1655,7 @@ func (x *NormalizeTagCandidates) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NormalizeTagCandidates.ProtoReflect.Descriptor instead.
 func (*NormalizeTagCandidates) Descriptor() ([]byte, []int) {
-	return file_program_program_proto_rawDescGZIP(), []int{19}
+	return file_program_program_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *NormalizeTagCandidates) GetCandidates() []string {
@@ -1619,18 +1665,79 @@ func (x *NormalizeTagCandidates) GetCandidates() []string {
 	return nil
 }
 
-type NormalizeTagsResp struct {
+// NormalizeTagResult 单个维度的归一结果，error 非空表示该维度归一失败
+type NormalizeTagResult struct {
 	state         protoimpl.MessageState    `protogen:"open.v1"`
-	Code          int32                     `protobuf:"varint,1,opt,name=code,proto3" json:"code,omitempty"`
-	Msg           string                    `protobuf:"bytes,2,opt,name=msg,proto3" json:"msg,omitempty"`
-	Items         []*NormalizeTagCandidates `protobuf:"bytes,3,rep,name=items,proto3" json:"items,omitempty"` // 与 values 等长，逐值返回候选
+	Dimension     TagDimension              `protobuf:"varint,1,opt,name=dimension,proto3,enum=program.TagDimension" json:"dimension,omitempty"` // 与请求组维度一致
+	Items         []*NormalizeTagCandidates `protobuf:"bytes,2,rep,name=items,proto3" json:"items,omitempty"`                                    // 与同组 values 等长，逐值返回候选
+	Error         string                    `protobuf:"bytes,3,opt,name=error,proto3" json:"error,omitempty"`                                    // 成功为空，失败为错误文本
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *NormalizeTagResult) Reset() {
+	*x = NormalizeTagResult{}
+	mi := &file_program_program_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *NormalizeTagResult) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*NormalizeTagResult) ProtoMessage() {}
+
+func (x *NormalizeTagResult) ProtoReflect() protoreflect.Message {
+	mi := &file_program_program_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use NormalizeTagResult.ProtoReflect.Descriptor instead.
+func (*NormalizeTagResult) Descriptor() ([]byte, []int) {
+	return file_program_program_proto_rawDescGZIP(), []int{21}
+}
+
+func (x *NormalizeTagResult) GetDimension() TagDimension {
+	if x != nil {
+		return x.Dimension
+	}
+	return TagDimension_TAG_DIMENSION_UNSPECIFIED
+}
+
+func (x *NormalizeTagResult) GetItems() []*NormalizeTagCandidates {
+	if x != nil {
+		return x.Items
+	}
+	return nil
+}
+
+func (x *NormalizeTagResult) GetError() string {
+	if x != nil {
+		return x.Error
+	}
+	return ""
+}
+
+type NormalizeTagsResp struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Code          int32                  `protobuf:"varint,1,opt,name=code,proto3" json:"code,omitempty"`
+	Msg           string                 `protobuf:"bytes,2,opt,name=msg,proto3" json:"msg,omitempty"`
+	Results       []*NormalizeTagResult  `protobuf:"bytes,3,rep,name=results,proto3" json:"results,omitempty"` // 各组归一结果
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *NormalizeTagsResp) Reset() {
 	*x = NormalizeTagsResp{}
-	mi := &file_program_program_proto_msgTypes[20]
+	mi := &file_program_program_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1642,7 +1749,7 @@ func (x *NormalizeTagsResp) String() string {
 func (*NormalizeTagsResp) ProtoMessage() {}
 
 func (x *NormalizeTagsResp) ProtoReflect() protoreflect.Message {
-	mi := &file_program_program_proto_msgTypes[20]
+	mi := &file_program_program_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1655,7 +1762,7 @@ func (x *NormalizeTagsResp) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NormalizeTagsResp.ProtoReflect.Descriptor instead.
 func (*NormalizeTagsResp) Descriptor() ([]byte, []int) {
-	return file_program_program_proto_rawDescGZIP(), []int{20}
+	return file_program_program_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *NormalizeTagsResp) GetCode() int32 {
@@ -1672,9 +1779,9 @@ func (x *NormalizeTagsResp) GetMsg() string {
 	return ""
 }
 
-func (x *NormalizeTagsResp) GetItems() []*NormalizeTagCandidates {
+func (x *NormalizeTagsResp) GetResults() []*NormalizeTagResult {
 	if x != nil {
-		return x.Items
+		return x.Results
 	}
 	return nil
 }
@@ -1690,7 +1797,7 @@ type GetLockResultReq struct {
 
 func (x *GetLockResultReq) Reset() {
 	*x = GetLockResultReq{}
-	mi := &file_program_program_proto_msgTypes[21]
+	mi := &file_program_program_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1702,7 +1809,7 @@ func (x *GetLockResultReq) String() string {
 func (*GetLockResultReq) ProtoMessage() {}
 
 func (x *GetLockResultReq) ProtoReflect() protoreflect.Message {
-	mi := &file_program_program_proto_msgTypes[21]
+	mi := &file_program_program_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1715,7 +1822,7 @@ func (x *GetLockResultReq) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetLockResultReq.ProtoReflect.Descriptor instead.
 func (*GetLockResultReq) Descriptor() ([]byte, []int) {
-	return file_program_program_proto_rawDescGZIP(), []int{21}
+	return file_program_program_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *GetLockResultReq) GetProgramId() int64 {
@@ -1751,7 +1858,7 @@ type GetLockResultResp struct {
 
 func (x *GetLockResultResp) Reset() {
 	*x = GetLockResultResp{}
-	mi := &file_program_program_proto_msgTypes[22]
+	mi := &file_program_program_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1763,7 +1870,7 @@ func (x *GetLockResultResp) String() string {
 func (*GetLockResultResp) ProtoMessage() {}
 
 func (x *GetLockResultResp) ProtoReflect() protoreflect.Message {
-	mi := &file_program_program_proto_msgTypes[22]
+	mi := &file_program_program_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1776,7 +1883,7 @@ func (x *GetLockResultResp) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetLockResultResp.ProtoReflect.Descriptor instead.
 func (*GetLockResultResp) Descriptor() ([]byte, []int) {
-	return file_program_program_proto_rawDescGZIP(), []int{22}
+	return file_program_program_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *GetLockResultResp) GetCode() int32 {
@@ -1939,17 +2046,23 @@ const file_program_program_proto_rawDesc = "" +
 	"\x04code\x18\x01 \x01(\x05R\x04code\x12\x10\n" +
 	"\x03msg\x18\x02 \x01(\tR\x03msg\x120\n" +
 	"\aprogram\x18\x03 \x01(\v2\x16.program.ProgramDetailR\aprogram\"_\n" +
-	"\x10NormalizeTagsReq\x123\n" +
+	"\x10NormalizeTagItem\x123\n" +
 	"\tdimension\x18\x01 \x01(\x0e2\x15.program.TagDimensionR\tdimension\x12\x16\n" +
-	"\x06values\x18\x02 \x03(\tR\x06values\"8\n" +
+	"\x06values\x18\x02 \x03(\tR\x06values\"C\n" +
+	"\x10NormalizeTagsReq\x12/\n" +
+	"\x05items\x18\x01 \x03(\v2\x19.program.NormalizeTagItemR\x05items\"8\n" +
 	"\x16NormalizeTagCandidates\x12\x1e\n" +
 	"\n" +
 	"candidates\x18\x01 \x03(\tR\n" +
-	"candidates\"p\n" +
+	"candidates\"\x96\x01\n" +
+	"\x12NormalizeTagResult\x123\n" +
+	"\tdimension\x18\x01 \x01(\x0e2\x15.program.TagDimensionR\tdimension\x125\n" +
+	"\x05items\x18\x02 \x03(\v2\x1f.program.NormalizeTagCandidatesR\x05items\x12\x14\n" +
+	"\x05error\x18\x03 \x01(\tR\x05error\"p\n" +
 	"\x11NormalizeTagsResp\x12\x12\n" +
 	"\x04code\x18\x01 \x01(\x05R\x04code\x12\x10\n" +
 	"\x03msg\x18\x02 \x01(\tR\x03msg\x125\n" +
-	"\x05items\x18\x03 \x03(\v2\x1f.program.NormalizeTagCandidatesR\x05items\"v\n" +
+	"\aresults\x18\x03 \x03(\v2\x1b.program.NormalizeTagResultR\aresults\"v\n" +
 	"\x10GetLockResultReq\x12\x1c\n" +
 	"\tprogramId\x18\x01 \x01(\x03R\tprogramId\x12\x18\n" +
 	"\aorderNo\x18\x02 \x01(\x03R\aorderNo\x12*\n" +
@@ -1993,7 +2106,7 @@ func file_program_program_proto_rawDescGZIP() []byte {
 }
 
 var file_program_program_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_program_program_proto_msgTypes = make([]protoimpl.MessageInfo, 23)
+var file_program_program_proto_msgTypes = make([]protoimpl.MessageInfo, 25)
 var file_program_program_proto_goTypes = []any{
 	(TagDimension)(0),              // 0: program.TagDimension
 	(LockResultState)(0),           // 1: program.LockResultState
@@ -2015,11 +2128,13 @@ var file_program_program_proto_goTypes = []any{
 	(*ProgramDetail)(nil),          // 17: program.ProgramDetail
 	(*GetProgramDetailReq)(nil),    // 18: program.GetProgramDetailReq
 	(*GetProgramDetailResp)(nil),   // 19: program.GetProgramDetailResp
-	(*NormalizeTagsReq)(nil),       // 20: program.NormalizeTagsReq
-	(*NormalizeTagCandidates)(nil), // 21: program.NormalizeTagCandidates
-	(*NormalizeTagsResp)(nil),      // 22: program.NormalizeTagsResp
-	(*GetLockResultReq)(nil),       // 23: program.GetLockResultReq
-	(*GetLockResultResp)(nil),      // 24: program.GetLockResultResp
+	(*NormalizeTagItem)(nil),       // 20: program.NormalizeTagItem
+	(*NormalizeTagsReq)(nil),       // 21: program.NormalizeTagsReq
+	(*NormalizeTagCandidates)(nil), // 22: program.NormalizeTagCandidates
+	(*NormalizeTagResult)(nil),     // 23: program.NormalizeTagResult
+	(*NormalizeTagsResp)(nil),      // 24: program.NormalizeTagsResp
+	(*GetLockResultReq)(nil),       // 25: program.GetLockResultReq
+	(*GetLockResultResp)(nil),      // 26: program.GetLockResultResp
 }
 var file_program_program_proto_depIdxs = []int32{
 	2,  // 0: program.LockSeatsResp.seats:type_name -> program.SeatInfo
@@ -2031,31 +2146,34 @@ var file_program_program_proto_depIdxs = []int32{
 	10, // 6: program.ProgramDetail.showTimes:type_name -> program.ShowTimeInfo
 	11, // 7: program.ProgramDetail.categories:type_name -> program.ProgramCategorySummary
 	17, // 8: program.GetProgramDetailResp.program:type_name -> program.ProgramDetail
-	0,  // 9: program.NormalizeTagsReq.dimension:type_name -> program.TagDimension
-	21, // 10: program.NormalizeTagsResp.items:type_name -> program.NormalizeTagCandidates
-	1,  // 11: program.GetLockResultResp.state:type_name -> program.LockResultState
-	2,  // 12: program.GetLockResultResp.seats:type_name -> program.SeatInfo
-	3,  // 13: program.Program.LockSeats:input_type -> program.LockSeatsReq
-	6,  // 14: program.Program.OperateSeats:input_type -> program.OperateSeatsReq
-	8,  // 15: program.Program.Remain:input_type -> program.RemainReq
-	13, // 16: program.Program.SearchPrograms:input_type -> program.SearchProgramsReq
-	15, // 17: program.Program.ListPrograms:input_type -> program.ListProgramsReq
-	18, // 18: program.Program.GetProgramDetail:input_type -> program.GetProgramDetailReq
-	20, // 19: program.Program.NormalizeTags:input_type -> program.NormalizeTagsReq
-	23, // 20: program.Program.GetLockResult:input_type -> program.GetLockResultReq
-	4,  // 21: program.Program.LockSeats:output_type -> program.LockSeatsResp
-	7,  // 22: program.Program.OperateSeats:output_type -> program.OperateSeatsResp
-	9,  // 23: program.Program.Remain:output_type -> program.RemainResp
-	14, // 24: program.Program.SearchPrograms:output_type -> program.SearchProgramsResp
-	16, // 25: program.Program.ListPrograms:output_type -> program.ListProgramsResp
-	19, // 26: program.Program.GetProgramDetail:output_type -> program.GetProgramDetailResp
-	22, // 27: program.Program.NormalizeTags:output_type -> program.NormalizeTagsResp
-	24, // 28: program.Program.GetLockResult:output_type -> program.GetLockResultResp
-	21, // [21:29] is the sub-list for method output_type
-	13, // [13:21] is the sub-list for method input_type
-	13, // [13:13] is the sub-list for extension type_name
-	13, // [13:13] is the sub-list for extension extendee
-	0,  // [0:13] is the sub-list for field type_name
+	0,  // 9: program.NormalizeTagItem.dimension:type_name -> program.TagDimension
+	20, // 10: program.NormalizeTagsReq.items:type_name -> program.NormalizeTagItem
+	0,  // 11: program.NormalizeTagResult.dimension:type_name -> program.TagDimension
+	22, // 12: program.NormalizeTagResult.items:type_name -> program.NormalizeTagCandidates
+	23, // 13: program.NormalizeTagsResp.results:type_name -> program.NormalizeTagResult
+	1,  // 14: program.GetLockResultResp.state:type_name -> program.LockResultState
+	2,  // 15: program.GetLockResultResp.seats:type_name -> program.SeatInfo
+	3,  // 16: program.Program.LockSeats:input_type -> program.LockSeatsReq
+	6,  // 17: program.Program.OperateSeats:input_type -> program.OperateSeatsReq
+	8,  // 18: program.Program.Remain:input_type -> program.RemainReq
+	13, // 19: program.Program.SearchPrograms:input_type -> program.SearchProgramsReq
+	15, // 20: program.Program.ListPrograms:input_type -> program.ListProgramsReq
+	18, // 21: program.Program.GetProgramDetail:input_type -> program.GetProgramDetailReq
+	21, // 22: program.Program.NormalizeTags:input_type -> program.NormalizeTagsReq
+	25, // 23: program.Program.GetLockResult:input_type -> program.GetLockResultReq
+	4,  // 24: program.Program.LockSeats:output_type -> program.LockSeatsResp
+	7,  // 25: program.Program.OperateSeats:output_type -> program.OperateSeatsResp
+	9,  // 26: program.Program.Remain:output_type -> program.RemainResp
+	14, // 27: program.Program.SearchPrograms:output_type -> program.SearchProgramsResp
+	16, // 28: program.Program.ListPrograms:output_type -> program.ListProgramsResp
+	19, // 29: program.Program.GetProgramDetail:output_type -> program.GetProgramDetailResp
+	24, // 30: program.Program.NormalizeTags:output_type -> program.NormalizeTagsResp
+	26, // 31: program.Program.GetLockResult:output_type -> program.GetLockResultResp
+	24, // [24:32] is the sub-list for method output_type
+	16, // [16:24] is the sub-list for method input_type
+	16, // [16:16] is the sub-list for extension type_name
+	16, // [16:16] is the sub-list for extension extendee
+	0,  // [0:16] is the sub-list for field type_name
 }
 
 func init() { file_program_program_proto_init() }
@@ -2069,7 +2187,7 @@ func file_program_program_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_program_program_proto_rawDesc), len(file_program_program_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   23,
+			NumMessages:   25,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

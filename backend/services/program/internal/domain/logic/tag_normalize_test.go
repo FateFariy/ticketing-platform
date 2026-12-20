@@ -8,13 +8,15 @@ import (
 
 	"github.com/swiftbit/ticketing-platform/services/program/internal/domain/adapter"
 	"github.com/swiftbit/ticketing-platform/services/program/internal/domain/model/enum"
+	"github.com/swiftbit/ticketing-platform/services/program/internal/domain/model/vo"
 )
 
 // tagDictionaryFake 按维度返回预设取值并记录调用次数
 type tagDictionaryFake struct {
 	values map[enum.TagDimension][]string // 维度 → 目录取值
 	calls  map[enum.TagDimension]int      // 维度 → 读取次数
-	err    error                          // 非 nil 时读取失败
+	err    error                          // 所有维度的读取错误
+	errs   map[enum.TagDimension]error    // 指定维度的读取错误
 }
 
 var _ adapter.TagDictionary = (*tagDictionaryFake)(nil)
@@ -25,6 +27,9 @@ func (f *tagDictionaryFake) ListTagValues(_ context.Context, dimension enum.TagD
 		f.calls = make(map[enum.TagDimension]int)
 	}
 	f.calls[dimension]++
+	if err := f.errs[dimension]; err != nil {
+		return nil, err
+	}
 	if f.err != nil {
 		return nil, f.err
 	}
@@ -104,41 +109,51 @@ func TestMatchTagCandidates(t *testing.T) {
 	}
 }
 
-// TestNormalizeTags_DictionaryError 断言字典读取失败向上传递
-func TestNormalizeTags_DictionaryError(t *testing.T) {
+// TestNormalizeTags_DictionaryErrorFailsItem 断言字典失败只让该组结果带 Err，不让整批报错
+func TestNormalizeTags_DictionaryErrorFailsItem(t *testing.T) {
 	dictionary := &tagDictionaryFake{err: errors.New("db down")}
 	normalizer := NewTagNormalize(dictionary)
+	items := []*vo.TagNormalizeItem{{Dimension: enum.TagDimensionGenre, Values: []string{"话剧"}}}
 
-	if _, err := normalizer.NormalizeTags(context.Background(), enum.TagDimensionGenre, []string{"话剧"}); err == nil {
-		t.Fatal("字典读取失败应返回错误")
+	results, err := normalizer.NormalizeTags(context.Background(), items)
+	if err != nil {
+		t.Fatalf("单组失败不应让整批报错: %v", err)
+	}
+	if len(results) != 1 || results[0].Err != "db down" {
+		t.Fatalf("字典失败应只标记该组 Err: %+v", results)
 	}
 }
 
-// TestNormalizeTags_NoCandidate 断言无候选时返回成功与非 nil 空切片
+// TestNormalizeTags_NoCandidate 断言无候选时该组返回成功与非 nil 空切片
 func TestNormalizeTags_NoCandidate(t *testing.T) {
 	dictionary := &tagDictionaryFake{values: map[enum.TagDimension][]string{
 		enum.TagDimensionArtist: {"周深"},
 	}}
 	normalizer := NewTagNormalize(dictionary)
+	items := []*vo.TagNormalizeItem{{Dimension: enum.TagDimensionArtist, Values: []string{"五月天"}}}
 
-	got, err := normalizer.NormalizeTags(context.Background(), enum.TagDimensionArtist, []string{"五月天"})
+	results, err := normalizer.NormalizeTags(context.Background(), items)
 	if err != nil {
 		t.Fatalf("无候选不应返回错误: %v", err)
 	}
-	if len(got) != 1 || got[0] == nil || len(got[0]) != 0 {
-		t.Fatalf("无候选应返回等长的空切片，实际 %+v", got)
+	want := []*vo.TagNormalizeItemResult{{
+		Dimension:  enum.TagDimensionArtist,
+		Candidates: [][]string{{}},
+	}}
+	if !reflect.DeepEqual(results, want) {
+		t.Fatalf("无候选应返回等长的空切片:\n got  %+v\n want %+v", results, want)
 	}
 }
 
-// TestNormalizeTags_Batch 表驱动覆盖批量逐值返回、单值零候选、空入参与维度非法整体报错
+// TestNormalizeTags_Batch 表驱动覆盖批量逐值返回、空入参与维度非法整体报错
 func TestNormalizeTags_Batch(t *testing.T) {
 	cases := []struct {
-		name      string // 用例名
+		name      string
 		dimension enum.TagDimension
 		values    []string
 		want      [][]string
-		wantCalls int  // 维度取值集合读取次数
-		wantErr   bool // 是否期望整体报错
+		wantCalls int
+		wantErr   string
 	}{
 		{
 			name:      "批量逐值返回等长候选",
@@ -154,10 +169,10 @@ func TestNormalizeTags_Batch(t *testing.T) {
 			want:      [][]string{},
 		},
 		{
-			name:      "维度非法整体报错且不读字典",
+			name:      "维度非法只标记该项且不读字典",
 			dimension: enum.TagDimension("unknown"),
 			values:    []string{"话剧"},
-			wantErr:   true,
+			wantErr:   "标签归一不支持的维度: \"unknown\"",
 		},
 	}
 	for _, c := range cases {
@@ -166,21 +181,24 @@ func TestNormalizeTags_Batch(t *testing.T) {
 				enum.TagDimensionGenre: {"悬疑剧", "话剧", "音乐剧"},
 			}}
 			normalizer := NewTagNormalize(dictionary)
+			items := []*vo.TagNormalizeItem{{Dimension: c.dimension, Values: c.values}}
 
-			got, err := normalizer.NormalizeTags(context.Background(), c.dimension, c.values)
-			if c.wantErr {
-				if err == nil {
-					t.Fatal("非法维度应返回错误")
+			results, err := normalizer.NormalizeTags(context.Background(), items)
+			if c.wantErr != "" {
+				if err != nil {
+					t.Fatalf("单组失败不应让整批报错: %v", err)
 				}
-				if got != nil {
-					t.Fatalf("非法维度不应返回候选: %+v", got)
+				want := []*vo.TagNormalizeItemResult{{Dimension: c.dimension, Err: c.wantErr}}
+				if !reflect.DeepEqual(results, want) {
+					t.Fatalf("非法维度应只标记该项:\n got  %+v\n want %+v", results, want)
 				}
 			} else {
 				if err != nil {
 					t.Fatalf("归一失败: %v", err)
 				}
-				if !reflect.DeepEqual(got, c.want) {
-					t.Fatalf("批量候选不符:\n got  %+v\n want %+v", got, c.want)
+				want := []*vo.TagNormalizeItemResult{{Dimension: c.dimension, Candidates: c.want}}
+				if !reflect.DeepEqual(results, want) {
+					t.Fatalf("批量候选不符:\n got  %+v\n want %+v", results, want)
 				}
 			}
 			if calls := dictionary.calls[c.dimension]; calls != c.wantCalls {
@@ -190,19 +208,88 @@ func TestNormalizeTags_Batch(t *testing.T) {
 	}
 }
 
+// TestNormalizeTags_MultipleItems 断言多维度按请求组顺序返回，且每个维度只读一次字典
+func TestNormalizeTags_MultipleItems(t *testing.T) {
+	dictionary := &tagDictionaryFake{values: map[enum.TagDimension][]string{
+		enum.TagDimensionGenre: {"悬疑剧", "话剧"},
+		enum.TagDimensionVenue: {"上海大剧院"},
+		enum.TagDimensionCity:  {"上海", "北京"},
+	}}
+	normalizer := NewTagNormalize(dictionary)
+	items := []*vo.TagNormalizeItem{
+		{Dimension: enum.TagDimensionGenre, Values: []string{"悬疑剧", "相声"}},
+		{Dimension: enum.TagDimensionVenue, Values: []string{"上海大剧院"}},
+		{Dimension: enum.TagDimensionCity, Values: []string{"上海市"}},
+	}
+
+	results, err := normalizer.NormalizeTags(context.Background(), items)
+	if err != nil {
+		t.Fatalf("多维度归一失败: %v", err)
+	}
+	want := []*vo.TagNormalizeItemResult{
+		{Dimension: enum.TagDimensionGenre, Candidates: [][]string{{"悬疑剧"}, {}}},
+		{Dimension: enum.TagDimensionVenue, Candidates: [][]string{{"上海大剧院"}}},
+		{Dimension: enum.TagDimensionCity, Candidates: [][]string{{"上海"}}},
+	}
+	if !reflect.DeepEqual(results, want) {
+		t.Fatalf("多维度结果不符:\n got  %+v\n want %+v", results, want)
+	}
+	for _, dimension := range []enum.TagDimension{
+		enum.TagDimensionGenre, enum.TagDimensionVenue, enum.TagDimensionCity,
+	} {
+		if calls := dictionary.calls[dimension]; calls != 1 {
+			t.Fatalf("维度 %s 字典读取次数应为 1，实际 %d", dimension, calls)
+		}
+	}
+}
+
+// TestNormalizeTags_ItemErrorIsolated 断言一个维度字典失败不影响同批其他维度
+func TestNormalizeTags_ItemErrorIsolated(t *testing.T) {
+	dictionary := &tagDictionaryFake{
+		values: map[enum.TagDimension][]string{enum.TagDimensionVenue: {"上海大剧院"}},
+		errs:   map[enum.TagDimension]error{enum.TagDimensionGenre: errors.New("db down")},
+	}
+	normalizer := NewTagNormalize(dictionary)
+	items := []*vo.TagNormalizeItem{
+		{Dimension: enum.TagDimensionGenre, Values: []string{"话剧"}},
+		{Dimension: enum.TagDimensionVenue, Values: []string{"上海大剧院"}},
+	}
+
+	results, err := normalizer.NormalizeTags(context.Background(), items)
+	if err != nil {
+		t.Fatalf("单维度失败不应让整批报错: %v", err)
+	}
+	if len(results) != 2 || results[0].Err != "db down" {
+		t.Fatalf("genre 组应标记失败: %+v", results)
+	}
+	if results[1].Err != "" || !reflect.DeepEqual(results[1].Candidates, [][]string{{"上海大剧院"}}) {
+		t.Fatalf("venue 组应不受影响: %+v", results[1])
+	}
+	if dictionary.calls[enum.TagDimensionGenre] != 1 || dictionary.calls[enum.TagDimensionVenue] != 1 {
+		t.Fatalf("每个维度应只读一次字典: %+v", dictionary.calls)
+	}
+}
+
 // TestNormalizeTags_City 断言城市维度可归一
 func TestNormalizeTags_City(t *testing.T) {
 	dictionary := &tagDictionaryFake{values: map[enum.TagDimension][]string{
 		enum.TagDimensionCity: {"上海", "北京"},
 	}}
 	normalizer := NewTagNormalize(dictionary)
-	ctx := context.Background()
+	items := []*vo.TagNormalizeItem{{
+		Dimension: enum.TagDimensionCity,
+		Values:    []string{"上海市", "北京"},
+	}}
 
-	got, err := normalizer.NormalizeTags(ctx, enum.TagDimensionCity, []string{"上海市", "北京"})
+	results, err := normalizer.NormalizeTags(context.Background(), items)
 	if err != nil {
 		t.Fatalf("城市归一失败: %v", err)
 	}
-	if want := [][]string{{"上海"}, {"北京"}}; !reflect.DeepEqual(got, want) {
-		t.Fatalf("城市候选不符:\n got  %+v\n want %+v", got, want)
+	want := []*vo.TagNormalizeItemResult{{
+		Dimension:  enum.TagDimensionCity,
+		Candidates: [][]string{{"上海"}, {"北京"}},
+	}}
+	if !reflect.DeepEqual(results, want) {
+		t.Fatalf("城市候选不符:\n got  %+v\n want %+v", results, want)
 	}
 }
