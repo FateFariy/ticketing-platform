@@ -45,12 +45,15 @@ type MessagesReq struct {
 	Limit          int32  `form:"limit,default=20"`
 }
 
-// PreferenceItem 用户偏好条目
+// PreferenceItem 用户偏好条目，schema 为槽位族、content 为用户原话、updated_at 为更新时间
 type PreferenceItem struct {
 	PreferenceId string `json:"preferenceId"`
 	Slot         string `json:"slot"`
 	Value        string `json:"value"`
 	Polarity     string `json:"polarity"`
+	Schema       string `json:"schema"`
+	Content      string `json:"content"`
+	UpdatedAt    string `json:"updated_at"`
 }
 
 // PreferencesResp 偏好列表响应，无数据时返回空数组
@@ -63,12 +66,29 @@ type PreferencesReq struct {
 	Limit int32 `form:"limit,default=10"`
 }
 
-// DeletePreferenceReq 按偏好 ID 删除单条偏好，归属由身份上下文限定
-type DeletePreferenceReq struct {
-	PreferenceId string `path:"preferenceId"`
+// DeletePreferencesReq 按偏好 ID 批量删除，单条即传一个 ID，归属由身份上下文限定
+type DeletePreferencesReq struct {
+	PreferenceIds []string `json:"preferenceIds"`
 }
 
-// DeletePreferenceResp 删除偏好响应，deleted 为实际删除行数，0 表示目标已不存在
-type DeletePreferenceResp struct {
+// DeletePreferencesResp 偏好删除响应，deleted 为实际删除行数，0 表示目标均已不存在
+type DeletePreferencesResp struct {
 	Deleted int64 `json:"deleted"`
+}
+
+// ConversationItem 会话列表条目，标题与活跃时间均由服务端生成，身份不进入 DTO
+type ConversationItem struct {
+	ConversationId string `json:"conversationId"`
+	Title          string `json:"title"`
+	LastMessageAt  string `json:"lastMessageAt"`
+}
+
+// ConversationsResp 会话列表响应，无数据时返回空数组
+type ConversationsResp struct {
+	Conversations []*ConversationItem `json:"conversations"`
+}
+
+// ConversationsReq 会话列表查询，limit 默认 20、上限 50
+type ConversationsReq struct {
+	Limit int32 `form:"limit,default=20"`
 }

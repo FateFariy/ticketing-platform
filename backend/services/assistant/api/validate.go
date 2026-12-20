@@ -11,6 +11,7 @@ const (
 	maxTurnLimit           int32 = 50
 	defaultPreferenceLimit int32 = 10
 	maxPreferenceLimit     int32 = 50
+	maxDeletePreferenceIds int32 = 50
 )
 
 // Validate 校验发起对话参数：消息去空白后不能为空
@@ -55,6 +56,17 @@ func (r *PreferencesReq) Validate() error {
 	}
 	if r.Limit > maxPreferenceLimit {
 		r.Limit = maxPreferenceLimit
+	}
+	return nil
+}
+
+// Validate 校验按 ID 批量删除偏好参数：数组非空、不超过 50
+func (r *DeletePreferencesReq) Validate() error {
+	if len(r.PreferenceIds) == 0 {
+		return common.ErrInvalidParam
+	}
+	if len(r.PreferenceIds) > int(maxDeletePreferenceIds) {
+		return common.ErrInvalidParam
 	}
 	return nil
 }

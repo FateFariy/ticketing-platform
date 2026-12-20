@@ -25,6 +25,12 @@ type ConversationRepository interface {
 
 	// DeleteConversationClaim 释放执行权：仅当会话仍由 owner 持有时清空执行权字段，返回受影响行数
 	DeleteConversationClaim(ctx context.Context, conversationId, owner string) (int64, error)
+
+	// ListConversationsByUser 按用户列举会话，返回标题与更新时间，按更新时间倒序
+	ListConversationsByUser(ctx context.Context, userId int64, limit int) ([]*entity.Conversation, error)
+
+	// UpdateConversationTitle 仅在标题为空时写入首条提问生成的标题，返回受影响行数
+	UpdateConversationTitle(ctx context.Context, conversationId, title string) (int64, error)
 }
 
 // ConversationTurnRepository 对话轮次仓储
@@ -59,12 +65,12 @@ type UserPreferenceRepository interface {
 	// ListUserPreferenceByUser 按更新时间倒序列出用户偏好；limit <= 0 时返回空切片
 	ListUserPreferenceByUser(ctx context.Context, userId int64, limit int) ([]*entity.UserPreference, error)
 
-	// UpsertUserPreference 写入偏好，唯一键冲突时刷新极性、内容与更新时间
-	UpsertUserPreference(ctx context.Context, preference *entity.UserPreference) error
+	// UpsertUserPreferences 一次写入整批偏好，空切片直接返回，唯一键冲突时刷新用户原话与更新时间
+	UpsertUserPreferences(ctx context.Context, preferences []*entity.UserPreference) error
 
-	// DeleteUserPreference 物理删除偏好；value 为空表示清空整个槽位，返回受影响行数
-	DeleteUserPreference(ctx context.Context, userId int64, slot enum.Slot, value string) (int64, error)
+	// DeleteUserPreferenceByIds 按偏好 ID 与用户归属物理删除；未传 preferenceIds 时清空该用户全部偏好，0 行视为成功
+	DeleteUserPreferenceByIds(ctx context.Context, userId int64, preferenceIds ...string) (int64, error)
 
-	// DeleteUserPreferenceById 按偏好 ID 与用户归属物理删除单条，供偏好管理通道使用；0 行视为成功
-	DeleteUserPreferenceById(ctx context.Context, userId int64, preferenceId string) (int64, error)
+	// DeleteUserPreferenceBySlot 按槽位与取值物理删除；value 为空表示清空整个槽位，返回受影响行数
+	DeleteUserPreferenceBySlot(ctx context.Context, userId int64, slot enum.Slot, value string) (int64, error)
 }

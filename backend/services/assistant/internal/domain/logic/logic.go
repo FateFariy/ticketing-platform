@@ -24,6 +24,9 @@ type AssistantLogic interface {
 	// ListPreferences 按更新时间倒序读取用户偏好
 	ListPreferences(ctx context.Context, userId int64, limit int) ([]*entity.UserPreference, error)
 
-	// DeleteUserPreferenceById 按偏好 ID 与用户归属物理删除单条，0 行视为幂等成功
-	DeleteUserPreferenceById(ctx context.Context, userId int64, preferenceId string) (int64, error)
+	// DeleteUserPreferences 按偏好 ID 与用户归属物理删除指定偏好，不传 ID 即清空全部，0 行视为幂等成功
+	DeleteUserPreferences(ctx context.Context, userId int64, preferenceIds ...string) (int64, error)
+
+	// ListConversations 按用户列举最近会话，按更新时间倒序
+	ListConversations(ctx context.Context, userId int64, limit int) ([]*entity.Conversation, error)
 }

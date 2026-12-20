@@ -7,6 +7,7 @@ import (
 	"gorm.io/gorm/clause"
 
 	"github.com/swiftbit/ticketing-platform/pkg/infra"
+	"github.com/swiftbit/ticketing-platform/pkg/utils"
 	"github.com/swiftbit/ticketing-platform/services/assistant/internal/domain/adapter"
 	"github.com/swiftbit/ticketing-platform/services/assistant/internal/domain/model/entity"
 	"github.com/swiftbit/ticketing-platform/services/assistant/internal/domain/model/enum"
@@ -42,30 +43,48 @@ func (r *UserPreferenceRepositoryImpl) ListUserPreferenceByUser(ctx context.Cont
 	return facts, nil
 }
 
-// UpsertUserPreference 写入偏好；唯一键 (user_id, slot, value) 冲突时刷新用户原话与更新时间（槽位已体现极性，不更新）
-func (r *UserPreferenceRepositoryImpl) UpsertUserPreference(ctx context.Context, preference *entity.UserPreference) error {
-	row := model.UserPreference{
-		PreferenceId: preference.PreferenceId,
-		UserId:       preference.UserId,
-		Schema:       preference.Schema,
-		Slot:         string(preference.Slot),
-		Value:        preference.Value,
-		Polarity:     string(preference.Polarity),
-		Content:      preference.Content,
+// UpsertUserPreferences 一次写入整批偏好；空切片直接返回；唯一键 (user_id, slot, value) 冲突时刷新用户原话与更新时间
+func (r *UserPreferenceRepositoryImpl) UpsertUserPreferences(ctx context.Context, preferences []*entity.UserPreference) error {
+	if len(preferences) == 0 {
+		return nil
 	}
+	rows := utils.Map(preferences, func(preference *entity.UserPreference) *model.UserPreference {
+		return &model.UserPreference{
+			PreferenceId: preference.PreferenceId,
+			UserId:       preference.UserId,
+			Schema:       string(preference.Schema),
+			Slot:         string(preference.Slot),
+			Value:        preference.Value,
+			Polarity:     string(preference.Polarity),
+			Content:      preference.Content,
+		}
+	})
 	if err := r.DBWithContext(ctx).
 		Clauses(clause.OnConflict{
 			Columns:   []clause.Column{{Name: "user_id"}, {Name: "slot"}, {Name: "value"}},
 			DoUpdates: clause.AssignmentColumns([]string{"content", "updated_at"}),
 		}).
-		Create(&row).Error; err != nil {
-		return fmt.Errorf("写入用户 %d 偏好 %s=%s: %w", preference.UserId, preference.Slot, preference.Value, err)
+		Create(&rows).Error; err != nil {
+		return fmt.Errorf("批量写入 %d 条偏好: %w", len(preferences), err)
 	}
 	return nil
 }
 
-// DeleteUserPreference 物理删除偏好；value 为空表示清空整个槽位，0 行视为删除成功
-func (r *UserPreferenceRepositoryImpl) DeleteUserPreference(ctx context.Context, userId int64, slot enum.Slot, value string) (int64, error) {
+// DeleteUserPreferenceByIds 按偏好 ID 与用户归属物理删除；未传 preferenceIds 时清空该用户全部偏好，0 行视为删除成功
+func (r *UserPreferenceRepositoryImpl) DeleteUserPreferenceByIds(ctx context.Context, userId int64, preferenceIds ...string) (int64, error) {
+	query := r.DBWithContext(ctx).Unscoped().Where("user_id = ?", userId)
+	if len(preferenceIds) > 0 {
+		query = query.Where("preference_id IN ?", preferenceIds)
+	}
+	result := query.Delete(&model.UserPreference{})
+	if result.Error != nil {
+		return 0, fmt.Errorf("删除用户 %d 偏好 %v: %w", userId, preferenceIds, result.Error)
+	}
+	return result.RowsAffected, nil
+}
+
+// DeleteUserPreferenceBySlot 按槽位与取值物理删除偏好；value 为空表示清空整个槽位，0 行视为删除成功
+func (r *UserPreferenceRepositoryImpl) DeleteUserPreferenceBySlot(ctx context.Context, userId int64, slot enum.Slot, value string) (int64, error) {
 	query := r.DBWithContext(ctx).Unscoped().
 		Where("user_id = ? AND slot = ?", userId, slot)
 	if value != "" {
@@ -74,17 +93,6 @@ func (r *UserPreferenceRepositoryImpl) DeleteUserPreference(ctx context.Context,
 	result := query.Delete(&model.UserPreference{})
 	if result.Error != nil {
 		return 0, fmt.Errorf("删除用户 %d 偏好 %s=%s: %w", userId, slot, value, result.Error)
-	}
-	return result.RowsAffected, nil
-}
-
-// DeleteUserPreferenceById 按偏好 ID 与用户归属物理删除单条偏好，0 行视为删除成功
-func (r *UserPreferenceRepositoryImpl) DeleteUserPreferenceById(ctx context.Context, userId int64, preferenceId string) (int64, error) {
-	result := r.DBWithContext(ctx).Unscoped().
-		Where("preference_id = ? AND user_id = ?", preferenceId, userId).
-		Delete(&model.UserPreference{})
-	if result.Error != nil {
-		return 0, fmt.Errorf("删除用户 %d 偏好 %s: %w", userId, preferenceId, result.Error)
 	}
 	return result.RowsAffected, nil
 }

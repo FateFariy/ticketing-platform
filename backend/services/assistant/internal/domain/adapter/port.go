@@ -3,7 +3,6 @@ package adapter
 import (
 	"context"
 
-	"github.com/swiftbit/ticketing-platform/services/assistant/internal/domain/model/enum"
 	"github.com/swiftbit/ticketing-platform/services/assistant/internal/domain/model/vo"
 )
 
@@ -35,10 +34,10 @@ type ProgramQueryClient interface {
 	GetProgramDetail(ctx context.Context, programId int64) (*vo.ProgramHit, error)
 }
 
-// TagNormalizer 标签归一端口：把记忆取值归一为目录规范值
+// TagNormalizer 标签归一端口：把取值归一为目录规范值
 type TagNormalizer interface {
-	// NormalizeTags 同维度批量解析取值，返回与入参等长的候选数组；单值无候选返回空切片
-	NormalizeTags(ctx context.Context, kind enum.TagKind, values []string) ([][]string, error)
+	// NormalizeTags 多维度一次归一，结果与入参组等长同序；单组失败只置该组 Err
+	NormalizeTags(ctx context.Context, items []*vo.TagNormalizeItem) ([]*vo.TagNormalizeItemResult, error)
 }
 
 // FavoriteSignalSource 收藏信号来源：拉取收藏节目并补齐属性后归约

@@ -17,6 +17,12 @@ import (
 	errorx "github.com/swiftbit/ticketing-platform/services/assistant/internal/error"
 )
 
+// titleWrite 记录一次标题写入的会话与标题
+type titleWrite struct {
+	conversationId string
+	title          string
+}
+
 // fakeConversationRepo 会话仓储替身，可强制抢占与续租的受影响行数
 type fakeConversationRepo struct {
 	mu            sync.Mutex
@@ -29,6 +35,10 @@ type fakeConversationRepo struct {
 	leaseCalls    int
 	deleteCalls   int
 	upsertCalls   int
+	listCalls     int
+	listLimit     int
+	titleWrites   []titleWrite
+	titleErr      error
 }
 
 var _ adapter.ConversationRepository = (*fakeConversationRepo)(nil)
@@ -96,10 +106,50 @@ func (f *fakeConversationRepo) DeleteConversationClaim(_ context.Context, conver
 	return 1, nil
 }
 
+func (f *fakeConversationRepo) ListConversationsByUser(_ context.Context, _ int64, limit int) ([]*entity.Conversation, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.listCalls++
+	f.listLimit = limit
+	return []*entity.Conversation{}, nil
+}
+
+func (f *fakeConversationRepo) UpdateConversationTitle(_ context.Context, conversationId, title string) (int64, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.titleErr != nil {
+		return 0, f.titleErr
+	}
+	conv, ok := f.conversations[conversationId]
+	if !ok {
+		return 0, nil
+	}
+	if conv.Title != "" {
+		return 0, nil
+	}
+	conv.Title = title
+	f.titleWrites = append(f.titleWrites, titleWrite{conversationId: conversationId, title: title})
+	return 1, nil
+}
+
 func (f *fakeConversationRepo) deleteCount() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.deleteCalls
+}
+
+// lastListLimit 返回仓储最近一次接收到的列表条数上限
+func (f *fakeConversationRepo) lastListLimit() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.listLimit
+}
+
+// titleHistory 返回标题写入记录快照
+func (f *fakeConversationRepo) titleHistory() []titleWrite {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]titleWrite(nil), f.titleWrites...)
 }
 
 // fakeTurnRepo 会话轮次仓储替身，按创建时间倒序返回并按会话过滤

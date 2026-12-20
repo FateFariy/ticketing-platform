@@ -9,7 +9,7 @@ type UserPreference struct {
 	UserId       int64  `gorm:"column:user_id;type:bigint"`                       // 偏好归属用户 ID
 	Schema       string `gorm:"column:schema;type:varchar(32)"`                   // 记忆槽位族：genre / venue / artist
 	Slot         string `gorm:"column:slot;type:varchar(32)"`                     // 槽位键
-	Value        string `gorm:"column:value;type:varchar(191)"`                   // 槽位取值
+	Value        string `gorm:"column:value;type:varchar(255)"`                   // 槽位取值，覆盖节目目录归一候选上限
 	Polarity     string `gorm:"column:polarity;type:varchar(16)"`                 // 极性：正向 / 负向
-	Content      string `gorm:"column:content;type:varchar(191)"`                 // 归一前的用户原话，空表示未记录
+	Content      string `gorm:"column:content;type:text"`                         // 归一前的用户原话，空表示未记录
 }

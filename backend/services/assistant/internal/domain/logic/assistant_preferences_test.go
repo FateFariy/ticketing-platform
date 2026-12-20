@@ -3,6 +3,7 @@ package logic
 import (
 	"context"
 	"errors"
+	"reflect"
 	"testing"
 
 	"github.com/swiftbit/ticketing-platform/services/assistant/internal/domain/adapter"
@@ -17,10 +18,10 @@ type preferenceTestRepo struct {
 	list   []*entity.UserPreference
 	err    error
 
-	deleteUserId       int64  // 按 ID 删除时的用户入参
-	deletePreferenceId string // 按 ID 删除时的偏好 ID 入参
-	deleted            int64  // 按 ID 删除预设受影响行数
-	deleteErr          error  // 按 ID 删除预设错误
+	deleteUserId        int64    // 按 ID 删除时的用户入参
+	deletePreferenceIds []string // 按 ID 删除时的偏好 ID 入参
+	deleted             int64    // 按 ID 删除预设受影响行数
+	deleteErr           error    // 按 ID 删除预设错误
 }
 
 var _ adapter.UserPreferenceRepository = (*preferenceTestRepo)(nil)
@@ -31,17 +32,17 @@ func (r *preferenceTestRepo) ListUserPreferenceByUser(_ context.Context, userId 
 	return r.list, r.err
 }
 
-func (r *preferenceTestRepo) UpsertUserPreference(context.Context, *entity.UserPreference) error {
+func (r *preferenceTestRepo) UpsertUserPreferences(context.Context, []*entity.UserPreference) error {
 	return nil
 }
 
-func (r *preferenceTestRepo) DeleteUserPreference(context.Context, int64, enum.Slot, string) (int64, error) {
+func (r *preferenceTestRepo) DeleteUserPreferenceBySlot(context.Context, int64, enum.Slot, string) (int64, error) {
 	return 0, nil
 }
 
-func (r *preferenceTestRepo) DeleteUserPreferenceById(_ context.Context, userId int64, preferenceId string) (int64, error) {
+func (r *preferenceTestRepo) DeleteUserPreferenceByIds(_ context.Context, userId int64, preferenceIds ...string) (int64, error) {
 	r.deleteUserId = userId
-	r.deletePreferenceId = preferenceId
+	r.deletePreferenceIds = preferenceIds
 	return r.deleted, r.deleteErr
 }
 
@@ -105,29 +106,47 @@ func TestAssistantListPreferencesError(t *testing.T) {
 	}
 }
 
-// TestAssistantDeleteUserPreferenceById 断言按用户与偏好 ID 调用仓储并原样返回行数
-func TestAssistantDeleteUserPreferenceById(t *testing.T) {
-	f := newLogicFixture()
-	repo := &preferenceTestRepo{deleted: 1}
-	f.logic.preferences = repo
+// TestAssistantDeleteUserPreferences 断言按用户与多个偏好 ID 调用仓储并原样返回行数，不传 ID 即清空
+func TestAssistantDeleteUserPreferences(t *testing.T) {
+	tests := []struct {
+		name     string
+		ids      []string
+		deleted  int64
+		wantRows int64
+	}{
+		{name: "批量删除多个", ids: []string{"p-1", "p-2", "p-3"}, deleted: 3, wantRows: 3},
+		{name: "单条即传一个 ID", ids: []string{"p-1"}, deleted: 1, wantRows: 1},
+		{name: "目标不存在幂等", ids: []string{"p-missing"}, deleted: 0, wantRows: 0},
+		{name: "不传 ID 即清空全部", ids: nil, deleted: 9, wantRows: 9},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newLogicFixture()
+			repo := &preferenceTestRepo{deleted: tt.deleted}
+			f.logic.preferences = repo
 
-	deleted, err := f.logic.DeleteUserPreferenceById(context.Background(), 1001, "p-1")
-	if err != nil {
-		t.Fatalf("删除偏好失败: %v", err)
-	}
-	if deleted != 1 {
-		t.Fatalf("删除行数不符: %d", deleted)
-	}
-	if repo.deleteUserId != 1001 || repo.deletePreferenceId != "p-1" {
-		t.Fatalf("删除入参不符: userId=%d preferenceId=%s", repo.deleteUserId, repo.deletePreferenceId)
+			deleted, err := f.logic.DeleteUserPreferences(context.Background(), 1001, tt.ids...)
+			if err != nil {
+				t.Fatalf("批量删除偏好失败: %v", err)
+			}
+			if deleted != tt.wantRows {
+				t.Fatalf("删除行数不符: %d", deleted)
+			}
+			if repo.deleteUserId != 1001 {
+				t.Fatalf("用户入参不符: userId=%d", repo.deleteUserId)
+			}
+			if !reflect.DeepEqual(repo.deletePreferenceIds, tt.ids) {
+				t.Fatalf("偏好 ID 入参不符: got=%v want=%v", repo.deletePreferenceIds, tt.ids)
+			}
+		})
 	}
 }
 
-// TestAssistantDeleteUserPreferenceByIdWithoutRepo 断言仓储未装配时返回 0 且无错误
-func TestAssistantDeleteUserPreferenceByIdWithoutRepo(t *testing.T) {
+// TestAssistantDeleteUserPreferencesWithoutRepo 断言仓储未装配时返回 0 且无错误
+func TestAssistantDeleteUserPreferencesWithoutRepo(t *testing.T) {
 	f := newLogicFixture()
 
-	deleted, err := f.logic.DeleteUserPreferenceById(context.Background(), 1001, "p-1")
+	deleted, err := f.logic.DeleteUserPreferences(context.Background(), 1001, "p-1", "p-2")
 	if err != nil {
 		t.Fatalf("仓储未装配不应报错: %v", err)
 	}
@@ -136,12 +155,12 @@ func TestAssistantDeleteUserPreferenceByIdWithoutRepo(t *testing.T) {
 	}
 }
 
-// TestAssistantDeleteUserPreferenceByIdError 断言仓储错误向上返回
-func TestAssistantDeleteUserPreferenceByIdError(t *testing.T) {
+// TestAssistantDeleteUserPreferencesError 断言仓储错误向上返回
+func TestAssistantDeleteUserPreferencesError(t *testing.T) {
 	f := newLogicFixture()
 	f.logic.preferences = &preferenceTestRepo{deleteErr: errors.New("删除失败")}
 
-	if _, err := f.logic.DeleteUserPreferenceById(context.Background(), 1001, "p-1"); err == nil {
+	if _, err := f.logic.DeleteUserPreferences(context.Background(), 1001, "p-1"); err == nil {
 		t.Fatal("仓储错误应向上返回")
 	}
 }

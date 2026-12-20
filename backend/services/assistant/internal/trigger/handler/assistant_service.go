@@ -79,6 +79,30 @@ func (s *AssistantService) ListMessages(ctx context.Context, req *api.MessagesRe
 	return &api.MessagesResp{Messages: messages}, nil
 }
 
+// ListConversations 查询当前用户会话列表，身份只取上下文，返回空数组而非 null
+func (s *AssistantService) ListConversations(ctx context.Context, req *api.ConversationsReq) (*api.ConversationsResp, error) {
+	userId, ok := auth.UserIdFrom(ctx)
+	if !ok {
+		return nil, errorx.ErrIdentityRequired
+	}
+	list, err := s.logic.ListConversations(ctx, userId, int(req.Limit))
+	if err != nil {
+		return nil, err
+	}
+	items := utils.Map(list, func(item *entity.Conversation) *api.ConversationItem {
+		title := item.Title
+		if title == "" {
+			title = fallbackConversationTitle
+		}
+		return &api.ConversationItem{
+			ConversationId: item.ConversationId,
+			Title:          title,
+			LastMessageAt:  utils.FormatDateTime(item.UpdatedAt),
+		}
+	})
+	return &api.ConversationsResp{Conversations: items}, nil
+}
+
 // ListPreferences 查询当前用户偏好列表，身份只取上下文，返回空数组而非 null
 func (s *AssistantService) ListPreferences(ctx context.Context, req *api.PreferencesReq) (*api.PreferencesResp, error) {
 	userId, ok := auth.UserIdFrom(ctx)
@@ -95,22 +119,30 @@ func (s *AssistantService) ListPreferences(ctx context.Context, req *api.Prefere
 			Slot:         string(preference.Slot),
 			Value:        preference.Value,
 			Polarity:     string(preference.Polarity),
+			Schema:       string(preference.Schema),
+			Content:      preference.Content,
+			UpdatedAt:    utils.FormatDateTime(preference.UpdatedAt),
 		}
 	})
 	return &api.PreferencesResp{Preferences: items}, nil
 }
 
-// DeletePreference 按偏好 ID 与当前用户归属物理删除单条，0 行视为幂等成功
-func (s *AssistantService) DeletePreference(ctx context.Context, req *api.DeletePreferenceReq) (*api.DeletePreferenceResp, error) {
+// DeletePreferences 按偏好 ID 与当前用户归属物理删除指定偏好，单条即传一个 ID，0 行视为幂等成功
+func (s *AssistantService) DeletePreferences(ctx context.Context, req *api.DeletePreferencesReq) (*api.DeletePreferencesResp, error) {
 	userId, ok := auth.UserIdFrom(ctx)
 	if !ok {
 		return nil, errorx.ErrIdentityRequired
 	}
-	deleted, err := s.logic.DeleteUserPreferenceById(ctx, userId, req.PreferenceId)
+	deleted, err := s.logic.DeleteUserPreferences(ctx, userId, req.PreferenceIds...)
 	if err != nil {
 		return nil, err
 	}
-	return &api.DeletePreferenceResp{Deleted: deleted}, nil
+	return &api.DeletePreferencesResp{Deleted: deleted}, nil
+}
+
+// ClearPreferences 按身份上下文物理清空当前用户全部偏好，返回实际删除条数
+func (s *AssistantService) ClearPreferences(ctx context.Context) (*api.DeletePreferencesResp, error) {
+	return s.DeletePreferences(ctx, &api.DeletePreferencesReq{})
 }
 
 // toRunResp 把轮次实体转换为协议 DTO，未结束时 finishedAt 为空串
@@ -128,8 +160,9 @@ func toRunResp(run *entity.AgentRun) *api.RunResp {
 }
 
 const (
-	defaultHeartbeat = 15 * time.Second // 空闲心跳间隔，防止代理/网关因无数据断开长连接
-	heartbeatComment = "ping"           // SSE 注释行，客户端忽略且不计入事件
+	fallbackConversationTitle = "新对话"            // 尚无可见消息的会话标题
+	defaultHeartbeat          = 15 * time.Second // 空闲心跳间隔，防止代理/网关因无数据断开长连接
+	heartbeatComment          = "ping"           // SSE 注释行，客户端忽略且不计入事件
 )
 
 // RunStream POST /runs 的 SSE 裸流处理；参数已在 RunStreamHandler 解析，进入流前的错误仍走统一信封

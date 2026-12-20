@@ -164,3 +164,112 @@ func TestDeleteConversationClaim_ConditionOnOwner(t *testing.T) {
 		"conversation_id = ? AND claimed_by = ?",
 	)
 }
+
+// conversationListColumns 会话列表查询返回的列
+var conversationListColumns = []string{"conversation_id", "title", "updated_at"}
+
+// expectConversationListQuery 设置会话列表查询的空结果
+func expectConversationListQuery(mock sqlmock.Sqlmock) {
+	mock.ExpectQuery(".*").WillReturnRows(sqlmock.NewRows(conversationListColumns))
+}
+
+// TestListConversationsByUser_SQLShape 断言只查会话表一条 SQL，按更新时间倒序并带 limit，无 JOIN/GROUP BY 聚合
+func TestListConversationsByUser_SQLShape(t *testing.T) {
+	db, mock, captured := newMockDB(t)
+	expectConversationListQuery(mock)
+
+	list, err := NewConversationRepository(infra.NewTxManager(db)).ListConversationsByUser(context.Background(), 1001, 7)
+	if err != nil {
+		t.Fatalf("查询会话列表失败: %v", err)
+	}
+	if list == nil || len(list) != 0 {
+		t.Fatalf("空结果应返回空切片，实际: %+v", list)
+	}
+	if len(*captured) != 1 {
+		t.Fatalf("期望 1 条 SQL，实际 %d 条", len(*captured))
+	}
+	assertSQLContains(t, (*captured)[0],
+		"SELECT", "`conversation`", "user_id = ?", "`deleted`",
+		"ORDER BY updated_at DESC", "LIMIT ?",
+	)
+	for _, forbidden := range []string{"JOIN", "GROUP BY", "COUNT(", "CASE WHEN", "COALESCE", "question", "conversation_turn"} {
+		if strings.Contains((*captured)[0], forbidden) {
+			t.Fatalf("查询不应包含 %q，实际: %s", forbidden, (*captured)[0])
+		}
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("SQL 期望未满足: %v", err)
+	}
+}
+
+// TestListConversationsByUser_NonPositiveLimit limit 非正数直接返回空切片且不触发查询
+func TestListConversationsByUser_NonPositiveLimit(t *testing.T) {
+	for _, limit := range []int{0, -1} {
+		db, mock, _ := newMockDB(t)
+		list, err := NewConversationRepository(infra.NewTxManager(db)).ListConversationsByUser(context.Background(), 1001, limit)
+		if err != nil {
+			t.Fatalf("limit=%d 不应返回错误: %v", limit, err)
+		}
+		if list == nil || len(list) != 0 {
+			t.Fatalf("limit=%d 应返回空切片，实际: %+v", limit, list)
+		}
+		if err := mock.ExpectationsWereMet(); err != nil {
+			t.Fatalf("limit=%d 不应产生 SQL: %v", limit, err)
+		}
+	}
+}
+
+// TestListConversationsByUser_ScansEntity 验证会话行按列扫描进实体，标题与更新时间一一映射
+func TestListConversationsByUser_ScansEntity(t *testing.T) {
+	db, mock, _ := newMockDB(t)
+	updatedAt := time.Date(2026, 3, 1, 10, 30, 0, 0, time.UTC)
+	mock.ExpectQuery(".*").WillReturnRows(sqlmock.NewRows(conversationListColumns).
+		AddRow("c-1", "正常问答", updatedAt))
+
+	list, err := NewConversationRepository(infra.NewTxManager(db)).ListConversationsByUser(context.Background(), 1001, 20)
+	if err != nil {
+		t.Fatalf("查询会话列表失败: %v", err)
+	}
+	if len(list) != 1 {
+		t.Fatalf("期望 1 条会话，实际 %d 条", len(list))
+	}
+	if list[0].ConversationId != "c-1" || list[0].Title != "正常问答" || !list[0].UpdatedAt.Equal(updatedAt) {
+		t.Fatalf("会话字段扫描不符: %+v", list[0])
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("SQL 期望未满足: %v", err)
+	}
+}
+
+// TestUpdateConversationTitle_OnlyWhenEmpty 标题仅为空时更新，返回真实受影响行数
+func TestUpdateConversationTitle_OnlyWhenEmpty(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		rows int64
+	}{
+		{name: "首次写入命中", rows: 1},
+		{name: "已有标题不改写", rows: 0},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			db, mock, captured := newMockDB(t)
+			mock.ExpectExec(".*").
+				WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), "c-1", "", sqlmock.AnyArg()).
+				WillReturnResult(sqlmock.NewResult(0, tt.rows))
+
+			rows, err := NewConversationRepository(infra.NewTxManager(db)).
+				UpdateConversationTitle(context.Background(), "c-1", "话剧推荐")
+			if err != nil {
+				t.Fatalf("更新标题失败: %v", err)
+			}
+			if rows != tt.rows {
+				t.Fatalf("期望受影响 %d 行，实际 %d 行", rows, tt.rows)
+			}
+			assertSQLContains(t, (*captured)[0],
+				"UPDATE", "`conversation`", "`title`=?", "conversation_id = ?", "title = ?", "`deleted` = ?",
+			)
+			if err := mock.ExpectationsWereMet(); err != nil {
+				t.Fatalf("SQL 期望未满足: %v", err)
+			}
+		})
+	}
+}

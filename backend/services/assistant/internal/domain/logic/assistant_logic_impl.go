@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/swiftbit/ticketing-platform/pkg/logx"
+	"github.com/swiftbit/ticketing-platform/pkg/utils"
 	"github.com/swiftbit/ticketing-platform/services/assistant/internal/domain/adapter"
 	"github.com/swiftbit/ticketing-platform/services/assistant/internal/domain/logic/tools/memory"
 	"github.com/swiftbit/ticketing-platform/services/assistant/internal/domain/model/entity"
@@ -19,10 +20,11 @@ import (
 )
 
 const (
-	messageRoleAssistant       = "assistant"    // AG-UI 助手文本消息角色
-	runErrorInternalCode int32 = 0              // 无业务错误码的内部错误
-	claimTakenMessage          = "执行权已被接管"      // 执行权被其他实例接管时的提示
-	runFailedMessage           = "本轮执行失败，请稍后重试" // 生成失败时对外暴露的提示
+	messageRoleAssistant            = "assistant"    // AG-UI 助手文本消息角色
+	runErrorInternalCode      int32 = 0              // 无业务错误码的内部错误
+	claimTakenMessage               = "执行权已被接管"      // 执行权被其他实例接管时的提示
+	runFailedMessage                = "本轮执行失败，请稍后重试" // 生成失败时对外暴露的提示
+	conversationTitleMaxRunes       = 40             // 会话标题从首条提问截取的最大 rune 数
 )
 
 // assistantLogic AssistantLogic 的默认实现
@@ -184,16 +186,17 @@ func (l *assistantLogic) ListPreferences(ctx context.Context, userId int64, limi
 	return list, nil
 }
 
-// DeleteUserPreferenceById 按偏好 ID 与用户归属物理删除单条；偏好仓储未装配时按 0 行幂等成功处理
-func (l *assistantLogic) DeleteUserPreferenceById(ctx context.Context, userId int64, preferenceId string) (int64, error) {
+// DeleteUserPreferences 按偏好 ID 与用户归属物理删除指定偏好，不传 ID 即清空全部；偏好仓储未装配时按 0 行幂等成功处理
+func (l *assistantLogic) DeleteUserPreferences(ctx context.Context, userId int64, preferenceIds ...string) (int64, error) {
 	if l.preferences == nil {
 		return 0, nil
 	}
-	deleted, err := l.preferences.DeleteUserPreferenceById(ctx, userId, preferenceId)
-	if err != nil {
-		return 0, err
-	}
-	return deleted, nil
+	return l.preferences.DeleteUserPreferenceByIds(ctx, userId, preferenceIds...)
+}
+
+// ListConversations 按用户列举最近会话
+func (l *assistantLogic) ListConversations(ctx context.Context, userId int64, limit int) ([]*entity.Conversation, error) {
+	return l.conversationsRepo.ListConversationsByUser(ctx, userId, limit)
 }
 
 // resolveConversation 解析或创建会话，非本人会话一律视为不存在
@@ -274,7 +277,7 @@ func (l *assistantLogic) loadHistory(ctx context.Context, userId int64, conversa
 	return pairs, nil
 }
 
-// insertTurn 落本轮提问，回答留待成功收口补写
+// insertTurn 落本轮提问，回答留待成功收口补写；首条提问同步生成标题，仅仓储条件写入首次生效
 func (l *assistantLogic) insertTurn(ctx context.Context, userId int64, conversationId, question string) (*entity.ConversationTurn, error) {
 	turn := &entity.ConversationTurn{
 		TurnId:         l.newId(),
@@ -284,6 +287,9 @@ func (l *assistantLogic) insertTurn(ctx context.Context, userId int64, conversat
 	}
 	if err := l.turnsRepo.InsertTurn(ctx, turn); err != nil {
 		return nil, err
+	}
+	if _, err := l.conversationsRepo.UpdateConversationTitle(ctx, conversationId, utils.ClipHead(question, conversationTitleMaxRunes)); err != nil {
+		logx.Errorf("生成会话 %s 标题失败: %v", conversationId, err)
 	}
 	return turn, nil
 }
