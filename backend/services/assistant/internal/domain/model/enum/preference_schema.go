@@ -10,55 +10,45 @@ const (
 )
 
 // Slots 返回槽位族对应的正向与负向记忆槽位
-func (s PreferenceSchema) Slots() (prefer, avoid Slot, ok bool) {
+func (s PreferenceSchema) Slots() (prefer, avoid Slot) {
 	switch s {
 	case PreferenceSchemaGenre:
-		return SlotGenrePrefer, SlotGenreAvoid, true
+		return SlotGenrePrefer, SlotGenreAvoid
 	case PreferenceSchemaVenue:
-		return SlotVenuePrefer, SlotVenueAvoid, true
+		return SlotVenuePrefer, SlotVenueAvoid
 	case PreferenceSchemaArtist:
-		return SlotArtistPrefer, SlotArtistAvoid, true
+		return SlotArtistPrefer, SlotArtistAvoid
 	default:
-		return "", "", false
+		return "", ""
 	}
 }
 
 // Slot 把槽位族与记忆极性还原为记忆槽位
-func (s PreferenceSchema) Slot(p PreferencePolarity) (Slot, bool) {
-	prefer, avoid, ok := s.Slots()
-	if !ok {
-		return "", false
+func (s PreferenceSchema) Slot(p PreferencePolarity) Slot {
+	prefer, avoid := s.Slots()
+	if prefer == "" {
+		return ""
 	}
 	switch p {
 	case PreferencePolarityPrefer:
-		return prefer, true
+		return prefer
 	case PreferencePolarityAvoid:
-		return avoid, true
+		return avoid
 	default:
-		return "", false
+		return ""
 	}
 }
 
 // TagKind 把记忆槽位族映射为检索标签维度
-func (s PreferenceSchema) TagKind() (TagKind, bool) {
+func (s PreferenceSchema) TagKind() TagKind {
 	switch s {
 	case PreferenceSchemaGenre:
-		return TagKindGenre, true
+		return TagKindGenre
 	case PreferenceSchemaVenue:
-		return TagKindVenue, true
+		return TagKindVenue
 	case PreferenceSchemaArtist:
-		return TagKindArtist, true
+		return TagKindArtist
 	default:
-		return "", false
-	}
-}
-
-// IsValid 判断极性是否属于记忆极性
-func (p PreferencePolarity) IsValid() bool {
-	switch p {
-	case PreferencePolarityPrefer, PreferencePolarityAvoid:
-		return true
-	default:
-		return false
+		return ""
 	}
 }

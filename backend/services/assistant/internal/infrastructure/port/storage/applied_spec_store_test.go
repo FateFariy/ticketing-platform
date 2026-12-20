@@ -21,7 +21,7 @@ func newTestRedis(t *testing.T) (*redis.Client, *miniredis.Miniredis) {
 	return rdb, mr
 }
 
-// TestAppliedSpecStoreRoundTrip 断言 Key 名、TTL 与生效规格 JSON 往返
+// TestAppliedSpecStoreRoundTrip 断言 key 名、TTL 与生效规格 JSON 往返
 func TestAppliedSpecStoreRoundTrip(t *testing.T) {
 	rdb, mr := newTestRedis(t)
 	store := NewAppliedSpecStore(rdb, 30*time.Minute)

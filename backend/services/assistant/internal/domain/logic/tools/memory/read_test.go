@@ -34,15 +34,15 @@ func (f *recallFakeRepo) ListUserPreferenceByUser(_ context.Context, _ int64, li
 	return f.facts, nil
 }
 
-func (f *recallFakeRepo) UpsertUserPreference(context.Context, *entity.UserPreference) error {
+func (f *recallFakeRepo) UpsertUserPreferences(context.Context, []*entity.UserPreference) error {
 	return nil
 }
 
-func (f *recallFakeRepo) DeleteUserPreference(context.Context, int64, enum.Slot, string) (int64, error) {
+func (f *recallFakeRepo) DeleteUserPreferenceBySlot(context.Context, int64, enum.Slot, string) (int64, error) {
 	return 0, nil
 }
 
-func (f *recallFakeRepo) DeleteUserPreferenceById(context.Context, int64, string) (int64, error) {
+func (f *recallFakeRepo) DeleteUserPreferenceByIds(context.Context, int64, ...string) (int64, error) {
 	return 0, nil
 }
 

@@ -27,30 +27,34 @@ func forgetPayload(t *testing.T, out *ToolOutput) *vo.ForgetPreferenceResult {
 type forgetFakeManager struct {
 	calls   int                              // 遗忘调用次数
 	userId  int64                            // 最近一次用户标识
-	items   []*memory.PreferenceForgetInput  // 最近一次遗忘条目
+	items   []*memory.PreferenceDraft        // 最近一次遗忘条目
 	results []*memory.PreferenceForgetResult // 非空时按预设结果返回
+	err     error                            // 非 nil 时模拟整调用失败
 }
 
 var _ memory.PreferenceWriter = (*forgetFakeManager)(nil)
 
 // Write 遗忘用例不执行写入
-func (f *forgetFakeManager) Write(_ context.Context, _ int64, _ []*memory.PreferenceDraft) []*memory.PreferenceWriteResult {
-	return nil
+func (f *forgetFakeManager) Write(_ context.Context, _ int64, _ []*memory.PreferenceDraft) ([]*memory.PreferenceWriteResult, error) {
+	return nil, nil
 }
 
 // Forget 记录批量删除入参，缺省按每项删除 1 条返回
-func (f *forgetFakeManager) Forget(_ context.Context, userId int64, items []*memory.PreferenceForgetInput) []*memory.PreferenceForgetResult {
+func (f *forgetFakeManager) Forget(_ context.Context, userId int64, items []*memory.PreferenceDraft) ([]*memory.PreferenceForgetResult, error) {
 	f.calls++
 	f.userId = userId
 	f.items = items
+	if f.err != nil {
+		return nil, f.err
+	}
 	if f.results != nil {
-		return f.results
+		return f.results, nil
 	}
 	results := make([]*memory.PreferenceForgetResult, len(items))
 	for i, item := range items {
 		results[i] = &memory.PreferenceForgetResult{Slot: item.Slot, Value: utils.Trim(item.Value), Deleted: 1}
 	}
-	return results
+	return results, nil
 }
 
 // TestForgetPreference_BatchItems 断言一次调用批量删除多个槽位的多个取值并逐项回传删除条数
@@ -69,7 +73,7 @@ func TestForgetPreference_BatchItems(t *testing.T) {
 	if manager.calls != 1 || manager.userId != 1001 || len(manager.items) != 3 {
 		t.Fatalf("批量删除入参不符: calls=%d userId=%d items=%d", manager.calls, manager.userId, len(manager.items))
 	}
-	if manager.items[0].Slot != enum.SlotGenrePrefer || manager.items[0].Value != " 悬疑 " {
+	if manager.items[0].Slot != enum.SlotGenrePrefer || manager.items[0].Value != "悬疑" {
 		t.Fatalf("首条删除内容不符: %+v", manager.items[0])
 	}
 	if !strings.Contains(out.ModelView, `"deleted":1`) {
@@ -110,6 +114,22 @@ func TestForgetPreference_MatchedAndAmbiguous(t *testing.T) {
 	}
 	if payload.Items[2].Reason != memory.PreferenceForgetReasonInvalidSlot {
 		t.Fatalf("非法槽位项应标记原因: %+v", payload.Items[2])
+	}
+}
+
+// TestForgetPreference_ForgetError 断言整调用失败原样上抛且不产出结果
+func TestForgetPreference_ForgetError(t *testing.T) {
+	wantErr := errors.New("记忆服务不可用")
+	tool := NewForgetPreferenceTool(&forgetFakeManager{err: wantErr})
+
+	out, err := tool.Invoke(toolTestCtx(), &ForgetPreferenceInput{Items: []*ForgetPreferenceItem{
+		{Slot: "genre_prefer", Value: "悬疑"},
+	}})
+	if !errors.Is(err, wantErr) {
+		t.Fatalf("整调用错误应原样上抛: %v", err)
+	}
+	if out != nil {
+		t.Fatalf("整调用失败不应产出结果: %+v", out)
 	}
 }
 

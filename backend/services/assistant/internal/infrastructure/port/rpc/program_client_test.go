@@ -283,89 +283,113 @@ func TestProgramClientInvalidField(t *testing.T) {
 	}
 }
 
-// newNormalizeTagsResp 按取值数量构造等长的批量归一成功响应，values[i] 的候选为 candidates[i]
-func newNormalizeTagsResp(candidates ...[]string) *pb.NormalizeTagsResp {
-	resp := &pb.NormalizeTagsResp{Code: 0}
+// newNormalizeTagsResult 构造单组成功响应
+func newNormalizeTagsResult(dimension pb.TagDimension, candidates ...[]string) *pb.NormalizeTagResult {
+	result := &pb.NormalizeTagResult{Dimension: dimension}
 	for _, item := range candidates {
-		resp.Items = append(resp.Items, &pb.NormalizeTagCandidates{Candidates: item})
+		result.Items = append(result.Items, &pb.NormalizeTagCandidates{Candidates: item})
 	}
-	return resp
+	return result
 }
 
-// TestProgramClientNormalizeTagsSingleValue 断言单值批量归一按维度翻译并取回候选
-func TestProgramClientNormalizeTagsSingleValue(t *testing.T) {
-	fake := &fakeProgramClient{normalizeTagsRes: newNormalizeTagsResp([]string{"恐怖", "恐怖片"})}
-	candidates, err := NewProgramClient(fake).NormalizeTags(context.Background(), enum.TagKindGenre, []string{"恐怖片"})
+// normalizeTestItem 构造一组归一入参
+func normalizeTestItem(kind enum.TagKind, values ...string) *vo.TagNormalizeItem {
+	return &vo.TagNormalizeItem{Kind: kind, Values: values}
+}
+
+// TestProgramClientNormalizeTagsSingleItem 断言单组归一按维度翻译并取回候选
+func TestProgramClientNormalizeTagsSingleItem(t *testing.T) {
+	fake := &fakeProgramClient{normalizeTagsRes: &pb.NormalizeTagsResp{Results: []*pb.NormalizeTagResult{
+		newNormalizeTagsResult(pb.TagDimension_TAG_DIMENSION_GENRE, []string{"恐怖", "恐怖片"}),
+	}}}
+	results, err := NewProgramClient(fake).NormalizeTags(context.Background(), []*vo.TagNormalizeItem{
+		normalizeTestItem(enum.TagKindGenre, "恐怖片"),
+	})
 	if err != nil {
-		t.Fatalf("单值归一失败: %v", err)
+		t.Fatalf("单组归一失败: %v", err)
 	}
-	if len(candidates) != 1 || !reflect.DeepEqual(candidates[0], []string{"恐怖", "恐怖片"}) {
-		t.Fatalf("单值候选不符: %+v", candidates)
+	if len(results) != 1 || !reflect.DeepEqual(results[0].Candidates, [][]string{{"恐怖", "恐怖片"}}) {
+		t.Fatalf("单组候选不符: %+v", results)
 	}
 	req := fake.normalizeTagsReq
-	if req.GetDimension() != pb.TagDimension_TAG_DIMENSION_GENRE {
-		t.Errorf("维度应翻译为 GENRE，实际 %v", req.GetDimension())
+	if len(req.GetItems()) != 1 || req.GetItems()[0].GetDimension() != pb.TagDimension_TAG_DIMENSION_GENRE {
+		t.Fatalf("维度应翻译为 GENRE: %+v", req.GetItems())
 	}
-	if len(req.GetValues()) != 1 || req.GetValues()[0] != "恐怖片" {
-		t.Errorf("批量入参不符: %v", req.GetValues())
+	if !reflect.DeepEqual(req.GetItems()[0].GetValues(), []string{"恐怖片"}) {
+		t.Fatalf("入参不符: %v", req.GetItems()[0].GetValues())
 	}
 }
 
-// TestProgramClientNormalizeTagsBatchValues 断言批量多值一次请求并逐项返回，nil 项输出空切片
-func TestProgramClientNormalizeTagsBatchValues(t *testing.T) {
-	resp := &pb.NormalizeTagsResp{
-		Items: []*pb.NormalizeTagCandidates{
-			{Candidates: []string{"上海"}},
-			nil,
-			{Candidates: []string{}},
-		},
-	}
-	fake := &fakeProgramClient{normalizeTagsRes: resp}
-	candidates, err := NewProgramClient(fake).NormalizeTags(context.Background(), enum.TagKindCity, []string{"沪", "未知", ""})
+// TestProgramClientNormalizeTagsMultipleItems 断言多维度一次请求并按组顺序返回
+func TestProgramClientNormalizeTagsMultipleItems(t *testing.T) {
+	fake := &fakeProgramClient{normalizeTagsRes: &pb.NormalizeTagsResp{Results: []*pb.NormalizeTagResult{
+		newNormalizeTagsResult(pb.TagDimension_TAG_DIMENSION_GENRE, []string{"悬疑"}),
+		newNormalizeTagsResult(pb.TagDimension_TAG_DIMENSION_CITY, []string{"上海"}),
+	}}}
+	results, err := NewProgramClient(fake).NormalizeTags(context.Background(), []*vo.TagNormalizeItem{
+		normalizeTestItem(enum.TagKindGenre, "悬疑剧"),
+		normalizeTestItem(enum.TagKindCity, "上海市"),
+	})
 	if err != nil {
-		t.Fatalf("批量归一失败: %v", err)
+		t.Fatalf("多组归一失败: %v", err)
 	}
-	if fake.normalizeTagsReq.GetDimension() != pb.TagDimension_TAG_DIMENSION_CITY {
-		t.Errorf("城市维度应翻译为 CITY，实际 %v", fake.normalizeTagsReq.GetDimension())
+	if len(results) != 2 || results[0].Kind != enum.TagKindGenre || results[1].Kind != enum.TagKindCity {
+		t.Fatalf("应按组顺序返回: %+v", results)
 	}
-	if len(fake.normalizeTagsReq.GetValues()) != 3 {
-		t.Errorf("批量入参应一次传递全部取值: %v", fake.normalizeTagsReq.GetValues())
+	if !reflect.DeepEqual(results[1].Candidates, [][]string{{"上海"}}) {
+		t.Fatalf("城市组候选不符: %+v", results[1])
 	}
-	want := [][]string{{"上海"}, {}, {}}
-	if len(candidates) != len(want) {
-		t.Fatalf("候选数组长度应与入参等长: %+v", candidates)
-	}
-	for i := range want {
-		if !reflect.DeepEqual(candidates[i], want[i]) {
-			t.Errorf("第 %d 项候选不符: got %+v, want %+v", i, candidates[i], want[i])
-		}
+	items := fake.normalizeTagsReq.GetItems()
+	if len(items) != 2 || items[1].GetDimension() != pb.TagDimension_TAG_DIMENSION_CITY {
+		t.Fatalf("多维度应一次请求: %+v", items)
 	}
 }
 
-// TestProgramClientNormalizeTagsEmptyValues 断言空入参不发起请求且不报错
-func TestProgramClientNormalizeTagsEmptyValues(t *testing.T) {
+// TestProgramClientNormalizeTagsResponseOrder 断言结果按响应顺序回填
+func TestProgramClientNormalizeTagsResponseOrder(t *testing.T) {
+	fake := &fakeProgramClient{normalizeTagsRes: &pb.NormalizeTagsResp{Results: []*pb.NormalizeTagResult{
+		newNormalizeTagsResult(pb.TagDimension_TAG_DIMENSION_CITY, []string{"上海"}),
+		newNormalizeTagsResult(pb.TagDimension_TAG_DIMENSION_GENRE, []string{"悬疑"}),
+	}}}
+	results, err := NewProgramClient(fake).NormalizeTags(context.Background(), []*vo.TagNormalizeItem{
+		normalizeTestItem(enum.TagKindGenre, "悬疑剧"),
+		normalizeTestItem(enum.TagKindCity, "上海市"),
+	})
+	if err != nil {
+		t.Fatalf("多组归一失败: %v", err)
+	}
+	if len(results) != 2 || results[0].Kind != enum.TagKindCity || results[1].Kind != enum.TagKindGenre {
+		t.Fatalf("应按响应顺序回填: %+v", results)
+	}
+	if !reflect.DeepEqual(results[0].Candidates, [][]string{{"上海"}}) ||
+		!reflect.DeepEqual(results[1].Candidates, [][]string{{"悬疑"}}) {
+		t.Fatalf("响应对应候选不符: %+v", results)
+	}
+}
+
+// TestProgramClientNormalizeTagsEmptyItems 断言空入参不发起请求且不报错
+func TestProgramClientNormalizeTagsEmptyItems(t *testing.T) {
 	fake := &fakeProgramClient{}
-	candidates, err := NewProgramClient(fake).NormalizeTags(context.Background(), enum.TagKindGenre, nil)
-	if err != nil {
-		t.Fatalf("空入参不应报错: %v", err)
-	}
-	if len(candidates) != 0 {
-		t.Fatalf("空入参应返回空结果: %+v", candidates)
+	results, err := NewProgramClient(fake).NormalizeTags(context.Background(), nil)
+	if err != nil || len(results) != 0 {
+		t.Fatalf("空入参应返回空结果: results=%+v err=%v", results, err)
 	}
 	if fake.normalizeTagsReq != nil {
 		t.Fatalf("空入参不应发起请求: %+v", fake.normalizeTagsReq)
 	}
 }
 
-// TestProgramClientNormalizeTagsBizError 断言下游业务码与消息原样透传
+// TestProgramClientNormalizeTagsBizError 断言整批业务码与消息原样透传
 func TestProgramClientNormalizeTagsBizError(t *testing.T) {
-	fake := &fakeProgramClient{normalizeTagsRes: &pb.NormalizeTagsResp{Code: 3203, Msg: "维度不支持"}}
-	_, err := NewProgramClient(fake).NormalizeTags(context.Background(), enum.TagKindGenre, []string{"话剧"})
+	fake := &fakeProgramClient{normalizeTagsRes: &pb.NormalizeTagsResp{Code: 3203, Msg: "参数错误"}}
+	_, err := NewProgramClient(fake).NormalizeTags(context.Background(), []*vo.TagNormalizeItem{
+		normalizeTestItem(enum.TagKindGenre, "话剧"),
+	})
 	var bizErr *common.BizError
 	if !errors.As(err, &bizErr) {
 		t.Fatalf("应返回业务错误，实际 %v", err)
 	}
-	if bizErr.Code != 3203 || bizErr.Msg != "维度不支持" {
+	if bizErr.Code != 3203 || bizErr.Msg != "参数错误" {
 		t.Fatalf("业务错误应原样透传: %+v", bizErr)
 	}
 }
@@ -373,30 +397,46 @@ func TestProgramClientNormalizeTagsBizError(t *testing.T) {
 // TestProgramClientNormalizeTagsTransportError 断言传输错误映射为不可用
 func TestProgramClientNormalizeTagsTransportError(t *testing.T) {
 	fake := &fakeProgramClient{normalizeTagsErr: errors.New("连接被拒绝")}
-	_, err := NewProgramClient(fake).NormalizeTags(context.Background(), enum.TagKindGenre, []string{"话剧"})
+	_, err := NewProgramClient(fake).NormalizeTags(context.Background(), []*vo.TagNormalizeItem{
+		normalizeTestItem(enum.TagKindGenre, "话剧"),
+	})
 	if !errors.Is(err, common.ErrUnavailable) {
 		t.Fatalf("传输错误应映射为不可用，实际 %v", err)
 	}
 }
 
-// TestProgramClientNormalizeTagsItemsMismatch 断言返回项数与入参不符时按协议异常报错
-func TestProgramClientNormalizeTagsItemsMismatch(t *testing.T) {
-	fake := &fakeProgramClient{normalizeTagsRes: newNormalizeTagsResp([]string{"话剧"})}
-	_, err := NewProgramClient(fake).NormalizeTags(context.Background(), enum.TagKindGenre, []string{"话剧", "悬疑"})
-	if err == nil {
-		t.Fatal("返回项数与入参不符应报错")
+// TestProgramClientNormalizeTagsItemErrorIsolated 断言单组业务错误只落到该组结果
+func TestProgramClientNormalizeTagsItemErrorIsolated(t *testing.T) {
+	fake := &fakeProgramClient{normalizeTagsRes: &pb.NormalizeTagsResp{Results: []*pb.NormalizeTagResult{
+		{Dimension: pb.TagDimension_TAG_DIMENSION_GENRE, Error: "归一失败"},
+		newNormalizeTagsResult(pb.TagDimension_TAG_DIMENSION_VENUE, []string{"上海大剧院"}),
+	}}}
+	results, err := NewProgramClient(fake).NormalizeTags(context.Background(), []*vo.TagNormalizeItem{
+		normalizeTestItem(enum.TagKindGenre, "话剧"),
+		normalizeTestItem(enum.TagKindVenue, "上海大剧院"),
+	})
+	if err != nil {
+		t.Fatalf("组级错误不应让整批报错: %v", err)
 	}
-	if !errors.Is(err, common.ErrUnavailable) {
-		t.Fatalf("协议异常应映射为不可用，实际 %v", err)
+	if len(results) != 2 || results[0].Err != "归一失败" {
+		t.Fatalf("失败应只落在第一组: %+v", results)
+	}
+	if results[1].Err != "" || !reflect.DeepEqual(results[1].Candidates, [][]string{{"上海大剧院"}}) {
+		t.Fatalf("第二组应不受影响: %+v", results[1])
 	}
 }
 
-// TestProgramClientNormalizeTagsInvalidKind 断言非法维度不发起请求并返回参数错误
+// TestProgramClientNormalizeTagsInvalidKind 断言非法维度只标记该项失败且不发起请求
 func TestProgramClientNormalizeTagsInvalidKind(t *testing.T) {
 	fake := &fakeProgramClient{}
-	_, err := NewProgramClient(fake).NormalizeTags(context.Background(), enum.TagKind("unknown"), []string{"话剧"})
-	if !errors.Is(err, common.ErrInvalidParam) {
-		t.Fatalf("非法维度应返回参数错误，实际 %v", err)
+	results, err := NewProgramClient(fake).NormalizeTags(context.Background(), []*vo.TagNormalizeItem{
+		normalizeTestItem(enum.TagKind("unknown"), "话剧"),
+	})
+	if err != nil {
+		t.Fatalf("单项失败不应让整批报错: %v", err)
+	}
+	if len(results) != 1 || results[0].Err != "不支持的标签维度: unknown" {
+		t.Fatalf("非法维度应只标记该项失败: %+v", results)
 	}
 	if fake.normalizeTagsReq != nil {
 		t.Fatalf("非法维度不应发起请求: %+v", fake.normalizeTagsReq)

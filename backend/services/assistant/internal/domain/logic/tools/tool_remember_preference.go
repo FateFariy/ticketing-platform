@@ -57,7 +57,7 @@ items 一次可传多条，每条含 slot 与 value，slot 只能是 genre_prefe
 逐项返回 written，未写入时 reason 为 invalid_slot（槽位非法）、not_matched（正向偏好取值在节目目录中无规范候选）或 write_failed（归一查询不可用或落库失败）；结果中的 value 是归一后实际写入的规范值。`
 }
 
-// Invoke 执行批量写入：槽位越界只标记该项失败，逐项返回写入结果，工具整体不报错
+// Invoke 执行批量写入：槽位越界只标记该项失败并逐项返回写入结果；整调用失败原样上抛
 func (t *RememberPreferenceTool) Invoke(ctx context.Context, in *RememberPreferenceInput) (*ToolOutput, error) {
 	if len(in.Items) == 0 {
 		return nil, common.ErrInvalidParam
@@ -65,16 +65,16 @@ func (t *RememberPreferenceTool) Invoke(ctx context.Context, in *RememberPrefere
 	truncated := len(in.Items) > maxPreferenceItems
 	items := utils.Limit(in.Items, maxPreferenceItems)
 	drafts := utils.Map(items, func(item *RememberPreferenceItem) *memory.PreferenceDraft {
-		slot := enum.Slot(utils.Trim(item.Slot))
-		polarity, _ := slot.Polarity()
 		return &memory.PreferenceDraft{
-			Slot:     slot,
-			Value:    utils.Trim(item.Value),
-			Polarity: polarity,
+			Slot:  enum.Slot(utils.Trim(item.Slot)),
+			Value: utils.Trim(item.Value),
 		}
 	})
 	_, userId := conversationIdentity(ctx)
-	results := t.writer.Write(ctx, userId, drafts)
+	results, err := t.writer.Write(ctx, userId, drafts)
+	if err != nil {
+		return nil, err
+	}
 	mapper := func(result *memory.PreferenceWriteResult) *vo.RememberPreferenceItemResult {
 		return &vo.RememberPreferenceItemResult{
 			Slot:    string(result.Slot),

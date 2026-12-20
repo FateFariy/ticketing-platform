@@ -7,3 +7,8 @@ const (
 	PreferencePolarityPrefer PreferencePolarity = "prefer" // 偏好
 	PreferencePolarityAvoid  PreferencePolarity = "avoid"  // 排除
 )
+
+// IsAvoid 判断极性是否为避免
+func (p PreferencePolarity) IsAvoid() bool {
+	return p == PreferencePolarityAvoid
+}

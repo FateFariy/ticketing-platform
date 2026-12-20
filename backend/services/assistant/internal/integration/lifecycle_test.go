@@ -104,6 +104,21 @@ func (r *lifecycleConversationRepo) DeleteConversationClaim(_ context.Context, _
 	return 1, nil
 }
 
+func (r *lifecycleConversationRepo) ListConversationsByUser(context.Context, int64, int) ([]*entity.Conversation, error) {
+	return []*entity.Conversation{}, nil
+}
+
+func (r *lifecycleConversationRepo) UpdateConversationTitle(_ context.Context, conversationId, title string) (int64, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	conv, ok := r.data[conversationId]
+	if !ok || conv.Title != "" {
+		return 0, nil
+	}
+	conv.Title = title
+	return 1, nil
+}
+
 // lifecycleTurnRepo 会话轮次内存仓储，列表按写入顺序倒序返回
 type lifecycleTurnRepo struct {
 	mu   sync.Mutex

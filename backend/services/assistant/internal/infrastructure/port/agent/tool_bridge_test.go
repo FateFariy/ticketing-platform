@@ -12,6 +12,7 @@ import (
 
 	"github.com/swiftbit/ticketing-platform/services/assistant/internal/domain/adapter"
 	"github.com/swiftbit/ticketing-platform/services/assistant/internal/domain/logic/tools"
+	"github.com/swiftbit/ticketing-platform/services/assistant/internal/domain/logic/tools/memory"
 	"github.com/swiftbit/ticketing-platform/services/assistant/internal/domain/model/vo"
 )
 
@@ -194,6 +195,56 @@ func TestBridgeToolInvoke(t *testing.T) {
 			}
 		})
 	}
+}
+
+// bridgeMemoryWriter 记忆工具替身：整调用失败用于验证桥接层错误降级
+type bridgeMemoryWriter struct {
+	err error
+}
+
+var _ memory.PreferenceWriter = (*bridgeMemoryWriter)(nil)
+
+// Write 返回预置的整调用错误
+func (w *bridgeMemoryWriter) Write(_ context.Context, _ int64, _ []*memory.PreferenceDraft) ([]*memory.PreferenceWriteResult, error) {
+	return nil, w.err
+}
+
+// Forget 返回预置的整调用错误
+func (w *bridgeMemoryWriter) Forget(_ context.Context, _ int64, _ []*memory.PreferenceDraft) ([]*memory.PreferenceForgetResult, error) {
+	return nil, w.err
+}
+
+// TestBridgeMemoryToolWholeCallFailure 断言记忆工具整调用失败经桥接层降级为 [error] 文本与 ToolFailure 帧
+func TestBridgeMemoryToolWholeCallFailure(t *testing.T) {
+	wantErr := errors.New("读取用户偏好失败")
+	tool := tools.NewRememberPreferenceTool(&bridgeMemoryWriter{err: wantErr})
+	bridged, err := NewBridgeTool[tools.RememberPreferenceInput, tools.RememberPreferenceOutput](tool)
+	if err != nil {
+		t.Fatalf("构造桥接工具失败: %v", err)
+	}
+
+	emit := &bridgeFakeEmitter{}
+	ctx := adapter.WithEmitter(context.Background(), emit)
+	text, err := bridged.InvokableRun(ctx, `{"items":[{"slot":"genre_prefer","value":"悬疑"}]}`)
+	if err != nil {
+		t.Fatalf("调用桥接工具失败: %v", err)
+	}
+	if !strings.HasPrefix(text, "[error] ") || !strings.Contains(text, wantErr.Error()) {
+		t.Fatalf("错误降级文本不符: got %q", text)
+	}
+	frames := emit.snapshot()
+	if len(frames) != 1 {
+		t.Fatalf("帧数量不符: got %d, want 1", len(frames))
+	}
+	result, ok := frames[0].(*vo.ToolResult)
+	if !ok {
+		t.Fatalf("帧类型不符: got %T, want *vo.ToolResult", frames[0])
+	}
+	failure, ok := result.Value.(*vo.ToolFailure)
+	if !ok || !strings.Contains(failure.Error, wantErr.Error()) {
+		t.Fatalf("失败帧载荷不符: %+v", result.Value)
+	}
+	assertToolFailureShape(t, result.Value)
 }
 
 // TestBridgeToolWithoutEmitter 验证 ctx 未携带发射口时跳过 tool.result 且不影响工具结果

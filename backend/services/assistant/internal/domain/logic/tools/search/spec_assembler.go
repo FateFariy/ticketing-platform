@@ -86,9 +86,9 @@ func (a *SpecAssembler) Build(ctx context.Context, in *SearchInput, now time.Tim
 	}
 	// 排除节目只对当轮相似推荐生效，不进入基线
 	spec.ExcludeProgramIds = slices.Clone(in.ExcludeProgramIds)
-	matches := a.normalizeTagMatches(ctx, baseline, in.Tags)
+	matches, cityMatch := a.normalizeMatches(ctx, baseline, in.Tags, spec.City)
 	spec.Tags = mergeSpecTags(baseline, in.Tags, memoryTags, matches)
-	spec.CityMatch = a.normalizeCityMatch(ctx, spec.City)
+	spec.CityMatch = cityMatch
 	return &SpecBuildResult{Spec: spec, Dropped: dropped}, nil
 }
 
@@ -100,14 +100,14 @@ func (a *SpecAssembler) Save(ctx context.Context, conversationId string, spec *S
 	a.baselines.Save(ctx, conversationId, spec.ToBaseline(now))
 }
 
-// normalizeTagMatches 按维度批量解析本轮标签与基线包含型标签，返回「维度 + 原话」到规范值的映射；
-// 某维度解析报错只记日志并跳过该维度，零候选不产生映射
-func (a *SpecAssembler) normalizeTagMatches(ctx context.Context,
-	baseline *SearchSpec, inTags []vo.TagInput) map[string]string {
+// normalizeMatches 一次请求归一标签与城市，返回「维度 + 原话」到规范值的映射及城市规范值；
+// 某组失败只跳过该组，零候选不产生映射，由调用方回退原值
+func (a *SpecAssembler) normalizeMatches(ctx context.Context, baseline *SearchSpec,
+	inTags []vo.TagInput, city string) (map[string]string, string) {
 	if a.normalizer == nil {
-		return nil
+		return nil, ""
 	}
-	groups := make(map[enum.TagKind][]string, 3)
+	valuesByKind := make(map[enum.TagKind][]string, 3)
 	seen := make(map[string]bool)
 	collect := func(kind enum.TagKind, value string) {
 		if !kind.IsNormalizable() {
@@ -122,54 +122,54 @@ func (a *SpecAssembler) normalizeTagMatches(ctx context.Context,
 			return
 		}
 		seen[key] = true
-		groups[kind] = append(groups[kind], value)
+		valuesByKind[kind] = append(valuesByKind[kind], value)
 	}
 	for _, tag := range inTags {
 		collect(tag.Kind, tag.Value)
 	}
-
 	for _, tag := range baseline.Tags {
 		if tag.Polarity == enum.TagPolarityInclude {
 			collect(tag.Kind, tag.Value)
 		}
 	}
-
-	matches := make(map[string]string)
-	// 固定维度顺序保证批量调用可预期，最多三次
+	items := make([]*vo.TagNormalizeItem, 0, 4)
+	// 固定维度顺序保证批量调用可预期，城市作为最后一组
 	for _, kind := range []enum.TagKind{enum.TagKindGenre, enum.TagKindVenue, enum.TagKindArtist} {
-		values := groups[kind]
-		if len(values) == 0 {
-			continue
-		}
-		candidates, err := a.normalizer.NormalizeTags(ctx, kind, values)
-		if err != nil {
-			logx.Errorf("assistant 检索标签归一失败，按原值继续: kind=%s, err=%v", kind, err)
-			continue
-		}
-		for i, value := range values {
-			if i >= len(candidates) || len(candidates[i]) == 0 {
-				continue
-			}
-			matches[tagValueKey(kind, value)] = candidates[i][0]
+		if values := valuesByKind[kind]; len(values) > 0 {
+			items = append(items, &vo.TagNormalizeItem{Kind: kind, Values: values})
 		}
 	}
-	return matches
-}
-
-// normalizeCityMatch 解析城市为目录规范命名；归一端口缺失、报错或零候选时返回空串，由调用方回退原话
-func (a *SpecAssembler) normalizeCityMatch(ctx context.Context, city string) string {
-	if a.normalizer == nil || city == "" {
-		return ""
+	if city = utils.Trim(city); city != "" {
+		items = append(items, &vo.TagNormalizeItem{Kind: enum.TagKindCity, Values: []string{city}})
 	}
-	candidates, err := a.normalizer.NormalizeTags(ctx, enum.TagKindCity, []string{city})
+	if len(items) == 0 {
+		return map[string]string{}, ""
+	}
+	results, err := a.normalizer.NormalizeTags(ctx, items)
 	if err != nil {
-		logx.Errorf("assistant 检索城市归一失败，按原值继续: city=%s, err=%v", city, err)
-		return ""
+		logx.Errorf("assistant 检索归一失败，按原值继续: items=%d results=%d err=%v", len(items), len(results), err)
+		return map[string]string{}, ""
 	}
-	if len(candidates) == 0 || len(candidates[0]) == 0 {
-		return ""
+	matches := make(map[string]string)
+	cityMatch := ""
+	for i, result := range results {
+		if result.Err != "" {
+			logx.Errorf("assistant 检索归一失败 kind=%s: %s", result.Kind, result.Err)
+			continue
+		}
+		if result.Kind == enum.TagKindCity {
+			if len(result.Candidates[0]) > 0 {
+				cityMatch = result.Candidates[0][0]
+			}
+			continue
+		}
+		for j, value := range items[i].Values {
+			if len(result.Candidates[j]) > 0 {
+				matches[tagValueKey(result.Kind, value)] = result.Candidates[j][0]
+			}
+		}
 	}
-	return candidates[0][0]
+	return matches, cityMatch
 }
 
 // tagValueKey 生成归一映射的查找键：维度 + 忽略大小写与空白的原话

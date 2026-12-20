@@ -51,20 +51,23 @@ slot 只接受 genre_prefer、genre_avoid、artist_prefer、artist_avoid、venue
 逐项返回 deleted，matchedValue 表示实际删除的库中取值，ambiguous 表示匹配到多条、本次未删除。`
 }
 
-// Invoke 执行批量遗忘：items 为空返回 6007，单项槽位非法只标记该项失败，逐项返回删除条数
+// Invoke 执行批量遗忘：items 为空返回 6007，单项槽位非法只标记该项失败并逐项返回删除条数；整调用失败原样上抛
 func (t *ForgetPreferenceTool) Invoke(ctx context.Context, in *ForgetPreferenceInput) (*ToolOutput, error) {
 	if len(in.Items) == 0 {
 		return nil, errorx.ErrSlotRequired
 	}
 	truncated := len(in.Items) > maxPreferenceItems
-	inputs := utils.Map(utils.Limit(in.Items, maxPreferenceItems), func(item *ForgetPreferenceItem) *memory.PreferenceForgetInput {
-		return &memory.PreferenceForgetInput{
+	drafts := utils.Map(utils.Limit(in.Items, maxPreferenceItems), func(item *ForgetPreferenceItem) *memory.PreferenceDraft {
+		return &memory.PreferenceDraft{
 			Slot:  enum.Slot(utils.Trim(item.Slot)),
-			Value: item.Value,
+			Value: utils.Trim(item.Value),
 		}
 	})
 	_, userId := conversationIdentity(ctx)
-	results := t.writer.Forget(ctx, userId, inputs)
+	results, err := t.writer.Forget(ctx, userId, drafts)
+	if err != nil {
+		return nil, err
+	}
 	mapper := func(result *memory.PreferenceForgetResult) *vo.ForgetPreferenceItemResult {
 		return &vo.ForgetPreferenceItemResult{
 			Slot:         string(result.Slot),

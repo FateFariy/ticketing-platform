@@ -158,30 +158,42 @@ func buildSpec(in *SearchInput, baseline *SearchSpec, memoryTags []vo.TagConditi
 
 // specTestNormalizeRequest 单次批量归一入参
 type specTestNormalizeRequest struct {
-	kind   enum.TagKind // 标签维度
-	values []string     // 请求取值
+	items []*vo.TagNormalizeItem // 单次归一的多组入参
 }
 
 // specTestNormalizer 标签归一替身：按取值回填候选，可指定失败维度
 type specTestNormalizer struct {
-	candidates map[string][]string        // 取值 → 候选
-	failing    map[enum.TagKind]bool      // 维度 → 归一不可用
-	requests   []specTestNormalizeRequest // 每次批量归一入参
+	candidates map[string][]string   // 取值 → 候选
+	failing    map[enum.TagKind]bool // 维度 → 归一不可用
+	requests   []specTestNormalizeRequest
 }
 
 var _ adapter.TagNormalizer = (*specTestNormalizer)(nil)
 
-// NormalizeTags 记录批量入参并按取值回填候选，命中失败维度时整批报错
-func (n *specTestNormalizer) NormalizeTags(_ context.Context, kind enum.TagKind, values []string) ([][]string, error) {
-	n.requests = append(n.requests, specTestNormalizeRequest{kind: kind, values: append([]string(nil), values...)})
-	if n.failing[kind] {
-		return nil, errors.New("归一不可用")
+// NormalizeTags 记录多组入参并按取值回填候选，失败维度只标记该组 Err
+func (n *specTestNormalizer) NormalizeTags(_ context.Context,
+	items []*vo.TagNormalizeItem) ([]*vo.TagNormalizeItemResult, error) {
+	snapshot := make([]*vo.TagNormalizeItem, 0, len(items))
+	for _, item := range items {
+		snapshot = append(snapshot, &vo.TagNormalizeItem{
+			Kind:   item.Kind,
+			Values: append([]string(nil), item.Values...),
+		})
 	}
-	candidates := make([][]string, len(values))
-	for i, value := range values {
-		candidates[i] = n.candidates[value]
+	n.requests = append(n.requests, specTestNormalizeRequest{items: snapshot})
+	results := make([]*vo.TagNormalizeItemResult, 0, len(items))
+	for _, item := range items {
+		result := &vo.TagNormalizeItemResult{Kind: item.Kind}
+		if n.failing[item.Kind] {
+			result.Err = "归一不可用"
+		} else {
+			for _, value := range item.Values {
+				result.Candidates = append(result.Candidates, n.candidates[value])
+			}
+		}
+		results = append(results, result)
 	}
-	return candidates, nil
+	return results, nil
 }
 
 // TestSpecAssembler_BuildBaselineMerge 覆盖「本轮显式 > 基线」的字段级合并
@@ -568,9 +580,10 @@ func TestSpecAssembler_BuildNormalize(t *testing.T) {
 		if tag.Value != "悬疑剧" || tag.Match() != "悬疑" || tag.MatchValue != "悬疑" {
 			t.Fatalf("应保留原话并写入匹配值: %+v", tag)
 		}
-		if len(normalizer.requests) != 1 || normalizer.requests[0].kind != enum.TagKindGenre ||
-			len(normalizer.requests[0].values) != 1 || normalizer.requests[0].values[0] != "悬疑剧" {
-			t.Fatalf("同维度应按批量一次请求: %+v", normalizer.requests)
+		if len(normalizer.requests) != 1 || len(normalizer.requests[0].items) != 1 ||
+			normalizer.requests[0].items[0].Kind != enum.TagKindGenre ||
+			!reflect.DeepEqual(normalizer.requests[0].items[0].Values, []string{"悬疑剧"}) {
+			t.Fatalf("标签归一应一次请求带上全部维度: %+v", normalizer.requests)
 		}
 	})
 
@@ -662,8 +675,9 @@ func TestSpecAssembler_BuildCityMatch(t *testing.T) {
 		if spec.City != "上海市" || spec.CityMatch != "上海" || spec.QueryCity() != "上海" {
 			t.Fatalf("城市应保留原话并用规范值检索: city=%q match=%q", spec.City, spec.CityMatch)
 		}
-		if len(normalizer.requests) != 1 || normalizer.requests[0].kind != enum.TagKindCity {
-			t.Fatalf("城市应按单值批量归一: %+v", normalizer.requests)
+		if len(normalizer.requests) != 1 || len(normalizer.requests[0].items) != 1 ||
+			normalizer.requests[0].items[0].Kind != enum.TagKindCity {
+			t.Fatalf("城市应并入同一次归一请求: %+v", normalizer.requests)
 		}
 	})
 

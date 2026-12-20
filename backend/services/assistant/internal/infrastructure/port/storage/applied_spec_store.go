@@ -13,7 +13,7 @@ import (
 	"github.com/swiftbit/ticketing-platform/services/assistant/internal/domain/model/vo"
 )
 
-// appliedSpecKeyPrefix 生效规格 Key 前缀，完整键名为 assistant:applied:{conversationId}
+// appliedSpecKeyPrefix 生效规格 key 前缀，完整键名为 assistant:applied:{conversationId}
 const appliedSpecKeyPrefix = "assistant:applied:"
 
 // AppliedSpecStoreImpl 基于 Redis 的会话级生效规格缓存

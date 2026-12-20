@@ -9,7 +9,7 @@ import (
 // Manager 记忆管理器：实现读取、投影、写入与遗忘契约
 type Manager struct {
 	repo       adapter.UserPreferenceRepository // 偏好仓储
-	normalizer adapter.TagNormalizer            // 标签归一端口，nil 表示归一不可用
+	normalizer *PreferenceNormalizer            // 取值归一器，其端口为 nil 时归一不可用
 	newId      func() string                    // 偏好 ID 生成器，缺省用 UUID
 }
 
@@ -27,7 +27,7 @@ func NewManager(repo adapter.UserPreferenceRepository, normalizer adapter.TagNor
 	}
 	return &Manager{
 		repo:       repo,
-		normalizer: normalizer,
+		normalizer: &PreferenceNormalizer{normalizer: normalizer},
 		newId:      newId,
 	}
 }

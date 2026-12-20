@@ -38,3 +38,16 @@ func (t TagCondition) Match() string {
 func (t TagCondition) Key() string {
 	return string(t.Kind) + "\x00" + strings.ToLower(t.Match())
 }
+
+// TagNormalizeItem 单维度待归一取值
+type TagNormalizeItem struct {
+	Kind   enum.TagKind // 标签维度
+	Values []string     // 该维度待归一取值
+}
+
+// TagNormalizeItemResult 单维度归一结果，Err 非空表示该维度归一失败
+type TagNormalizeItemResult struct {
+	Kind       enum.TagKind // 标签维度
+	Candidates [][]string   // 与同组 Values 等长的候选列表
+	Err        string       // 该维度归一失败的错误文本
+}

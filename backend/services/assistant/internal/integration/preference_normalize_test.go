@@ -3,6 +3,7 @@ package integration
 import (
 	"context"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/swiftbit/ticketing-platform/services/assistant/internal/domain/adapter"
@@ -79,6 +80,8 @@ func TestPreferenceNormalizeScenarios(t *testing.T) {
 			gotKinds = append(gotKinds, request.kind)
 		}
 	}
+	slices.Sort(gotKinds)
+	slices.Sort(wantKinds)
 	if !reflect.DeepEqual(gotKinds, wantKinds) {
 		t.Fatalf("维度翻译不符: got %v, want %v", gotKinds, wantKinds)
 	}

@@ -2,8 +2,8 @@ package integration
 
 import (
 	"context"
-	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -56,22 +56,24 @@ func (r *memoryE2EPreferenceRepo) ListUserPreferenceByUser(_ context.Context, us
 	return out, nil
 }
 
-func (r *memoryE2EPreferenceRepo) UpsertUserPreference(_ context.Context, fact *entity.UserPreference) error {
+func (r *memoryE2EPreferenceRepo) UpsertUserPreferences(_ context.Context, facts []*entity.UserPreference) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	for i, existing := range r.data {
-		if existing.UserId == fact.UserId && existing.Slot == fact.Slot && existing.Value == fact.Value {
+	for _, fact := range facts {
+		if at := slices.IndexFunc(r.data, func(existing *entity.UserPreference) bool {
+			return existing.UserId == fact.UserId && existing.Slot == fact.Slot && existing.Value == fact.Value
+		}); at >= 0 {
 			clone := *fact
-			r.data[i] = &clone
-			return nil
+			r.data[at] = &clone
+			continue
 		}
+		clone := *fact
+		r.data = append(r.data, &clone)
 	}
-	clone := *fact
-	r.data = append(r.data, &clone)
 	return nil
 }
 
-func (r *memoryE2EPreferenceRepo) DeleteUserPreference(_ context.Context, userId int64, slot enum.Slot, value string) (int64, error) {
+func (r *memoryE2EPreferenceRepo) DeleteUserPreferenceBySlot(_ context.Context, userId int64, slot enum.Slot, value string) (int64, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	kept := make([]*entity.UserPreference, 0, len(r.data))
@@ -87,13 +89,14 @@ func (r *memoryE2EPreferenceRepo) DeleteUserPreference(_ context.Context, userId
 	return deleted, nil
 }
 
-func (r *memoryE2EPreferenceRepo) DeleteUserPreferenceById(_ context.Context, userId int64, preferenceId string) (int64, error) {
+func (r *memoryE2EPreferenceRepo) DeleteUserPreferenceByIds(_ context.Context, userId int64, preferenceId ...string) (int64, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	kept := make([]*entity.UserPreference, 0, len(r.data))
 	var deleted int64
 	for _, existing := range r.data {
-		if existing.UserId == userId && existing.PreferenceId == preferenceId {
+		match := existing.UserId == userId && (len(preferenceId) == 0 || slices.Contains(preferenceId, existing.PreferenceId))
+		if match {
 			deleted++
 			continue
 		}
@@ -133,20 +136,29 @@ type memoryE2ENormalizer struct {
 
 var _ adapter.TagNormalizer = (*memoryE2ENormalizer)(nil)
 
-// NormalizeTags 记录入参并按取值逐项回填候选；任一取值命中失败则整批报错
-func (n *memoryE2ENormalizer) NormalizeTags(_ context.Context, kind enum.TagKind, values []string) ([][]string, error) {
+// NormalizeTags 记录每组入参并按取值逐项回填候选；失败取值只让该组结果带 Err
+func (n *memoryE2ENormalizer) NormalizeTags(_ context.Context,
+	items []*vo.TagNormalizeItem) ([]*vo.TagNormalizeItemResult, error) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	n.calls += len(values)
-	n.requests = append(n.requests, memoryE2ENormalizeRequest{kind: kind, values: append([]string(nil), values...)})
-	candidates := make([][]string, len(values))
-	for i, value := range values {
-		if n.failing[value] {
-			return nil, errors.New("program unavailable")
+	results := make([]*vo.TagNormalizeItemResult, 0, len(items))
+	for _, item := range items {
+		n.calls += len(item.Values)
+		n.requests = append(n.requests, memoryE2ENormalizeRequest{
+			kind:   item.Kind,
+			values: append([]string(nil), item.Values...),
+		})
+		result := &vo.TagNormalizeItemResult{Kind: item.Kind}
+		for _, value := range item.Values {
+			if n.failing[value] {
+				result.Err = "program unavailable"
+				break
+			}
+			result.Candidates = append(result.Candidates, n.candidates[value])
 		}
-		candidates[i] = n.candidates[value]
+		results = append(results, result)
 	}
-	return candidates, nil
+	return results, nil
 }
 
 // callCount 返回累计被归一的取值次数

@@ -29,28 +29,32 @@ type rememberFakeManager struct {
 	userId  int64                           // 最近一次用户标识
 	drafts  []*memory.PreferenceDraft       // 最近一次写入条目
 	results []*memory.PreferenceWriteResult // 非空时按预设结果返回
+	err     error                           // 非 nil 时模拟整调用失败
 }
 
 var _ memory.PreferenceWriter = (*rememberFakeManager)(nil)
 
 // Write 记录批量写入入参，缺省按全部写入成功返回逐项结果
-func (f *rememberFakeManager) Write(_ context.Context, userId int64, drafts []*memory.PreferenceDraft) []*memory.PreferenceWriteResult {
+func (f *rememberFakeManager) Write(_ context.Context, userId int64, drafts []*memory.PreferenceDraft) ([]*memory.PreferenceWriteResult, error) {
 	f.calls++
 	f.userId = userId
 	f.drafts = drafts
+	if f.err != nil {
+		return nil, f.err
+	}
 	if f.results != nil {
-		return f.results
+		return f.results, nil
 	}
 	results := make([]*memory.PreferenceWriteResult, len(drafts))
 	for i, draft := range drafts {
 		results[i] = &memory.PreferenceWriteResult{Slot: draft.Slot, Value: utils.Trim(draft.Value), Written: true}
 	}
-	return results
+	return results, nil
 }
 
 // Forget 记忆写入用例不执行删除
-func (f *rememberFakeManager) Forget(_ context.Context, _ int64, _ []*memory.PreferenceForgetInput) []*memory.PreferenceForgetResult {
-	return nil
+func (f *rememberFakeManager) Forget(_ context.Context, _ int64, _ []*memory.PreferenceDraft) ([]*memory.PreferenceForgetResult, error) {
+	return nil, nil
 }
 
 // TestRememberPreference_BatchWritten 断言一次调用批量写入多个槽位的多个取值并逐项回传结果
@@ -69,12 +73,11 @@ func TestRememberPreference_BatchWritten(t *testing.T) {
 	if manager.calls != 1 || manager.userId != 1001 || len(manager.drafts) != 3 {
 		t.Fatalf("批量写入入参不符: calls=%d userId=%d drafts=%d", manager.calls, manager.userId, len(manager.drafts))
 	}
-	if manager.drafts[0].Slot != enum.SlotGenrePrefer || manager.drafts[0].Value != "悬疑" ||
-		manager.drafts[0].Polarity != enum.PreferencePolarityPrefer {
+	if manager.drafts[0].Slot != enum.SlotGenrePrefer || manager.drafts[0].Value != "悬疑" {
 		t.Fatalf("首条写入内容不符: %+v", manager.drafts[0])
 	}
-	if manager.drafts[2].Slot != enum.SlotGenreAvoid || manager.drafts[2].Polarity != enum.PreferencePolarityAvoid {
-		t.Fatalf("负向槽位应写入 avoid 极性: %+v", manager.drafts[2])
+	if manager.drafts[2].Slot != enum.SlotGenreAvoid {
+		t.Fatalf("负向槽位内容不符: %+v", manager.drafts[2])
 	}
 	payload := rememberPayload(t, out)
 	if payload.Tool != rememberPreferenceToolName || payload.Truncated || len(payload.Items) != 3 {
@@ -117,6 +120,22 @@ func TestRememberPreference_PerItemFailure(t *testing.T) {
 	}
 	if !strings.Contains(out.ModelView, `"reason":"not_matched"`) {
 		t.Fatalf("模型视图应说明失败原因: %s", out.ModelView)
+	}
+}
+
+// TestRememberPreference_WriteError 断言整调用失败原样上抛且不产出结果
+func TestRememberPreference_WriteError(t *testing.T) {
+	wantErr := errors.New("记忆服务不可用")
+	tool := NewRememberPreferenceTool(&rememberFakeManager{err: wantErr})
+
+	out, err := tool.Invoke(toolTestCtx(), &RememberPreferenceInput{Items: []*RememberPreferenceItem{
+		{Slot: "genre_prefer", Value: "悬疑"},
+	}})
+	if !errors.Is(err, wantErr) {
+		t.Fatalf("整调用错误应原样上抛: %v", err)
+	}
+	if out != nil {
+		t.Fatalf("整调用失败不应产出结果: %+v", out)
 	}
 }
 

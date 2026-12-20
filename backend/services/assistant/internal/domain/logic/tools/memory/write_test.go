@@ -9,280 +9,116 @@ import (
 	"github.com/swiftbit/ticketing-platform/services/assistant/internal/domain/adapter"
 	"github.com/swiftbit/ticketing-platform/services/assistant/internal/domain/model/entity"
 	"github.com/swiftbit/ticketing-platform/services/assistant/internal/domain/model/enum"
+	"github.com/swiftbit/ticketing-platform/services/assistant/internal/domain/model/vo"
 )
 
-// TestSanitizeDrafts 断言越界槽位、非法极性、空值与同槽同值去重
-func TestSanitizeDrafts(t *testing.T) {
-	cases := []struct {
-		name   string
-		drafts []*PreferenceDraft
-		want   PreferenceDrafts
-	}{
-		{
-			name: "空白取值丢弃",
-			drafts: []*PreferenceDraft{
-				testDraft(enum.SlotGenrePrefer, "   ", enum.PreferencePolarityPrefer),
-				testDraft(enum.SlotGenrePrefer, "", enum.PreferencePolarityPrefer),
-			},
-			want: nil,
-		},
-		{
-			name: "越界槽位丢弃",
-			drafts: []*PreferenceDraft{
-				testDraft(enum.SlotCity, "上海", enum.PreferencePolarityPrefer),
-				testDraft(enum.SlotBudgetMax, "300", enum.PreferencePolarityPrefer),
-				testDraft(enum.SlotTimePref, "周末", enum.PreferencePolarityPrefer),
-			},
-			want: nil,
-		},
-		{
-			name: "非法极性丢弃",
-			drafts: []*PreferenceDraft{
-				testDraft(enum.SlotGenrePrefer, "话剧", enum.PreferencePolarity(enum.TagPolarityInclude)),
-			},
-			want: nil,
-		},
-		{
-			name: "同槽位同值保留最后一次",
-			drafts: []*PreferenceDraft{
-				testDraft(enum.SlotGenrePrefer, "悬疑", enum.PreferencePolarityPrefer),
-				testDraft(enum.SlotGenreAvoid, "悬疑", enum.PreferencePolarityAvoid),
-				testDraft(enum.SlotGenrePrefer, " 悬疑 ", enum.PreferencePolarityAvoid),
-			},
-			want: []*PreferenceDraft{
-				{Slot: enum.SlotGenrePrefer, Value: "悬疑", Polarity: enum.PreferencePolarityAvoid},
-				{Slot: enum.SlotGenreAvoid, Value: "悬疑", Polarity: enum.PreferencePolarityAvoid},
-			},
-		},
-		{
-			name: "取值去除首尾空白",
-			drafts: []*PreferenceDraft{
-				testDraft(enum.SlotGenrePrefer, "  话剧 ", enum.PreferencePolarityPrefer),
-			},
-			want: []*PreferenceDraft{
-				{Slot: enum.SlotGenrePrefer, Value: "话剧", Polarity: enum.PreferencePolarityPrefer},
-			},
-		},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			got := PreferenceDrafts(c.drafts).Sanitize()
-			if !reflect.DeepEqual(got, c.want) {
-				t.Fatalf("Sanitize 结果不符:\n got  %+v\n want %+v", got, c.want)
-			}
-		})
-	}
+// memoryDeleted 记录一次按槽位删除的入参
+type memoryDeleted struct {
+	slot  enum.Slot
+	value string
 }
 
-// normalizeRequest 单次批量归一调用的入参
-type normalizeRequest struct {
-	kind   enum.TagKind // 标签维度
-	values []string     // 请求取值
+// memoryFakeRepo 偏好仓储替身：记录批量写入与删除，可注入存量、错误与删除行数
+type memoryFakeRepo struct {
+	data        []*entity.UserPreference // 存量偏好
+	listErr     error                    // 非 nil 时读取失败
+	upsertErr   error                    // 非 nil 时整批写入失败
+	deleteErr   error                    // 非 nil 时删除失败
+	deleteRows  int64                    // 删除受影响行数
+	upsertCalls int                      // 批量写入调用次数
+	upserts     []*entity.UserPreference // 写入记录
+	deletes     []memoryDeleted          // 删除记录
+}
+
+var _ adapter.UserPreferenceRepository = (*memoryFakeRepo)(nil)
+
+// ListUserPreferenceByUser 返回预设存量或注入错误
+func (f *memoryFakeRepo) ListUserPreferenceByUser(_ context.Context, _ int64, _ int) ([]*entity.UserPreference, error) {
+	if f.listErr != nil {
+		return nil, f.listErr
+	}
+	return f.data, nil
+}
+
+// UpsertUserPreferences 整批记录写入或返回注入错误
+func (f *memoryFakeRepo) UpsertUserPreferences(_ context.Context, facts []*entity.UserPreference) error {
+	if f.upsertErr != nil {
+		return f.upsertErr
+	}
+	f.upsertCalls++
+	f.upserts = append(f.upserts, facts...)
+	return nil
+}
+
+// DeleteUserPreferenceBySlot 记录删除或返回注入错误
+func (f *memoryFakeRepo) DeleteUserPreferenceBySlot(_ context.Context, _ int64, slot enum.Slot, value string) (int64, error) {
+	f.deletes = append(f.deletes, memoryDeleted{slot: slot, value: value})
+	if f.deleteErr != nil {
+		return 0, f.deleteErr
+	}
+	return f.deleteRows, nil
+}
+
+// DeleteUserPreference 写入链路不按 ID 删除或清空
+func (f *memoryFakeRepo) DeleteUserPreferenceByIds(_ context.Context, _ int64, _ ...string) (int64, error) {
+	return 0, nil
+}
+
+// testDraft 构造偏好草案
+func testDraft(slot enum.Slot, value string) *PreferenceDraft {
+	return &PreferenceDraft{Slot: slot, Value: value}
 }
 
 // normalizerFake 记录归一入参，并按取值模拟候选与失败
 type normalizerFake struct {
-	calls      int                 // 批量归一调用次数
-	requests   []normalizeRequest  // 每次批量归一入参
-	candidates map[string][]string // 取值 → 候选
-	failing    map[string]bool     // 取值 → 归一失败
+	calls      int                      // 归一调用次数
+	requests   [][]*vo.TagNormalizeItem // 每次归一的多组入参
+	candidates map[string][]string      // 取值 → 候选
+	failing    map[string]bool          // 取值 → 归一失败
+	err        error                    // 非 nil 时端口整体失败
 }
 
 var _ adapter.TagNormalizer = (*normalizerFake)(nil)
 
-// NormalizeTags 按取值逐项回填预设候选；任一取值命中失败则整批返回错误
-func (f *normalizerFake) NormalizeTags(_ context.Context, kind enum.TagKind, values []string) ([][]string, error) {
+// NormalizeTags 按组回填预设候选；某取值失败时只让该组结果带 Err，端口错误直接上抛
+func (f *normalizerFake) NormalizeTags(_ context.Context,
+	items []*vo.TagNormalizeItem) ([]*vo.TagNormalizeItemResult, error) {
 	f.calls++
-	f.requests = append(f.requests, normalizeRequest{kind: kind, values: append([]string(nil), values...)})
-	candidates := make([][]string, len(values))
-	for i, value := range values {
-		if f.failing[value] {
-			return nil, errors.New("program unavailable")
-		}
-		candidates[i] = f.candidates[value]
+	if f.err != nil {
+		return nil, f.err
 	}
-	return candidates, nil
-}
-
-// normalizeTestManager 构造只带归一端口的记忆管理器
-func normalizeTestManager(normalizer adapter.TagNormalizer) *Manager {
-	return NewManager(&memoryFakeRepo{}, normalizer, nil)
-}
-
-// TestNormalizeDrafts_BatchByKind 断言同维度一次批量归一，并覆盖有候选、正向零候选与负向保留原值
-func TestNormalizeDrafts_BatchByKind(t *testing.T) {
-	normalizer := &normalizerFake{candidates: map[string][]string{
-		"恐怖片":   {"恐怖", "恐怖片"},
-		"上海大剧院": {"上海大剧院"},
-	}}
-	drafts := PreferenceDrafts{
-		testDraft(enum.SlotGenrePrefer, "恐怖片", enum.PreferencePolarityPrefer),
-		testDraft(enum.SlotGenreAvoid, "相声", enum.PreferencePolarityAvoid),
-		testDraft(enum.SlotVenuePrefer, "上海大剧院", enum.PreferencePolarityPrefer),
-		testDraft(enum.SlotArtistAvoid, "五月天", enum.PreferencePolarityAvoid),
-	}
-	got := normalizeTestManager(normalizer).normalizeDrafts(context.Background(), drafts)
-	want := map[string]tagNormalizeOutcome{
-		testDraft(enum.SlotGenrePrefer, "恐怖片", enum.PreferencePolarityPrefer).Key():   {value: "恐怖", write: true},
-		testDraft(enum.SlotGenreAvoid, "相声", enum.PreferencePolarityAvoid).Key():      {value: "相声", write: true},
-		testDraft(enum.SlotVenuePrefer, "上海大剧院", enum.PreferencePolarityPrefer).Key(): {value: "上海大剧院", write: true},
-		testDraft(enum.SlotArtistAvoid, "五月天", enum.PreferencePolarityAvoid).Key():    {value: "五月天", write: true},
-	}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("归一结果不符:\n got  %+v\n want %+v", got, want)
-	}
-	wantRequests := []normalizeRequest{
-		{kind: enum.TagKindGenre, values: []string{"恐怖片", "相声"}},
-		{kind: enum.TagKindVenue, values: []string{"上海大剧院"}},
-		{kind: enum.TagKindArtist, values: []string{"五月天"}},
-	}
-	if !reflect.DeepEqual(normalizer.requests, wantRequests) {
-		t.Fatalf("应按维度批量归一:\n got  %+v\n want %+v", normalizer.requests, wantRequests)
-	}
-}
-
-// TestNormalizeDrafts_KindErrorFailsGroup 断言某维度报错时同维度全部标记失败且不影响其他维度
-func TestNormalizeDrafts_KindErrorFailsGroup(t *testing.T) {
-	normalizer := &normalizerFake{
-		candidates: map[string][]string{"上海大剧院": {"上海大剧院"}},
-		failing:    map[string]bool{"悬疑": true},
-	}
-	drafts := PreferenceDrafts{
-		testDraft(enum.SlotGenrePrefer, "悬疑", enum.PreferencePolarityPrefer),
-		testDraft(enum.SlotGenreAvoid, "恐怖", enum.PreferencePolarityAvoid),
-		testDraft(enum.SlotVenuePrefer, "上海大剧院", enum.PreferencePolarityPrefer),
-	}
-	got := normalizeTestManager(normalizer).normalizeDrafts(context.Background(), drafts)
-	want := map[string]tagNormalizeOutcome{
-		testDraft(enum.SlotGenrePrefer, "悬疑", enum.PreferencePolarityPrefer).Key():    {failed: true},
-		testDraft(enum.SlotGenreAvoid, "恐怖", enum.PreferencePolarityAvoid).Key():      {failed: true},
-		testDraft(enum.SlotVenuePrefer, "上海大剧院", enum.PreferencePolarityPrefer).Key(): {value: "上海大剧院", write: true},
-	}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("归一结果不符:\n got  %+v\n want %+v", got, want)
-	}
-}
-
-// TestNormalizeDrafts_NilNormalizer 断言缺少归一端口时保留原值写入且不发起归一
-func TestNormalizeDrafts_NilNormalizer(t *testing.T) {
-	drafts := PreferenceDrafts{
-		testDraft(enum.SlotGenrePrefer, "悬疑", enum.PreferencePolarityPrefer),
-		testDraft(enum.SlotArtistAvoid, "五月天", enum.PreferencePolarityAvoid),
-	}
-	got := normalizeTestManager(nil).normalizeDrafts(context.Background(), drafts)
-	want := map[string]tagNormalizeOutcome{
-		testDraft(enum.SlotGenrePrefer, "悬疑", enum.PreferencePolarityPrefer).Key(): {value: "悬疑", write: true},
-		testDraft(enum.SlotArtistAvoid, "五月天", enum.PreferencePolarityAvoid).Key(): {value: "五月天", write: true},
-	}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("缺少归一端口应保留原值: %+v", got)
-	}
-}
-
-// TestBuildResolvePlan 表驱动覆盖消解计划的归并、极性覆盖与越界槽位跳过规则
-func TestBuildResolvePlan(t *testing.T) {
-	cases := []struct {
-		name        string
-		writes      []*resolveWrite
-		wantUpserts []*resolveWrite
-		wantDeletes []*resolveDelete
-	}{
-		{
-			name: "同值同极性只写一次",
-			writes: []*resolveWrite{
-				{Slot: enum.SlotGenrePrefer, Value: "悬疑", Polarity: enum.PreferencePolarityPrefer},
-				{Slot: enum.SlotGenrePrefer, Value: "悬疑", Polarity: enum.PreferencePolarityPrefer},
-			},
-			wantUpserts: []*resolveWrite{
-				{Slot: enum.SlotGenrePrefer, Value: "悬疑", Polarity: enum.PreferencePolarityPrefer},
-			},
-			wantDeletes: []*resolveDelete{
-				{Slot: enum.SlotGenreAvoid, Value: "悬疑"},
-			},
-		},
-		{
-			name: "同值反极性覆盖并删对立槽位",
-			writes: []*resolveWrite{
-				{Slot: enum.SlotGenreAvoid, Value: "悬疑", Polarity: enum.PreferencePolarityAvoid},
-			},
-			wantUpserts: []*resolveWrite{
-				{Slot: enum.SlotGenreAvoid, Value: "悬疑", Polarity: enum.PreferencePolarityAvoid},
-			},
-			wantDeletes: []*resolveDelete{
-				{Slot: enum.SlotGenrePrefer, Value: "悬疑"},
-			},
-		},
-		{
-			name: "同槽位新值只新增且不删除同槽既有值",
-			writes: []*resolveWrite{
-				{Slot: enum.SlotGenrePrefer, Value: "悬疑", Polarity: enum.PreferencePolarityPrefer},
-				{Slot: enum.SlotGenrePrefer, Value: "话剧", Polarity: enum.PreferencePolarityPrefer},
-			},
-			wantUpserts: []*resolveWrite{
-				{Slot: enum.SlotGenrePrefer, Value: "悬疑", Polarity: enum.PreferencePolarityPrefer},
-				{Slot: enum.SlotGenrePrefer, Value: "话剧", Polarity: enum.PreferencePolarityPrefer},
-			},
-			wantDeletes: []*resolveDelete{
-				{Slot: enum.SlotGenreAvoid, Value: "悬疑"},
-				{Slot: enum.SlotGenreAvoid, Value: "话剧"},
-			},
-		},
-		{
-			name: "先正向后负向同值只保留最后一条",
-			writes: []*resolveWrite{
-				{Slot: enum.SlotGenrePrefer, Value: "悬疑", Polarity: enum.PreferencePolarityPrefer},
-				{Slot: enum.SlotGenreAvoid, Value: "悬疑", Polarity: enum.PreferencePolarityAvoid},
-			},
-			wantUpserts: []*resolveWrite{
-				{Slot: enum.SlotGenreAvoid, Value: "悬疑", Polarity: enum.PreferencePolarityAvoid},
-			},
-			wantDeletes: []*resolveDelete{
-				{Slot: enum.SlotGenrePrefer, Value: "悬疑"},
-			},
-		},
-		{
-			name: "先负向后正向同值只保留最后一条",
-			writes: []*resolveWrite{
-				{Slot: enum.SlotVenueAvoid, Value: "上海大剧院", Polarity: enum.PreferencePolarityAvoid},
-				{Slot: enum.SlotVenuePrefer, Value: "上海大剧院", Polarity: enum.PreferencePolarityPrefer},
-			},
-			wantUpserts: []*resolveWrite{
-				{Slot: enum.SlotVenuePrefer, Value: "上海大剧院", Polarity: enum.PreferencePolarityPrefer},
-			},
-			wantDeletes: []*resolveDelete{
-				{Slot: enum.SlotVenueAvoid, Value: "上海大剧院"},
-			},
-		},
-		{
-			name: "越界槽位不产出计划",
-			writes: []*resolveWrite{
-				{Slot: enum.SlotCity, Value: "上海", Polarity: enum.PreferencePolarityPrefer},
-			},
-		},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			plan := planWrites(c.writes)
-			if !reflect.DeepEqual(plan.upserts, c.wantUpserts) {
-				t.Fatalf("写入计划不符:\n got  %+v\n want %+v", plan.upserts, c.wantUpserts)
-			}
-			if !reflect.DeepEqual(plan.deletes, c.wantDeletes) {
-				t.Fatalf("删除计划不符:\n got  %+v\n want %+v", plan.deletes, c.wantDeletes)
-			}
+	snapshot := make([]*vo.TagNormalizeItem, 0, len(items))
+	for _, item := range items {
+		snapshot = append(snapshot, &vo.TagNormalizeItem{
+			Kind:   item.Kind,
+			Values: append([]string(nil), item.Values...),
 		})
 	}
+	f.requests = append(f.requests, snapshot)
+	results := make([]*vo.TagNormalizeItemResult, 0, len(items))
+	for _, item := range items {
+		result := &vo.TagNormalizeItemResult{Kind: item.Kind}
+		for _, value := range item.Values {
+			if f.failing[value] {
+				result.Err = "program unavailable"
+				break
+			}
+			result.Candidates = append(result.Candidates, f.candidates[value])
+		}
+		results = append(results, result)
+	}
+	return results, nil
 }
 
-// TestResolve_ExecutePlan 断言写入字段完整并清理对立槽位
+// TestResolve_ExecutePlan 断言一次批量写入字段完整并清理对立槽位
 func TestResolve_ExecutePlan(t *testing.T) {
 	repo := &memoryFakeRepo{}
 	manager := NewManager(repo, nil, func() string { return "pid-1" })
-	writes := []*resolveWrite{
+	writes := []*mergeWrite{
 		{Slot: enum.SlotGenrePrefer, Value: "话剧", Polarity: enum.PreferencePolarityPrefer},
 	}
-	failures := manager.resolve(context.Background(), 1001, writes)
-	if len(failures) != 0 {
-		t.Fatalf("消解不应产生失败: %+v", failures)
+	if err := manager.resolve(context.Background(), 1001, writes); err != nil {
+		t.Fatalf("消解不应失败: %v", err)
 	}
 	if len(repo.upserts) != 1 {
 		t.Fatalf("应写入一条偏好: %+v", repo.upserts)
@@ -291,7 +127,7 @@ func TestResolve_ExecutePlan(t *testing.T) {
 	if fact.PreferenceId != "pid-1" || fact.UserId != 1001 {
 		t.Fatalf("偏好 ID 或用户不符: %+v", fact)
 	}
-	if fact.Schema != string(enum.PreferenceSchemaGenre) || fact.Slot != enum.SlotGenrePrefer ||
+	if fact.Schema != enum.PreferenceSchemaGenre || fact.Slot != enum.SlotGenrePrefer ||
 		fact.Value != "话剧" || fact.Polarity != enum.PreferencePolarityPrefer || fact.Content != "" {
 		t.Fatalf("偏好字段不符: %+v", fact)
 	}
@@ -301,18 +137,18 @@ func TestResolve_ExecutePlan(t *testing.T) {
 	}
 }
 
-// TestResolve_WriteErrorKeepsGoing 断言写入失败仍继续执行删除并返回逐项错误
-func TestResolve_WriteErrorKeepsGoing(t *testing.T) {
+// TestResolve_WriteErrorSkipsDelete 断言整批写入失败时上抛错误且不删对立槽位
+func TestResolve_WriteErrorSkipsDelete(t *testing.T) {
 	repo := &memoryFakeRepo{upsertErr: errors.New("db down")}
 	manager := NewManager(repo, nil, func() string { return "pid" })
-	failures := manager.resolve(context.Background(), 1001, []*resolveWrite{
+	err := manager.resolve(context.Background(), 1001, []*mergeWrite{
 		{Slot: enum.SlotGenrePrefer, Value: "话剧", Polarity: enum.PreferencePolarityPrefer},
 	})
-	if failures[draftKey(enum.SlotGenrePrefer, "话剧")] == nil {
-		t.Fatal("写入失败应返回逐项错误")
+	if err == nil {
+		t.Fatal("整批写入失败应返回错误")
 	}
-	if len(repo.deletes) != 1 {
-		t.Fatalf("写入失败不应阻断删除: %+v", repo.deletes)
+	if len(repo.deletes) != 0 {
+		t.Fatalf("写入失败不应删除对立槽位: %+v", repo.deletes)
 	}
 }
 
@@ -322,8 +158,8 @@ func TestWrite_NormalizesAndPersists(t *testing.T) {
 	normalizer := &normalizerFake{candidates: map[string][]string{"恐怖片": {"恐怖"}}}
 	manager := NewManager(repo, normalizer, func() string { return "pid" })
 
-	results := manager.Write(context.Background(), 1001,
-		[]*PreferenceDraft{testDraft(enum.SlotGenrePrefer, " 恐怖片 ", enum.PreferencePolarityPrefer)})
+	results, _ := manager.Write(context.Background(), 1001,
+		[]*PreferenceDraft{testDraft(enum.SlotGenrePrefer, "恐怖片")})
 	if len(results) != 1 || !results[0].Written {
 		t.Fatalf("有候选应写入: %+v", results)
 	}
@@ -354,8 +190,8 @@ func TestWrite_NoCandidateSkipsPersist(t *testing.T) {
 	repo := &memoryFakeRepo{}
 	manager := NewManager(repo, &normalizerFake{}, func() string { return "pid" })
 
-	results := manager.Write(context.Background(), 1001,
-		[]*PreferenceDraft{testDraft(enum.SlotGenrePrefer, "悬疑", enum.PreferencePolarityPrefer)})
+	results, _ := manager.Write(context.Background(), 1001,
+		[]*PreferenceDraft{testDraft(enum.SlotGenrePrefer, "悬疑")})
 	if len(results) != 1 || results[0].Written {
 		t.Fatalf("无候选不应写入: %+v", results)
 	}
@@ -372,8 +208,8 @@ func TestWrite_AvoidKeepsOriginal(t *testing.T) {
 	repo := &memoryFakeRepo{}
 	manager := NewManager(repo, &normalizerFake{}, func() string { return "pid" })
 
-	results := manager.Write(context.Background(), 1001,
-		[]*PreferenceDraft{testDraft(enum.SlotGenreAvoid, "恐怖", enum.PreferencePolarityAvoid)})
+	results, _ := manager.Write(context.Background(), 1001,
+		[]*PreferenceDraft{testDraft(enum.SlotGenreAvoid, "恐怖")})
 	if len(results) != 1 || !results[0].Written {
 		t.Fatalf("负向无候选应写入原值: %+v", results)
 	}
@@ -393,8 +229,8 @@ func TestWrite_NormalizeFailure(t *testing.T) {
 	repo := &memoryFakeRepo{}
 	manager := NewManager(repo, &normalizerFake{failing: map[string]bool{"悬疑": true}}, func() string { return "pid" })
 
-	results := manager.Write(context.Background(), 1001,
-		[]*PreferenceDraft{testDraft(enum.SlotGenrePrefer, "悬疑", enum.PreferencePolarityPrefer)})
+	results, _ := manager.Write(context.Background(), 1001,
+		[]*PreferenceDraft{testDraft(enum.SlotGenrePrefer, "悬疑")})
 	if len(results) != 1 || results[0].Written {
 		t.Fatalf("归一失败不应写入: %+v", results)
 	}
@@ -406,16 +242,16 @@ func TestWrite_NormalizeFailure(t *testing.T) {
 	}
 }
 
-// TestWrite_InvalidDraftSkipsPersist 断言越界槽位、空取值与非法极性按项标记失败且不写库
+// TestWrite_InvalidDraftSkipsPersist 断言越界槽位与空白取值按项标记失败且不写库
 func TestWrite_InvalidDraftSkipsPersist(t *testing.T) {
 	cases := []struct {
 		name       string
 		draft      *PreferenceDraft
 		wantReason string
+		wantCalls  int
 	}{
-		{name: "城市槽位", draft: testDraft(enum.SlotCity, "上海", enum.PreferencePolarityPrefer), wantReason: PreferenceWriteReasonInvalidSlot},
-		{name: "空取值", draft: testDraft(enum.SlotGenrePrefer, "  ", enum.PreferencePolarityPrefer), wantReason: PreferenceWriteReasonNotMatched},
-		{name: "非法极性", draft: testDraft(enum.SlotGenrePrefer, "话剧", enum.PreferencePolarity(enum.TagPolarityInclude)), wantReason: PreferenceWriteReasonNotMatched},
+		{name: "城市槽位", draft: testDraft(enum.SlotCity, "上海"), wantReason: PreferenceWriteReasonInvalidSlot},
+		{name: "空白取值", draft: testDraft(enum.SlotGenrePrefer, " "), wantReason: PreferenceWriteReasonNotMatched, wantCalls: 1},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -423,15 +259,15 @@ func TestWrite_InvalidDraftSkipsPersist(t *testing.T) {
 			normalizer := &normalizerFake{}
 			manager := NewManager(repo, normalizer, func() string { return "pid" })
 
-			results := manager.Write(context.Background(), 1001, []*PreferenceDraft{c.draft})
+			results, _ := manager.Write(context.Background(), 1001, []*PreferenceDraft{c.draft})
 			if len(results) != 1 || results[0].Written {
 				t.Fatalf("非法草案不应写入: %+v", results)
 			}
 			if results[0].Reason != c.wantReason {
 				t.Fatalf("失败原因不符: got %q, want %q", results[0].Reason, c.wantReason)
 			}
-			if normalizer.calls != 0 {
-				t.Fatalf("非法草案不应归一: %d", normalizer.calls)
+			if normalizer.calls != c.wantCalls {
+				t.Fatalf("归一调用次数不符: got %d, want %d", normalizer.calls, c.wantCalls)
 			}
 			if len(repo.upserts) != 0 || len(repo.deletes) != 0 {
 				t.Fatalf("非法草案不得触碰仓储: upserts=%+v deletes=%+v", repo.upserts, repo.deletes)
@@ -449,11 +285,11 @@ func TestWrite_BatchPerItemResults(t *testing.T) {
 	}}
 	manager := NewManager(repo, normalizer, func() string { return "pid" })
 
-	results := manager.Write(context.Background(), 1001, []*PreferenceDraft{
-		testDraft(enum.SlotGenrePrefer, "悬疑", enum.PreferencePolarityPrefer),
-		testDraft(enum.SlotGenrePrefer, "话剧", enum.PreferencePolarityPrefer),
-		testDraft(enum.SlotGenreAvoid, "恐怖", enum.PreferencePolarityAvoid),
-		testDraft(enum.SlotCity, "上海", enum.PreferencePolarityPrefer),
+	results, _ := manager.Write(context.Background(), 1001, []*PreferenceDraft{
+		testDraft(enum.SlotGenrePrefer, "悬疑"),
+		testDraft(enum.SlotGenrePrefer, "话剧"),
+		testDraft(enum.SlotGenreAvoid, "恐怖"),
+		testDraft(enum.SlotCity, "上海"),
 	})
 	if len(results) != 4 {
 		t.Fatalf("逐项结果条数应与入参一致: %d", len(results))
@@ -468,7 +304,8 @@ func TestWrite_BatchPerItemResults(t *testing.T) {
 			t.Fatalf("第 %d 项回填值不符: %+v", i, results[i])
 		}
 	}
-	if normalizer.calls != 1 || len(normalizer.requests) != 1 || len(normalizer.requests[0].values) != 3 {
+	if normalizer.calls != 1 || len(normalizer.requests) != 1 || len(normalizer.requests[0]) != 1 ||
+		len(normalizer.requests[0][0].Values) != 3 {
 		t.Fatalf("三条同维度取值应一次批量归一，实际 calls=%d requests=%+v", normalizer.calls, normalizer.requests)
 	}
 	if len(repo.upserts) != 3 {
@@ -476,26 +313,43 @@ func TestWrite_BatchPerItemResults(t *testing.T) {
 	}
 }
 
-// TestWrite_PartialWriteFailure 断言单条落库失败只标记该项且不回滚同批其余项
-func TestWrite_PartialWriteFailure(t *testing.T) {
-	repo := &memoryFakeRepo{upsertFailOn: map[string]bool{"话剧": true}}
+// TestWrite_BatchUpsert 断言整批消解结果一次落库
+func TestWrite_BatchUpsert(t *testing.T) {
+	repo := &memoryFakeRepo{}
 	manager := NewManager(repo, nil, func() string { return "pid" })
 
-	results := manager.Write(context.Background(), 1001, []*PreferenceDraft{
-		testDraft(enum.SlotGenrePrefer, "悬疑", enum.PreferencePolarityPrefer),
-		testDraft(enum.SlotGenrePrefer, "话剧", enum.PreferencePolarityPrefer),
+	results, err := manager.Write(context.Background(), 1001, []*PreferenceDraft{
+		testDraft(enum.SlotGenrePrefer, "悬疑"),
+		testDraft(enum.SlotVenuePrefer, "上海大剧院"),
 	})
-	if len(results) != 2 {
-		t.Fatalf("逐项结果条数不符: %d", len(results))
+	if err != nil {
+		t.Fatalf("批量写入不应失败: %v", err)
 	}
-	if !results[0].Written || results[0].Reason != "" {
-		t.Fatalf("成功项应按写入成功返回: %+v", results[0])
+	if len(results) != 2 || !results[0].Written || !results[1].Written {
+		t.Fatalf("两项均应写入成功: %+v", results)
 	}
-	if results[1].Written || results[1].Reason != PreferenceWriteReasonWriteFailed {
-		t.Fatalf("落库失败项应标记 write_failed: %+v", results[1])
+	if repo.upsertCalls != 1 || len(repo.upserts) != 2 {
+		t.Fatalf("两项应一次落库: calls=%d upserts=%+v", repo.upsertCalls, repo.upserts)
 	}
-	if len(repo.upserts) != 1 || repo.upserts[0].Value != "悬疑" {
-		t.Fatalf("失败项不得回滚已写入项: %+v", repo.upserts)
+}
+
+// TestWrite_NormalizerError 断言归一端口失败时返回整调用错误、无逐项结果且不落库
+func TestWrite_NormalizerError(t *testing.T) {
+	repo := &memoryFakeRepo{}
+	portErr := errors.New("program unavailable")
+	manager := NewManager(repo, &normalizerFake{err: portErr}, nil)
+
+	results, err := manager.Write(context.Background(), 1001, []*PreferenceDraft{
+		testDraft(enum.SlotGenrePrefer, "悬疑"),
+	})
+	if !errors.Is(err, portErr) {
+		t.Fatalf("归一端口失败应返回整调用错误: %v", err)
+	}
+	if results != nil {
+		t.Fatalf("整调用失败不应返回逐项结果: %+v", results)
+	}
+	if repo.upsertCalls != 0 || len(repo.upserts) != 0 {
+		t.Fatalf("归一失败不得落库: calls=%d upserts=%+v", repo.upsertCalls, repo.upserts)
 	}
 }
 
@@ -504,8 +358,8 @@ func TestWrite_PolarityReversal(t *testing.T) {
 	repo := &memoryFakeRepo{}
 	manager := NewManager(repo, nil, func() string { return "pid" })
 
-	results := manager.Write(context.Background(), 1001,
-		[]*PreferenceDraft{testDraft(enum.SlotGenreAvoid, "悬疑", enum.PreferencePolarityAvoid)})
+	results, _ := manager.Write(context.Background(), 1001,
+		[]*PreferenceDraft{testDraft(enum.SlotGenreAvoid, "悬疑")})
 	if len(results) != 1 || !results[0].Written {
 		t.Fatalf("反极性写入应成功: %+v", results)
 	}
@@ -528,8 +382,8 @@ func TestWrite_OppositePolarityInOneBatch(t *testing.T) {
 		{
 			name: "先正向后负向",
 			drafts: []*PreferenceDraft{
-				testDraft(enum.SlotGenrePrefer, "悬疑", enum.PreferencePolarityPrefer),
-				testDraft(enum.SlotGenreAvoid, "悬疑", enum.PreferencePolarityAvoid),
+				testDraft(enum.SlotGenrePrefer, "悬疑"),
+				testDraft(enum.SlotGenreAvoid, "悬疑"),
 			},
 			wantSlot:   enum.SlotGenreAvoid,
 			wantDelete: memoryDeleted{slot: enum.SlotGenrePrefer, value: "悬疑"},
@@ -537,8 +391,8 @@ func TestWrite_OppositePolarityInOneBatch(t *testing.T) {
 		{
 			name: "先负向后正向",
 			drafts: []*PreferenceDraft{
-				testDraft(enum.SlotGenreAvoid, "悬疑", enum.PreferencePolarityAvoid),
-				testDraft(enum.SlotGenrePrefer, "悬疑", enum.PreferencePolarityPrefer),
+				testDraft(enum.SlotGenreAvoid, "悬疑"),
+				testDraft(enum.SlotGenrePrefer, "悬疑"),
 			},
 			wantSlot:   enum.SlotGenrePrefer,
 			wantDelete: memoryDeleted{slot: enum.SlotGenreAvoid, value: "悬疑"},
@@ -560,27 +414,36 @@ func TestWrite_OppositePolarityInOneBatch(t *testing.T) {
 	}
 }
 
-// TestWrite_RepoError 断言仓储写入失败按项标记 write_failed
+// TestWrite_RepoError 断言批量落库失败是整调用失败：返回错误、无逐项结果、不删对立槽位
 func TestWrite_RepoError(t *testing.T) {
 	repo := &memoryFakeRepo{upsertErr: errors.New("db down")}
 	manager := NewManager(repo, nil, func() string { return "pid" })
 
-	results := manager.Write(context.Background(), 1001,
-		[]*PreferenceDraft{testDraft(enum.SlotGenrePrefer, "话剧", enum.PreferencePolarityPrefer)})
-	if len(results) != 1 || results[0].Written || results[0].Reason != PreferenceWriteReasonWriteFailed {
-		t.Fatalf("仓储失败应标记 write_failed: %+v", results)
+	results, err := manager.Write(context.Background(), 1001,
+		[]*PreferenceDraft{testDraft(enum.SlotGenrePrefer, "话剧")})
+	if err == nil {
+		t.Fatal("批量落库失败应返回整调用错误")
+	}
+	if results != nil {
+		t.Fatalf("整调用失败不应返回逐项结果: %+v", results)
+	}
+	if len(repo.deletes) != 0 {
+		t.Fatalf("批量落库失败不得删除对立槽位: %+v", repo.deletes)
 	}
 }
 
-// TestWrite_EmptyUserSkips 断言缺少用户身份时全部标记失败且不写库
-func TestWrite_EmptyUserSkips(t *testing.T) {
+// TestWrite_EmptyUserFails 断言缺少用户身份时返回整调用错误、无逐项结果且不写库
+func TestWrite_EmptyUserFails(t *testing.T) {
 	repo := &memoryFakeRepo{}
 	manager := NewManager(repo, nil, func() string { return "pid" })
 
-	results := manager.Write(context.Background(), 0,
-		[]*PreferenceDraft{testDraft(enum.SlotGenrePrefer, "话剧", enum.PreferencePolarityPrefer)})
-	if len(results) != 1 || results[0].Written || results[0].Reason != PreferenceWriteReasonWriteFailed {
-		t.Fatalf("缺少用户身份应标记失败: %+v", results)
+	results, err := manager.Write(context.Background(), 0,
+		[]*PreferenceDraft{testDraft(enum.SlotGenrePrefer, "话剧")})
+	if err == nil {
+		t.Fatal("缺少用户身份应返回整调用错误")
+	}
+	if results != nil {
+		t.Fatalf("整调用失败不应返回逐项结果: %+v", results)
 	}
 	if len(repo.upserts) != 0 {
 		t.Fatalf("缺少用户身份不得写库: %+v", repo.upserts)
@@ -605,8 +468,8 @@ func TestForget_ExactMatch(t *testing.T) {
 	}
 	manager := NewManager(repo, nil, nil)
 
-	results := manager.Forget(context.Background(), 1001, []*PreferenceForgetInput{
-		{Slot: enum.SlotGenrePrefer, Value: " 悬疑 "},
+	results, _ := manager.Forget(context.Background(), 1001, []*PreferenceDraft{
+		{Slot: enum.SlotGenrePrefer, Value: "悬疑"},
 	})
 	if len(results) != 1 || results[0].Deleted != 1 || results[0].Reason != "" {
 		t.Fatalf("应删除 1 条: %+v", results)
@@ -628,7 +491,7 @@ func TestForget_UniqueContainsMatch(t *testing.T) {
 	}
 	manager := NewManager(repo, nil, nil)
 
-	results := manager.Forget(context.Background(), 1001, []*PreferenceForgetInput{
+	results, _ := manager.Forget(context.Background(), 1001, []*PreferenceDraft{
 		{Slot: enum.SlotGenrePrefer, Value: "悬疑"},
 	})
 	if len(results) != 1 || results[0].Deleted != 1 {
@@ -653,7 +516,7 @@ func TestForget_MultiContainsMatch(t *testing.T) {
 	}
 	manager := NewManager(repo, nil, nil)
 
-	results := manager.Forget(context.Background(), 1001, []*PreferenceForgetInput{
+	results, _ := manager.Forget(context.Background(), 1001, []*PreferenceDraft{
 		{Slot: enum.SlotGenrePrefer, Value: "悬疑"},
 	})
 	if len(results) != 1 || results[0].Deleted != 0 || !results[0].Ambiguous || results[0].Reason != "" {
@@ -669,7 +532,7 @@ func TestForget_NoMatch(t *testing.T) {
 	repo := &memoryFakeRepo{data: []*entity.UserPreference{preference("p-1", enum.SlotGenrePrefer, "话剧")}}
 	manager := NewManager(repo, nil, nil)
 
-	results := manager.Forget(context.Background(), 1001, []*PreferenceForgetInput{
+	results, _ := manager.Forget(context.Background(), 1001, []*PreferenceDraft{
 		{Slot: enum.SlotGenrePrefer, Value: "悬疑"},
 	})
 	if len(results) != 1 || results[0].Deleted != 0 || results[0].Reason != "" {
@@ -685,8 +548,8 @@ func TestForget_EmptyValueClearsSlot(t *testing.T) {
 	repo := &memoryFakeRepo{listErr: errors.New("不应读取"), deleteRows: 3}
 	manager := NewManager(repo, nil, nil)
 
-	results := manager.Forget(context.Background(), 1001, []*PreferenceForgetInput{
-		{Slot: enum.SlotArtistAvoid, Value: "  "},
+	results, _ := manager.Forget(context.Background(), 1001, []*PreferenceDraft{
+		{Slot: enum.SlotArtistAvoid, Value: ""},
 	})
 	if len(results) != 1 || results[0].Deleted != 3 || results[0].Reason != "" {
 		t.Fatalf("应返回删除条数: %+v", results)
@@ -696,19 +559,63 @@ func TestForget_EmptyValueClearsSlot(t *testing.T) {
 	}
 }
 
-// TestForget_ListError 断言读取存量失败时逐项标记 delete_failed
+// TestForget_ListError 断言读取存量失败时返回整调用错误、无逐项结果且不执行删除
 func TestForget_ListError(t *testing.T) {
 	repo := &memoryFakeRepo{listErr: errors.New("db down")}
 	manager := NewManager(repo, nil, nil)
 
-	results := manager.Forget(context.Background(), 1001, []*PreferenceForgetInput{
+	results, err := manager.Forget(context.Background(), 1001, []*PreferenceDraft{
 		{Slot: enum.SlotGenrePrefer, Value: "悬疑"},
 	})
-	if len(results) != 1 || results[0].Reason != PreferenceForgetReasonDeleteFailed {
-		t.Fatalf("读取存量失败应标记 delete_failed: %+v", results)
+	if err == nil {
+		t.Fatal("读取存量失败应返回整调用错误")
+	}
+	if results != nil {
+		t.Fatalf("整调用失败不应返回逐项结果: %+v", results)
 	}
 	if len(repo.deletes) != 0 {
 		t.Fatalf("读取失败不得执行删除: %+v", repo.deletes)
+	}
+}
+
+// TestForget_NormalizerError 断言归一端口失败时返回整调用错误、无逐项结果且不执行删除
+func TestForget_NormalizerError(t *testing.T) {
+	repo := &memoryFakeRepo{data: []*entity.UserPreference{
+		{UserId: 1001, Schema: "program", Slot: enum.SlotGenrePrefer, Value: "悬疑", Content: "悬疑片"},
+	}}
+	portErr := errors.New("program unavailable")
+	manager := NewManager(repo, &normalizerFake{err: portErr}, nil)
+
+	results, err := manager.Forget(context.Background(), 1001, []*PreferenceDraft{
+		testDraft(enum.SlotGenrePrefer, "悬疑"),
+	})
+	if !errors.Is(err, portErr) {
+		t.Fatalf("归一端口失败应返回整调用错误: %v", err)
+	}
+	if results != nil {
+		t.Fatalf("整调用失败不应返回逐项结果: %+v", results)
+	}
+	if len(repo.deletes) != 0 {
+		t.Fatalf("归一失败不得删除: %+v", repo.deletes)
+	}
+}
+
+// TestForget_EmptyUserFails 断言缺少用户身份时返回整调用错误、无逐项结果且不执行删除
+func TestForget_EmptyUserFails(t *testing.T) {
+	repo := &memoryFakeRepo{}
+	manager := NewManager(repo, nil, nil)
+
+	results, err := manager.Forget(context.Background(), 0, []*PreferenceDraft{
+		{Slot: enum.SlotGenrePrefer, Value: "悬疑"},
+	})
+	if err == nil {
+		t.Fatal("缺少用户身份应返回整调用错误")
+	}
+	if results != nil {
+		t.Fatalf("整调用失败不应返回逐项结果: %+v", results)
+	}
+	if len(repo.deletes) != 0 {
+		t.Fatalf("缺少用户身份不得执行删除: %+v", repo.deletes)
 	}
 }
 
@@ -724,7 +631,7 @@ func TestForget_BatchItems(t *testing.T) {
 	}
 	manager := NewManager(repo, nil, nil)
 
-	results := manager.Forget(context.Background(), 1001, []*PreferenceForgetInput{
+	results, _ := manager.Forget(context.Background(), 1001, []*PreferenceDraft{
 		{Slot: enum.SlotVenuePrefer, Value: "上海大剧院"},
 		{Slot: enum.SlotGenrePrefer, Value: "悬疑"},
 		{Slot: enum.SlotGenreAvoid, Value: "惊悚"},
@@ -773,8 +680,8 @@ func TestForget_NormalizesBeforeMatch(t *testing.T) {
 	normalizer := &normalizerFake{candidates: map[string][]string{"悬疑剧": {"悬疑"}}}
 	manager := NewManager(repo, normalizer, nil)
 
-	results := manager.Forget(context.Background(), 1001, []*PreferenceForgetInput{
-		{Slot: enum.SlotGenrePrefer, Value: " 悬疑剧 "},
+	results, _ := manager.Forget(context.Background(), 1001, []*PreferenceDraft{
+		{Slot: enum.SlotGenrePrefer, Value: "悬疑剧"},
 	})
 	if len(results) != 1 || results[0].Deleted != 1 || results[0].Reason != "" || results[0].Ambiguous {
 		t.Fatalf("归一后应精确命中删除: %+v", results)
@@ -785,7 +692,7 @@ func TestForget_NormalizesBeforeMatch(t *testing.T) {
 	if len(repo.deletes) != 1 || repo.deletes[0] != (memoryDeleted{slot: enum.SlotGenrePrefer, value: "悬疑"}) {
 		t.Fatalf("应按库中规范值删除: %+v", repo.deletes)
 	}
-	wantRequests := []normalizeRequest{{kind: enum.TagKindGenre, values: []string{"悬疑剧"}}}
+	wantRequests := [][]*vo.TagNormalizeItem{{{Kind: enum.TagKindGenre, Values: []string{"悬疑剧"}}}}
 	if !reflect.DeepEqual(normalizer.requests, wantRequests) {
 		t.Fatalf("遗忘应按维度批量归一: %+v", normalizer.requests)
 	}
@@ -799,7 +706,7 @@ func TestForget_MatchBackfillsContent(t *testing.T) {
 	}
 	manager := NewManager(repo, nil, nil)
 
-	results := manager.Forget(context.Background(), 1001, []*PreferenceForgetInput{
+	results, _ := manager.Forget(context.Background(), 1001, []*PreferenceDraft{
 		{Slot: enum.SlotGenrePrefer, Value: "悬疑"},
 	})
 	if len(results) != 1 || results[0].Deleted != 1 || results[0].MatchedValue != "悬疑剧" {
@@ -819,7 +726,7 @@ func TestForget_NormalizeFailureKeepsRequest(t *testing.T) {
 	normalizer := &normalizerFake{failing: map[string]bool{"悬疑剧": true}}
 	manager := NewManager(repo, normalizer, nil)
 
-	results := manager.Forget(context.Background(), 1001, []*PreferenceForgetInput{
+	results, _ := manager.Forget(context.Background(), 1001, []*PreferenceDraft{
 		{Slot: enum.SlotGenrePrefer, Value: "悬疑剧"},
 	})
 	if len(results) != 1 || results[0].Deleted != 1 || results[0].Reason != "" {

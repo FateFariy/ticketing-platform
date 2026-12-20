@@ -81,28 +81,43 @@ func (c *ProgramClientImpl) GetProgramDetail(ctx context.Context, programId int6
 	return toProgramDetailHit(resp.GetProgram())
 }
 
-// NormalizeTags 同维度批量归一取值，返回与入参等长的候选数组；单值无候选时为对应位置的空切片，入参为空时不发起请求
-func (c *ProgramClientImpl) NormalizeTags(ctx context.Context, kind enum.TagKind, values []string) ([][]string, error) {
-	if len(values) == 0 {
+// NormalizeTags 多维度一次归一；单项错误只写入该项结果，传输与整体错误上抛
+func (c *ProgramClientImpl) NormalizeTags(ctx context.Context, items []*vo.TagNormalizeItem) ([]*vo.TagNormalizeItemResult, error) {
+	if len(items) == 0 {
 		return nil, nil
 	}
-	dimension, ok := toPbTagDimension(kind)
-	if !ok {
-		return nil, common.ErrInvalidParam
+	req := &pb.NormalizeTagsReq{Items: make([]*pb.NormalizeTagItem, 0, len(items))}
+	out := make([]*vo.TagNormalizeItemResult, 0, len(items))
+	for _, item := range items {
+		dimension, ok := toPbTagDimension(item.Kind)
+		if !ok {
+			out = append(out, &vo.TagNormalizeItemResult{
+				Kind: item.Kind,
+				Err:  fmt.Sprintf("不支持的标签维度: %s", item.Kind),
+			})
+			continue
+		}
+		req.Items = append(req.Items, &pb.NormalizeTagItem{Dimension: dimension, Values: item.Values})
 	}
-	resp, err := c.client.NormalizeTags(ctx, &pb.NormalizeTagsReq{Dimension: dimension, Values: values})
+	if len(req.Items) == 0 {
+		return out, nil
+	}
+	resp, err := c.client.NormalizeTags(ctx, req)
 	if err != nil {
 		return nil, common.ErrUnavailable.Wrap(err)
 	}
 	if resp.GetCode() != 0 {
 		return nil, common.NewBizError(int(resp.GetCode()), resp.GetMsg())
 	}
-	items := resp.GetItems()
-	if len(items) != len(values) {
-		return nil, fmt.Errorf("批量归一 %s 返回 %d 项，与入参 %d 项不符: %w",
-			kind, len(items), len(values), common.ErrUnavailable)
-	}
-	return utils.Map(items, func(item *pb.NormalizeTagCandidates) []string { return utils.CloneNonNil(item.GetCandidates()) }), nil
+	return utils.Map(resp.GetResults(), func(item *pb.NormalizeTagResult) *vo.TagNormalizeItemResult {
+		return &vo.TagNormalizeItemResult{
+			Kind: fromPbTagDimension(item.GetDimension()),
+			Candidates: utils.Map(item.GetItems(), func(candidate *pb.NormalizeTagCandidates) []string {
+				return candidate.GetCandidates()
+			}),
+			Err: item.Error,
+		}
+	}), nil
 }
 
 // toPbTagDimension 把标签维度翻译为 pb 枚举，非法维度返回 false
@@ -118,6 +133,22 @@ func toPbTagDimension(kind enum.TagKind) (pb.TagDimension, bool) {
 		return pb.TagDimension_TAG_DIMENSION_CITY, true
 	default:
 		return pb.TagDimension_TAG_DIMENSION_UNSPECIFIED, false
+	}
+}
+
+// fromPbTagDimension 把 pb 枚举翻译回标签维度，非法枚举返回空维度
+func fromPbTagDimension(dimension pb.TagDimension) enum.TagKind {
+	switch dimension {
+	case pb.TagDimension_TAG_DIMENSION_GENRE:
+		return enum.TagKindGenre
+	case pb.TagDimension_TAG_DIMENSION_VENUE:
+		return enum.TagKindVenue
+	case pb.TagDimension_TAG_DIMENSION_ARTIST:
+		return enum.TagKindArtist
+	case pb.TagDimension_TAG_DIMENSION_CITY:
+		return enum.TagKindCity
+	default:
+		return ""
 	}
 }
 
