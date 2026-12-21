@@ -20,9 +20,6 @@ type HTTPServer interface {
 	// ListMessages 查询会话消息列表
 	ListMessages(ctx context.Context, req *MessagesReq) (*MessagesResp, error)
 
-	// ListConversations 按身份上下文查询当前用户会话列表
-	ListConversations(ctx context.Context, req *ConversationsReq) (*ConversationsResp, error)
-
 	// ListPreferences 查询当前用户偏好列表
 	ListPreferences(ctx context.Context, req *PreferencesReq) (*PreferencesResp, error)
 
@@ -46,14 +43,9 @@ func CancelRunHandler(srv HTTPServer) http.HandlerFunc {
 	return common.BindHandler(srv.CancelRun)
 }
 
-// ListMessagesHandler GET /conversations/:conversationId/messages —— 会话消息列表
+// ListMessagesHandler GET /conversation/messages —— 会话消息列表
 func ListMessagesHandler(srv HTTPServer) http.HandlerFunc {
 	return common.BindHandler(srv.ListMessages)
-}
-
-// ListConversationsHandler GET /conversations —— 当前用户会话列表
-func ListConversationsHandler(srv HTTPServer) http.HandlerFunc {
-	return common.BindHandler(srv.ListConversations)
 }
 
 // ListPreferencesHandler GET /preferences —— 当前用户偏好列表

@@ -3,6 +3,7 @@ package persistence
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/swiftbit/ticketing-platform/pkg/infra"
 	"github.com/swiftbit/ticketing-platform/services/assistant/internal/domain/adapter"
@@ -49,16 +50,30 @@ func (r *ConversationTurnRepositoryImpl) UpdateTurnAnswer(ctx context.Context, c
 	return nil
 }
 
-// ListTurnByConversation 按会话归属列出最近轮次，按 created_at 倒序返回；limit 原样透传
-func (r *ConversationTurnRepositoryImpl) ListTurnByConversation(ctx context.Context, userId int64, conversationId string, limit int) ([]*entity.ConversationTurn, error) {
+// ListTurnByUser 按用户归属列出 created_at 不早于 since 的最近轮次，按 created_at 倒序返回
+func (r *ConversationTurnRepositoryImpl) ListTurnByUser(ctx context.Context, userId int64, limit int, since time.Time) ([]*entity.ConversationTurn, error) {
 	turns := make([]*entity.ConversationTurn, 0)
+	if limit <= 0 {
+		return turns, nil
+	}
 	err := r.DBWithContext(ctx).Model(&model.ConversationTurn{}).
-		Where("conversation_id = ? AND user_id = ?", conversationId, userId).
+		Where("user_id = ? AND created_at >= ?", userId, since).
 		Order("created_at DESC").
 		Limit(limit).
 		Find(&turns).Error
 	if err != nil {
-		return nil, fmt.Errorf("查询会话 %s 的轮次列表: %w", conversationId, err)
+		return nil, fmt.Errorf("查询用户 %d 的轮次列表: %w", userId, err)
 	}
 	return turns, nil
+}
+
+// DeleteTurnsBefore 软删除用户 created_at 早于 since 的轮次，返回受影响行数
+func (r *ConversationTurnRepositoryImpl) DeleteTurnsBefore(ctx context.Context, userId int64, since time.Time) (int64, error) {
+	result := r.DBWithContext(ctx).Model(&model.ConversationTurn{}).
+		Where("user_id = ? AND created_at < ?", userId, since).
+		Delete(&model.ConversationTurn{})
+	if result.Error != nil {
+		return 0, fmt.Errorf("清理用户 %d 窗口外轮次: %w", userId, result.Error)
+	}
+	return result.RowsAffected, nil
 }

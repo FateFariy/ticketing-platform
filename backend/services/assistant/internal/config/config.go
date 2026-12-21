@@ -46,10 +46,11 @@ type MemoryConf struct {
 	Enabled bool `json:",default=true"` // 是否启用长期记忆
 }
 
-// ConversationConf 会话租约配置
+// ConversationConf 会话租约与留存配置
 type ConversationConf struct {
-	LeaseTTL      time.Duration `json:",default=90s"` // 会话占用租约有效期
-	TouchInterval time.Duration `json:",default=30s"` // 租约续期间隔
+	LeaseTTL        time.Duration `json:",default=90s"` // 会话占用租约有效期
+	TouchInterval   time.Duration `json:",default=30s"` // 租约续期间隔
+	RetentionWindow time.Duration `json:",default=72h"` // 历史轮次留存窗口
 }
 
 // HistoryConf 历史轮次回放配置

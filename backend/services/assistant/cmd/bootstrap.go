@@ -87,7 +87,8 @@ func Build(c *config.Config) (*infra.Server, error) {
 
 	assistantLogic := logic.NewAssistantLogic(conversations, turns, runs, registry, runner,
 		ports.Reader, preferences, c.Conversation.LeaseTTL, c.Conversation.TouchInterval,
-		c.History.HistoryRounds, utils.GenerateUUIDWithoutHyphen(), time.Now, utils.GenerateUUIDWithoutHyphen,
+		c.History.HistoryRounds, c.Conversation.RetentionWindow,
+		utils.GenerateUUIDWithoutHyphen(), time.Now, utils.GenerateUUIDWithoutHyphen,
 	)
 
 	assistantService := handler.NewAssistantService(assistantLogic)

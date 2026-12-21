@@ -21,7 +21,7 @@ func (r *memoryTestReader) Recall(_ context.Context, _ int64) string {
 	return r.block
 }
 
-func (r *memoryTestReader) Tags(_ context.Context, _ int64) []vo.TagCondition {
+func (r *memoryTestReader) Tags(_ context.Context, _ int64) []*vo.TagCondition {
 	return nil
 }
 
@@ -33,7 +33,7 @@ func TestAssistantRunInjectsMemoryBlock(t *testing.T) {
 		f.logic.memory = reader
 		f.runner.text = "回答"
 
-		if err := f.logic.Run(context.Background(), f.emitter, 1001, "", "你好"); err != nil {
+		if err := f.logic.Run(context.Background(), f.emitter, 1001, "你好"); err != nil {
 			t.Fatalf("运行返回错误: %v", err)
 		}
 		in := f.runner.inputSnapshot()
@@ -49,7 +49,7 @@ func TestAssistantRunInjectsMemoryBlock(t *testing.T) {
 		f := newLogicFixture()
 		f.runner.text = "回答"
 
-		if err := f.logic.Run(context.Background(), f.emitter, 1001, "", "你好"); err != nil {
+		if err := f.logic.Run(context.Background(), f.emitter, 1001, "你好"); err != nil {
 			t.Fatalf("运行返回错误: %v", err)
 		}
 		in := f.runner.inputSnapshot()

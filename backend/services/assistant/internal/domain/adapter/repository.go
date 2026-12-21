@@ -11,11 +11,11 @@ import (
 
 // ConversationRepository 会话仓储：持有会话执行权与租约的读写
 type ConversationRepository interface {
-	// SelectConversationById 按会话 ID 与用户 ID 查询会话；归属不符或不存在时直接返回 ErrRunNotFound
-	SelectConversationById(ctx context.Context, conversationId string, userId int64) (*entity.Conversation, error)
+	// SelectConversationByUser 按用户 ID 查询唯一会话，不存在时返回 ErrRunNotFound
+	SelectConversationByUser(ctx context.Context, userId int64) (*entity.Conversation, error)
 
-	// UpsertConversation 插入会话，已存在时不覆盖执行权字段
-	UpsertConversation(ctx context.Context, s *entity.Conversation) error
+	// InsertConversation 按用户 ID 幂等插入会话，唯一键冲突时不做任何改动
+	InsertConversation(ctx context.Context, s *entity.Conversation) error
 
 	// UpdateConversationClaim 以单条条件更新抢占执行权，返回受影响行数，0 行表示抢占失败
 	UpdateConversationClaim(ctx context.Context, s *entity.Conversation) (int64, error)
@@ -25,12 +25,6 @@ type ConversationRepository interface {
 
 	// DeleteConversationClaim 释放执行权：仅当会话仍由 owner 持有时清空执行权字段，返回受影响行数
 	DeleteConversationClaim(ctx context.Context, conversationId, owner string) (int64, error)
-
-	// ListConversationsByUser 按用户列举会话，返回标题与更新时间，按更新时间倒序
-	ListConversationsByUser(ctx context.Context, userId int64, limit int) ([]*entity.Conversation, error)
-
-	// UpdateConversationTitle 仅在标题为空时写入首条提问生成的标题，返回受影响行数
-	UpdateConversationTitle(ctx context.Context, conversationId, title string) (int64, error)
 }
 
 // ConversationTurnRepository 对话轮次仓储
@@ -41,8 +35,11 @@ type ConversationTurnRepository interface {
 	// UpdateTurnAnswer 按轮次 ID 与会话 ID 补写助手回答
 	UpdateTurnAnswer(ctx context.Context, conversationId, turnId, answer string) error
 
-	// ListTurnByConversation 按会话归属列出最近轮次，按 created_at 倒序返回；limit <= 0 时返回空切片
-	ListTurnByConversation(ctx context.Context, userId int64, conversationId string, limit int) ([]*entity.ConversationTurn, error)
+	// ListTurnByUser 按用户归属列出 created_at 不早于 since 的最近轮次，按 created_at 倒序返回；limit <= 0 时返回空切片
+	ListTurnByUser(ctx context.Context, userId int64, limit int, since time.Time) ([]*entity.ConversationTurn, error)
+
+	// DeleteTurnsBefore 软删除用户 created_at 早于 since 的轮次，返回受影响行数
+	DeleteTurnsBefore(ctx context.Context, userId int64, since time.Time) (int64, error)
 }
 
 // AgentRunRepository 轮次运行态仓储

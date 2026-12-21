@@ -30,60 +30,37 @@ func NewConversationRepository(tx *infra.TxManager) *ConversationRepositoryImpl 
 	return &ConversationRepositoryImpl{TxManager: tx}
 }
 
-// SelectConversationById 按会话 ID 与用户 ID 查询会话；归属不符或不存在直接返回 ErrRunNotFound
-func (r *ConversationRepositoryImpl) SelectConversationById(ctx context.Context, conversationId string, userId int64) (*entity.Conversation, error) {
+// SelectConversationByUser 按用户 ID 查询唯一会话；不存在直接返回 ErrRunNotFound
+func (r *ConversationRepositoryImpl) SelectConversationByUser(ctx context.Context, userId int64) (*entity.Conversation, error) {
 	var conversation entity.Conversation
 	err := r.DBWithContext(ctx).Model(&model.Conversation{}).
-		Where("conversation_id = ? AND user_id = ?", conversationId, userId).
+		Where("user_id = ?", userId).
 		Take(&conversation).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, errorx.ErrRunNotFound
 	}
 	if err != nil {
-		return nil, fmt.Errorf("查询会话 %s: %w", conversationId, err)
+		return nil, fmt.Errorf("查询用户 %d 会话: %w", userId, err)
 	}
 	return &conversation, nil
 }
 
-// UpsertConversation 插入会话；唯一键冲突时不做任何改动，避免覆盖既有执行权
-func (r *ConversationRepositoryImpl) UpsertConversation(ctx context.Context, s *entity.Conversation) error {
+// InsertConversation 插入会话；user_id 唯一键冲突时不做任何改动，避免覆盖既有执行权
+func (r *ConversationRepositoryImpl) InsertConversation(ctx context.Context, conversation *entity.Conversation) error {
 	row := model.Conversation{
-		ConversationId: s.ConversationId,
-		UserId:         s.UserId,
+		ConversationId: conversation.ConversationId,
+		UserId:         conversation.UserId,
 	}
+	// MySQL 的 ON DUPLICATE KEY UPDATE 对任意唯一键冲突生效，冲突时把 user_id 置回自身以做到 DO NOTHING
 	if err := r.DBWithContext(ctx).
-		Clauses(clause.OnConflict{DoNothing: true}).
+		Clauses(clause.OnConflict{
+			Columns:   []clause.Column{{Name: "user_id"}},
+			DoUpdates: []clause.Assignment{{Column: clause.Column{Name: "user_id"}, Value: clause.Column{Name: "user_id"}}},
+		}).
 		Create(&row).Error; err != nil {
-		return fmt.Errorf("写入会话 %s: %w", s.ConversationId, err)
+		return fmt.Errorf("写入用户 %d 会话: %w", conversation.UserId, err)
 	}
 	return nil
-}
-
-// ListConversationsByUser 按用户列举会话：按会话更新时间倒序，只取列表所需列
-func (r *ConversationRepositoryImpl) ListConversationsByUser(ctx context.Context, userId int64, limit int) ([]*entity.Conversation, error) {
-	list := make([]*entity.Conversation, 0)
-	if limit <= 0 {
-		return list, nil
-	}
-	err := r.DBWithContext(ctx).Model(&model.Conversation{}).
-		Select("conversation_id", "title", "updated_at").
-		Where("user_id = ?", userId).
-		Order("updated_at DESC").Limit(limit).Find(&list).Error
-	if err != nil {
-		return nil, fmt.Errorf("查询用户 %d 会话列表: %w", userId, err)
-	}
-	return list, nil
-}
-
-// UpdateConversationTitle 仅在标题为空时写入首条提问生成的标题，返回受影响行数
-func (r *ConversationRepositoryImpl) UpdateConversationTitle(ctx context.Context, conversationId, title string) (int64, error) {
-	result := r.DBWithContext(ctx).Model(&model.Conversation{}).
-		Where("conversation_id = ? AND title = ?", conversationId, "").
-		Update("title", title)
-	if result.Error != nil {
-		return 0, fmt.Errorf("更新会话 %s 标题: %w", conversationId, result.Error)
-	}
-	return result.RowsAffected, nil
 }
 
 // UpdateConversationClaim 以单条条件更新抢占执行权，比较基准取调用方传入的 ClaimedAt，返回受影响行数

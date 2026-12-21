@@ -3,17 +3,15 @@ package api
 
 // RunReq 发起一轮对话请求
 type RunReq struct {
-	ConversationId string `json:"conversationId,optional"`
-	Message        string `json:"message"`
+	Message string `json:"message"`
 }
 
 // RunResp 轮次快照响应，finishedAt 未结束时为空字符串
 type RunResp struct {
-	RunId          string `json:"runId"`
-	ConversationId string `json:"conversationId"`
-	Status         string `json:"status"`
-	FinalText      string `json:"finalText"`
-	FinishedAt     string `json:"finishedAt"`
+	RunId      string `json:"runId"`
+	Status     string `json:"status"`
+	FinalText  string `json:"finalText"`
+	FinishedAt string `json:"finishedAt"`
 }
 
 // MessagePairItem 会话中的一轮问答；answer 为空表示本轮未成功收口
@@ -41,8 +39,7 @@ type CancelRunReq struct {
 
 // MessagesReq 会话轮次列表，limit 按问答对轮数计
 type MessagesReq struct {
-	ConversationId string `path:"conversationId"`
-	Limit          int32  `form:"limit,default=20"`
+	Limit int32 `form:"limit,default=20"`
 }
 
 // PreferenceItem 用户偏好条目，schema 为槽位族、content 为用户原话、updated_at 为更新时间
@@ -74,21 +71,4 @@ type DeletePreferencesReq struct {
 // DeletePreferencesResp 偏好删除响应，deleted 为实际删除行数，0 表示目标均已不存在
 type DeletePreferencesResp struct {
 	Deleted int64 `json:"deleted"`
-}
-
-// ConversationItem 会话列表条目，标题与活跃时间均由服务端生成，身份不进入 DTO
-type ConversationItem struct {
-	ConversationId string `json:"conversationId"`
-	Title          string `json:"title"`
-	LastMessageAt  string `json:"lastMessageAt"`
-}
-
-// ConversationsResp 会话列表响应，无数据时返回空数组
-type ConversationsResp struct {
-	Conversations []*ConversationItem `json:"conversations"`
-}
-
-// ConversationsReq 会话列表查询，limit 默认 20、上限 50
-type ConversationsReq struct {
-	Limit int32 `form:"limit,default=20"`
 }
