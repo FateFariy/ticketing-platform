@@ -33,10 +33,13 @@ const {
   remainCategoryId,
   remainFailed,
   canPurchase,
+  onSale,
+  saleStartMs,
   loadDetail,
   selectShowTime,
   selectCategory,
   retryRemain,
+  handleSaleStart,
 } = useProgramDetail(programId.value)
 
 const favorited = ref(false)
@@ -166,13 +169,23 @@ function toggleFavorite(): void {
               :remain-category-id="remainCategoryId"
               :realtime-remain="remain"
               :failed="remainFailed"
+              :on-sale="onSale"
               @select="selectCategory"
               @retry="retryRemain"
             />
           </section>
 
           <div class="program-detail__actions">
-            <PurchaseBar :disabled="!canPurchase" @purchase="handlePurchase" />
+            <PurchaseBar v-if="onSale" :disabled="!canPurchase" @purchase="handlePurchase" />
+            <div v-else class="program-detail__not-on-sale">
+              <span>距开售</span>
+              <el-countdown
+                :value="saleStartMs"
+                format="D 天 HH:mm:ss"
+                :value-style="{ color: 'var(--tk-color-primary)', fontSize: 'var(--tk-font-action)' }"
+                @finish="handleSaleStart"
+              />
+            </div>
             <button
               class="program-detail__favorite"
               :class="{ 'is-active': favorited }"
@@ -369,6 +382,21 @@ function toggleFavorite(): void {
   padding-top: var(--tk-space-2);
 }
 
+.program-detail__not-on-sale {
+  display: inline-flex;
+  flex: 0 1 220px;
+  min-height: 52px;
+  align-items: center;
+  justify-content: center;
+  gap: var(--tk-space-2);
+  padding: var(--tk-space-3) var(--tk-space-5);
+  color: var(--tk-color-text-secondary);
+  font-size: var(--tk-font-action);
+  background: var(--tk-color-pill-bg);
+  border: 1px solid var(--tk-color-border);
+  border-radius: var(--tk-radius-sm);
+}
+
 .program-detail__favorite {
   display: inline-flex;
   min-height: 52px;
@@ -453,6 +481,10 @@ function toggleFavorite(): void {
   .program-detail__actions {
     flex-direction: column;
     align-items: stretch;
+  }
+
+  .program-detail__not-on-sale {
+    flex: 1 1 100%;
   }
 }
 </style>

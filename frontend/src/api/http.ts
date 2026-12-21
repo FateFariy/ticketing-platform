@@ -138,7 +138,7 @@ export function put<T>(url: string, data?: unknown, config?: AuthRequestConfig):
   return request<T>({ ...config, url, method: 'PUT', data })
 }
 
-/** DELETE 请求；命名为 del 以避开 JS 保留字 */
-export function del<T>(url: string, config?: AuthRequestConfig): Promise<T> {
-  return request<T>({ ...config, url, method: 'DELETE' })
+/** DELETE 请求；命名为 del 以避开 JS 保留字，data 用于携带删除条件的 JSON body */
+export function del<T>(url: string, data?: unknown, config?: AuthRequestConfig): Promise<T> {
+  return request<T>({ ...config, url, method: 'DELETE', data })
 }

@@ -2,6 +2,7 @@ import { createRouter, createWebHistory } from 'vue-router'
 
 import AppLayout from '@/layouts/AppLayout.vue'
 import { useAuthStore } from '@/stores/auth'
+import { open as openLoginModal } from '@/stores/loginModal'
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
@@ -27,6 +28,12 @@ const router = createRouter({
           name: 'search',
           component: () => import('@/views/search/SearchView.vue'),
           meta: { title: '演出检索' },
+        },
+        {
+          path: 'assistant',
+          name: 'assistant',
+          component: () => import('@/views/assistant/AssistantView.vue'),
+          meta: { title: 'AI 助手', requiresAuth: true },
         },
         {
           path: 'orders',
@@ -76,12 +83,12 @@ const router = createRouter({
   ],
 })
 
-// 前置守卫：未登录访问受保护路由时提示「请先登录」，不唤起登录弹窗；
+// 前置守卫：未登录访问受保护路由时唤起全局登录弹窗并记录来源路径；
 // 站内导航取消即可停留原页，首次直达无当前页可停留则改道首页，避免布局未挂载出现空白
 router.beforeEach((to, from) => {
   const auth = useAuthStore()
   if (to.meta.requiresAuth && !auth.isLoggedIn) {
-    ElMessage.info('请先登录')
+    openLoginModal(to.fullPath)
     return from.matched.length === 0 ? { path: '/' } : false
   }
   return true

@@ -8,6 +8,7 @@ import type {
   ProgramDetailItem,
   ShowTimeItem,
 } from '@/api/types/program'
+import { isBeforeSaleStart, saleStartTimestamp } from '@/utils/format'
 
 /** 业务码：节目不存在 */
 const CODE_PROGRAM_NOT_FOUND = 3001
@@ -31,10 +32,16 @@ export interface UseProgramDetail {
   remainFailed: Ref<boolean>
   remainOf: (category: ProgramCategoryItem) => number
   canPurchase: ComputedRef<boolean>
+  /** 是否已开售；未开售时展示暂未开售态且不请求实时余量 */
+  onSale: Ref<boolean>
+  /** 开售时间的毫秒时间戳，供 el-countdown 使用 */
+  saleStartMs: ComputedRef<number>
   loadDetail: () => Promise<void>
   selectShowTime: (showTimeId: string) => void
   selectCategory: (ticketCategoryId: string) => void
   retryRemain: () => Promise<void>
+  /** 倒计时归零后切为已开售，并补一次实时余量查询 */
+  handleSaleStart: () => void
 }
 
 /** 节目详情加载、场次票档选择与实时余量状态 */
@@ -48,6 +55,8 @@ export function useProgramDetail(programId: string): UseProgramDetail {
   const remain: Ref<number> = ref(0)
   const remainCategoryId: Ref<string> = ref('')
   const remainFailed: Ref<boolean> = ref(false)
+  // 默认已开售，避免详情加载完成前误显暂未开售态
+  const onSale: Ref<boolean> = ref(true)
 
   // 余量请求序号：切换场次或票档后，旧响应的序号不再匹配，一律丢弃
   let requestSeq = 0
@@ -67,6 +76,9 @@ export function useProgramDetail(programId: string): UseProgramDetail {
   const selectedShowTime: ComputedRef<ShowTimeItem | null> = computed(
     () => showTimes.value.find((item) => item.showTimeId === selectedShowTimeId.value) ?? null
   )
+  const saleStartMs: ComputedRef<number> = computed(() =>
+    saleStartTimestamp(program.value?.saleStartTime ?? '')
+  )
 
   /** 取票档有效余量：实时值只对应 remainCategoryId 标记的票档 */
   function remainOf(category: ProgramCategoryItem): number {
@@ -76,6 +88,7 @@ export function useProgramDetail(programId: string): UseProgramDetail {
   const canPurchase: ComputedRef<boolean> = computed(() => {
     const category = selectedCategory.value
     return (
+      onSale.value &&
       selectedCategoryId.value !== '' &&
       category !== null &&
       remainOf(category) > 0 &&
@@ -96,8 +109,9 @@ export function useProgramDetail(programId: string): UseProgramDetail {
     remainFailed.value = false
   }
 
-  /** 查询指定票档的实时余量，仅最后一次查询的结果可以写入状态 */
+  /** 查询指定票档的实时余量，仅最后一次查询的结果可以写入状态；未开售时不发请求 */
   async function refreshRemain(ticketCategoryId: string): Promise<void> {
+    if (!onSale.value) return
     const seq = ++requestSeq
     remainFailed.value = false
     try {
@@ -126,16 +140,18 @@ export function useProgramDetail(programId: string): UseProgramDetail {
     }
   }
 
-  // 按当前场次重选首个快照有余量的票档，并刷新实时余量
+  // 按当前场次重选默认票档并刷新实时余量：已开售取首个有余量者，未开售取首个票档
   async function selectDefaultCategory(): Promise<void> {
     selectedCategoryId.value = ''
     clearRemain()
-    const firstAvailable = categories.value.find((item) => item.remain > 0)
-    if (!firstAvailable) {
+    const first = onSale.value
+      ? categories.value.find((item) => item.remain > 0)
+      : categories.value[0]
+    if (!first) {
       return
     }
-    selectedCategoryId.value = firstAvailable.ticketCategoryId
-    await refreshRemain(firstAvailable.ticketCategoryId)
+    selectedCategoryId.value = first.ticketCategoryId
+    await refreshRemain(first.ticketCategoryId)
   }
 
   /** 加载节目详情；programId 非法时直接按不存在处理，不发请求 */
@@ -150,6 +166,7 @@ export function useProgramDetail(programId: string): UseProgramDetail {
     try {
       const resp = await getProgramDetail(programId)
       program.value = resp.program
+      onSale.value = !isBeforeSaleStart(resp.program.saleStartTime, Date.now())
       selectedShowTimeId.value = resp.program.showTimes[0]?.showTimeId ?? ''
       await selectDefaultCategory()
     } catch (error) {
@@ -172,10 +189,10 @@ export function useProgramDetail(programId: string): UseProgramDetail {
     void selectDefaultCategory()
   }
 
-  /** 选择票档：仅有效余量大于零时生效，并刷新该票档实时余量 */
+  /** 选择票档：未开售时任意票档可选；已开售时仅有效余量大于零时生效 */
   function selectCategory(ticketCategoryId: string): void {
     const category = categories.value.find((item) => item.ticketCategoryId === ticketCategoryId)
-    if (!category || remainOf(category) <= 0) {
+    if (!category || (onSale.value && remainOf(category) <= 0)) {
       return
     }
     selectedCategoryId.value = ticketCategoryId
@@ -189,6 +206,16 @@ export function useProgramDetail(programId: string): UseProgramDetail {
       return
     }
     await refreshRemain(ticketCategoryId)
+  }
+
+  /** 倒计时归零：切为已开售，并对当前选中票档补一次实时余量查询 */
+  function handleSaleStart(): void {
+    if (onSale.value) return
+    onSale.value = true
+    const ticketCategoryId = selectedCategoryId.value
+    if (ticketCategoryId) {
+      void refreshRemain(ticketCategoryId)
+    }
   }
 
   return {
@@ -207,9 +234,12 @@ export function useProgramDetail(programId: string): UseProgramDetail {
     remainFailed,
     remainOf,
     canPurchase,
+    onSale,
+    saleStartMs,
     loadDetail,
     selectShowTime,
     selectCategory,
     retryRemain,
+    handleSaleStart,
   }
 }

@@ -3,6 +3,7 @@ import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 
 import ProgramCard from '@/components/program/ProgramCard.vue'
+import { useStaggerReveal } from '@/composables/useStaggerReveal'
 import { useHomePrograms } from './composables/useHomePrograms'
 import HomeAsidePanel from './components/HomeAsidePanel.vue'
 import ProgramCarousel from './components/ProgramCarousel.vue'
@@ -27,6 +28,10 @@ const {
   saleItems,
   hotItems,
 } = useHomePrograms()
+
+/** 热门网格容器，用于首屏错峰入场 */
+const gridRef = ref<HTMLElement | null>(null)
+useStaggerReveal(gridRef, () => hotItems.value.length)
 
 /** 热门区底部的 IntersectionObserver 哨兵 */
 const sentinel = ref<HTMLElement | null>(null)
@@ -123,7 +128,7 @@ onBeforeUnmount(() => {
       <section class="home__hot" aria-label="热门演出">
         <h2 class="home__section-title">热门演出</h2>
 
-        <div v-if="hotItems.length > 0" class="home__grid">
+        <div v-if="hotItems.length > 0" ref="gridRef" class="home__grid">
           <ProgramCard
             v-for="item in hotItems"
             :key="item.programId"

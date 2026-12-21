@@ -6,6 +6,7 @@ import { listProgramTypes, searchPrograms } from '@/api/program'
 import type { ProgramSummaryItem, ProgramTypeItem, SearchProgramsReq } from '@/api/types/program'
 import CitySelector from '@/components/city/CitySelector.vue'
 import ProgramCard from '@/components/program/ProgramCard.vue'
+import { useStaggerReveal } from '@/composables/useStaggerReveal'
 import { HOT_CITIES, NATIONWIDE } from '@/constants/cities'
 
 /** 单页拉取条数 */
@@ -106,12 +107,15 @@ const priceTier = ref(UNLIMITED_PRICE)
 const calendarOpen = ref(false)
 const calendarRoot = ref<HTMLElement | null>(null)
 const sentinel = ref<HTMLElement | null>(null)
+const gridRef = ref<HTMLElement | null>(null)
 let observer: IntersectionObserver | undefined
 /** 请求序号：只接受最新一次检索的响应，避免旧响应覆盖新结果 */
 let requestSeq = 0
 
 const hotCityOptions = [NATIONWIDE, ...HOT_CITIES.map((city) => city.name)]
 const hasMore = computed(() => programs.value.length < total.value)
+
+useStaggerReveal(gridRef, () => programs.value.length)
 
 /** 类型树按同层顺序深度优先扁平；query 回填值始终保留，保证首页类型可回显 */
 const typeOptions = computed<string[]>(() => {
@@ -576,7 +580,7 @@ onBeforeUnmount(() => {
 
       <div v-if="loading" class="result__loading">加载中…</div>
       <template v-else-if="programs.length > 0">
-        <div class="result__grid">
+        <div ref="gridRef" class="result__grid">
           <ProgramCard
             v-for="item in programs"
             :key="item.programId"

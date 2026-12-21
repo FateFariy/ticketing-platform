@@ -1,5 +1,8 @@
 <script setup lang="ts">
+import { ref } from 'vue'
+
 import type { OrderItem } from '@/api/types/order'
+import { useStaggerReveal } from '@/composables/useStaggerReveal'
 import { formatPrice } from '@/utils/format'
 
 import { orderStatusLabel } from '../utils/profileFormat'
@@ -9,12 +12,16 @@ interface Props {
   failed: boolean
 }
 
-defineProps<Props>()
+const props = defineProps<Props>()
 
 const emit = defineEmits<{
   retry: []
   viewAll: []
 }>()
+
+/** 最近订单列表容器，用于首屏错峰入场 */
+const listRef = ref<HTMLElement | null>(null)
+useStaggerReveal(listRef, () => props.orders.length)
 </script>
 
 <template>
@@ -33,7 +40,7 @@ const emit = defineEmits<{
 
     <p v-else-if="orders.length === 0" class="recent-orders__state">暂无订单</p>
 
-    <div v-else class="recent-orders__list">
+    <div v-else ref="listRef" class="recent-orders__list">
       <div v-for="item in orders" :key="item.orderNo" class="recent-orders__row">
         <span class="recent-orders__name">{{ item.title }}</span>
         <span class="recent-orders__amount">¥{{ formatPrice(item.orderPrice) }}</span>

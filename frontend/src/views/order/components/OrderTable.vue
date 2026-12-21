@@ -1,6 +1,9 @@
 <script setup lang="ts">
+import { ref } from 'vue'
+
 import type { OrderItem } from '@/api/types/order'
 import ImageWithFallback from '@/components/ImageWithFallback.vue'
+import { useStaggerReveal } from '@/composables/useStaggerReveal'
 import { formatPrice } from '@/utils/format'
 
 interface Props {
@@ -8,6 +11,10 @@ interface Props {
 }
 
 const props = defineProps<Props>()
+
+/** 订单列表容器，用于首屏错峰入场 */
+const tableRef = ref<HTMLElement | null>(null)
+useStaggerReveal(tableRef, () => props.orders.length)
 
 const emit = defineEmits<{
   pay: [orderNo: string]
@@ -49,7 +56,7 @@ function statusClass(status: number): string {
 </script>
 
 <template>
-  <div class="order-table">
+  <div ref="tableRef" class="order-table">
     <article
       v-for="item in props.orders"
       :key="item.orderNo"

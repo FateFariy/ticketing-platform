@@ -1,6 +1,9 @@
 <script setup lang="ts">
-import ProgramCard from '@/components/program/ProgramCard.vue'
+import { ref } from 'vue'
+
 import type { WishlistItem } from '@/api/types/user'
+import ProgramCard from '@/components/program/ProgramCard.vue'
+import { useStaggerReveal } from '@/composables/useStaggerReveal'
 import { formatShowTime } from '@/utils/format'
 
 interface Props {
@@ -8,6 +11,10 @@ interface Props {
 }
 
 const props = defineProps<Props>()
+
+/** 收藏网格容器，用于首屏错峰入场 */
+const gridRef = ref<HTMLElement | null>(null)
+useStaggerReveal(gridRef, () => props.items.length)
 
 const emit = defineEmits<{ (e: 'remove', programId: string): void }>()
 
@@ -35,7 +42,7 @@ function locationOf(item: WishlistItem): string {
 </script>
 
 <template>
-  <div class="favorite-grid">
+  <div ref="gridRef" class="favorite-grid">
     <ProgramCard
       v-for="item in props.items"
       :key="item.programId"

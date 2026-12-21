@@ -103,6 +103,45 @@ export function formatSaleStartTime(value: string): string {
   return `${parts.month}-${parts.day} 周${parts.weekday}`
 }
 
+/** 将 UTC+8 的 YYYY-MM-DD HH:mm:ss 解析为毫秒时间戳，非法返回 null */
+function parseUtc8DateTimeMs(value: string): number | null {
+  const matched = DATE_TIME_PATTERN.exec(value)
+  if (!matched) return null
+
+  const [, yearText, monthText, dayText, hourText, minuteText, secondText] = matched
+  if (!yearText || !monthText || !dayText || !hourText || !minuteText || !secondText) return null
+
+  const year = Number(yearText)
+  const month = Number(monthText)
+  const day = Number(dayText)
+  const hour = Number(hourText)
+  const minute = Number(minuteText)
+  const second = Number(secondText)
+  if (!isValidDateTime(year, month, day, hour, minute, second)) return null
+
+  const timestamp = Date.parse(
+    `${yearText}-${monthText}-${dayText}T${hourText}:${minuteText}:${secondText}+08:00`,
+  )
+  return Number.isNaN(timestamp) ? null : timestamp
+}
+
+/**
+ * isBeforeSaleStart 判定 now 是否早于 UTC+8 开售时间。
+ * 开售时间为空或非法时视为已开售，返回 false。
+ */
+export function isBeforeSaleStart(value: string, now: number): boolean {
+  const startMs = parseUtc8DateTimeMs(value)
+  return startMs !== null && now < startMs
+}
+
+/**
+ * saleStartTimestamp 返回 UTC+8 开售时间的毫秒时间戳，供 el-countdown 使用。
+ * 开售时间为空或非法时返回 0（视为已开售，组件不会进入倒计时）。
+ */
+export function saleStartTimestamp(value: string): number {
+  return parseUtc8DateTimeMs(value) ?? 0
+}
+
 /**
  * formatPrice 将十进制价格字符串补齐为两位小数展示，不做浮点运算。
  * 输入为空或格式非法时返回空串。
@@ -158,6 +197,58 @@ export function formatCountdown(deadline: string, now: number): string {
   const minutes = Math.floor(remainingSeconds / 60)
   const seconds = remainingSeconds % 60
   return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`
+}
+
+/**
+ * formatRelativeTime 按 UTC+8 把时间字符串格式化为相对时间。
+ * mode 为 conversation 时较早日期显示「M 月 D 日」，否则显示天/周/月相对文案。
+ * now 为毫秒时间戳；输入非法返回空串。
+ */
+export function formatRelativeTime(
+  value: string,
+  now: number,
+  mode: 'relative' | 'conversation' = 'relative',
+): string {
+  const matched = DATE_TIME_PATTERN.exec(value)
+  if (!matched || Number.isNaN(now)) return ''
+
+  const [, yearText, monthText, dayText, hourText, minuteText, secondText] = matched
+  if (!yearText || !monthText || !dayText || !hourText || !minuteText || !secondText) return ''
+
+  const year = Number(yearText)
+  const month = Number(monthText)
+  const day = Number(dayText)
+  const hour = Number(hourText)
+  const minute = Number(minuteText)
+  const second = Number(secondText)
+  if (!isValidDateTime(year, month, day, hour, minute, second)) return ''
+
+  const targetMs = Date.parse(
+    `${yearText}-${monthText}-${dayText}T${hourText}:${minuteText}:${secondText}+08:00`,
+  )
+  if (Number.isNaN(targetMs)) return ''
+
+  const diffMinutes = Math.floor(Math.max(0, now - targetMs) / 60000)
+  if (diffMinutes < 1) return '刚刚'
+  if (diffMinutes < 60) return `${diffMinutes} 分钟前`
+
+  const utc8Offset = 8 * 60 * 60 * 1000
+  const todayKey = new Date(now + utc8Offset).toISOString().slice(0, 10)
+  const yesterdayKey = new Date(now + utc8Offset - 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
+  const targetDateKey = `${yearText}-${monthText}-${dayText}`
+  const monthDay = `${Number(monthText)} 月 ${Number(dayText)} 日`
+
+  if (targetDateKey === yesterdayKey) return '昨天'
+  if (diffMinutes < 24 * 60) return `${Math.floor(diffMinutes / 60)} 小时前`
+  if (mode === 'conversation') return monthDay
+
+  const todayMs = Date.parse(`${todayKey}T00:00:00+08:00`)
+  const targetDayMs = Date.parse(`${targetDateKey}T00:00:00+08:00`)
+  const diffDays = Math.max(1, Math.round((todayMs - targetDayMs) / (24 * 60 * 60 * 1000)))
+  if (diffDays < 7) return `${diffDays} 天前`
+  if (diffDays < 28) return `${Math.floor(diffDays / 7)} 周前`
+  if (diffDays < 365) return `${Math.floor(diffDays / 30)} 个月前`
+  return monthDay
 }
 
 /** formatSeatNo 将排号与列号拼接为座位文案，列号不足两位时左侧补零 */

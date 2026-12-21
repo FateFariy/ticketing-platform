@@ -1,5 +1,8 @@
 <script setup lang="ts">
+import { ref } from 'vue'
+
 import type { ProgramCategoryItem } from '@/api/types/program'
+import { useStaggerReveal } from '@/composables/useStaggerReveal'
 import { formatPrice } from '@/utils/format'
 
 interface Props {
@@ -8,9 +11,15 @@ interface Props {
   remainCategoryId: string
   realtimeRemain: number
   failed: boolean
+  /** 是否已开售；未开售时不按快照余量判定售罄 */
+  onSale: boolean
 }
 
 const props = defineProps<Props>()
+
+/** 票档列表容器，用于首屏错峰入场 */
+const listRef = ref<HTMLElement | null>(null)
+useStaggerReveal(listRef, () => props.items.length)
 
 const emit = defineEmits<{
   select: [ticketCategoryId: string]
@@ -21,29 +30,34 @@ const emit = defineEmits<{
 function effectiveRemain(item: ProgramCategoryItem): number {
   return props.remainCategoryId === item.ticketCategoryId ? props.realtimeRemain : item.remain
 }
+
+// 未开售时余量尚未开放，不按快照判定售罄，票档正常展示
+function isSoldOut(item: ProgramCategoryItem): boolean {
+  return props.onSale && effectiveRemain(item) <= 0
+}
 </script>
 
 <template>
   <!-- 空数组时由父级渲染空态，本组件不占位 -->
   <div v-if="props.items.length > 0" class="ticket-category-picker">
-    <div class="ticket-category-picker__list">
+    <div ref="listRef" class="ticket-category-picker__list">
       <el-badge
         v-for="item in props.items"
         :key="item.ticketCategoryId"
         class="ticket-category-picker__badge"
         value="售罄"
         type="info"
-        :hidden="effectiveRemain(item) > 0"
-        :offset="[-6, 4]"
+        :hidden="!isSoldOut(item)"
+        :offset="[0, 0]"
       >
         <button
           type="button"
           class="ticket-category-picker__item"
           :class="{
             'is-selected': item.ticketCategoryId === props.selectedId,
-            'is-sold-out': effectiveRemain(item) <= 0,
+            'is-sold-out': isSoldOut(item),
           }"
-          :disabled="effectiveRemain(item) <= 0"
+          :disabled="isSoldOut(item)"
           :aria-pressed="item.ticketCategoryId === props.selectedId ? 'true' : 'false'"
           @click="emit('select', item.ticketCategoryId)"
         >
@@ -73,17 +87,17 @@ function effectiveRemain(item: ProgramCategoryItem): number {
 
 .ticket-category-picker__item {
   display: flex;
-  min-width: 191px;
+  width: 191px;
   height: 52px;
   align-items: center;
   justify-content: space-between;
   gap: var(--tk-space-2);
-  padding: var(--tk-space-3) var(--tk-space-4);
+  padding: 0 var(--tk-space-4);
   color: var(--tk-color-text);
   font: inherit;
   background: var(--tk-color-surface);
-  border: 1px solid var(--tk-color-border);
-  border-radius: var(--tk-radius-md);
+  border: 1px solid var(--tk-color-field-border);
+  border-radius: var(--tk-radius-sm);
   cursor: pointer;
 
   &:focus-visible {
@@ -92,34 +106,54 @@ function effectiveRemain(item: ProgramCategoryItem): number {
   }
 
   &.is-selected {
-    color: var(--tk-color-accent);
-    background: var(--tk-color-selected-soft);
     border-color: var(--tk-color-primary);
+    background: var(--tk-color-selected-soft);
+
+    .ticket-category-picker__name,
+    .ticket-category-picker__price {
+      color: var(--tk-color-accent);
+    }
   }
 
   // 售罄样式置于选中之后，确保置灰优先
   &.is-sold-out {
+    padding-right: var(--tk-space-10); // 为右上角「售罄」徽章留位
     color: var(--tk-color-text-muted);
-    background: var(--tk-color-bg);
+    background: var(--tk-color-disabled-bg);
+    border-color: var(--tk-color-field-border);
     cursor: not-allowed;
+
+    .ticket-category-picker__name,
+    .ticket-category-picker__price {
+      color: var(--tk-color-text-muted);
+    }
   }
 }
 
 .ticket-category-picker__name {
-  font-size: var(--tk-font-md);
+  overflow: hidden;
+  font-size: var(--tk-font-action);
   font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .ticket-category-picker__price {
-  color: var(--tk-color-primary);
-  font-size: var(--tk-font-price);
+  flex: none;
+  font-size: var(--tk-font-price-lg);
   font-weight: 600;
+  text-align: right;
 }
 
 .ticket-category-picker__badge {
   display: inline-flex;
 
+  // el-badge 默认挂在容器外侧，改写为贴齐票档块内部右上角
   :deep(.el-badge__content) {
+    top: 0;
+    right: 0;
+    transform: none;
+    border-radius: 0 var(--tk-radius-sm) 0 var(--tk-radius-sm);
     font-size: var(--tk-font-badge);
   }
 }
