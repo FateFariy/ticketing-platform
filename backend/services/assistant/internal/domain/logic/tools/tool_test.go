@@ -23,13 +23,13 @@ func searchPayload(t *testing.T, out *ToolOutput) *vo.SearchProgramsResult {
 	return payload
 }
 
-// TestNewToolOutputWithModel_Separation 断言模型视图不含 appliedSpec/rankReasons，事件载荷保留
+// TestNewToolOutputWithModel_Separation 断言模型视图不含 workingMemory/rankReasons，事件载荷保留
 func TestNewToolOutputWithModel_Separation(t *testing.T) {
 	result := &vo.SearchProgramsResult{
-		ToolPayload:  vo.ToolPayload{Tool: "search_programs"},
-		ProgramCards: []*vo.ProgramCard{{ProgramCardBase: &vo.ProgramCardBase{ProgramId: 1, Title: "节目"}}},
-		AppliedSpec:  &vo.AppliedSpec{Spec: vo.AppliedSearchSpec{City: "上海"}},
-		RankReasons:  []*vo.RankReason{{ProgramId: 1}},
+		ToolPayload:   vo.ToolPayload{Tool: "search_programs"},
+		ProgramCards:  []*vo.ProgramCard{{ProgramCardBase: &vo.ProgramCardBase{ProgramId: 1, Title: "节目"}}},
+		WorkingMemory: &vo.WorkingMemory{Spec: vo.WorkingMemorySpec{City: []string{"上海"}}},
+		RankReasons:   []*vo.RankReason{{ProgramId: 1}},
 		Relaxation: &vo.Relaxation{Threshold: 3, Outcome: vo.RelaxOutcomeMet, Steps: []*vo.RelaxStep{{
 			Dim: "hot_cities", Before: 2, After: 4, Cities: []string{"上海", "苏州"},
 		}}},
@@ -41,7 +41,7 @@ func TestNewToolOutputWithModel_Separation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("构造双视图失败: %v", err)
 	}
-	for _, forbidden := range []string{"appliedSpec", "rankReasons"} {
+	for _, forbidden := range []string{"workingMemory", "rankReasons"} {
 		if strings.Contains(out.ModelView, forbidden) {
 			t.Fatalf("模型视图不应包含 %s: %s", forbidden, out.ModelView)
 		}

@@ -196,7 +196,7 @@ type ProgramQuery struct {
 	DateFrom    *time.Time      `json:"dateFrom,omitempty"`   // 演出时间下界
 	DateTo      *time.Time      `json:"dateTo,omitempty"`     // 演出时间上界
 	PriceMax    *common.Decimal `json:"priceMax,omitempty"`   // 单张预算上限（元）
-	IncludeTags []TagCondition  `json:"includeTags"`          // 下推的正向标签
+	IncludeTags []*TagCondition `json:"includeTags"`          // 下推的正向标签
 	Page        int             `json:"page"`                 // 页码，从 1 起
 	PageSize    int32           `json:"pageSize"`             // 每页条数
 }

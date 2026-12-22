@@ -55,10 +55,10 @@ func rankTestHit(id int64, showTime time.Time) *vo.ProgramHit {
 }
 
 // rankTestIncludeTag 构造包含型标签条件
-func rankTestIncludeTag(kind enum.TagKind, value string, source enum.TagSource) vo.TagCondition {
-	return vo.TagCondition{
-		TagInput: vo.TagInput{Kind: kind, Value: value, Polarity: enum.TagPolarityInclude},
-		Source:   source,
+func rankTestIncludeTag(kind enum.TagKind, value string, source enum.TagSource) *vo.TagCondition {
+	return &vo.TagCondition{
+		TagFilter: vo.TagFilter{Kind: kind, Value: value, Polarity: enum.TagPolarityInclude},
+		Source:    source,
 	}
 }
 
@@ -111,7 +111,7 @@ func TestRankRelevance(t *testing.T) {
 		{"规格为空记 0", nil, "0"},
 		{"查询为空记 0", &SearchSpec{Query: "  "}, "0"},
 		{"艺人精确命中记 1.0", &SearchSpec{Query: "某剧团"}, "1"},
-		{"节目名精确命中忽略大小写与空白记 1.0", &SearchSpec{Query: " 节目9 "}, "1"},
+		{"节目名精确命中忽略大小写记 1.0", &SearchSpec{Query: "节目9"}, "1"},
 		{"节目名包含记 0.8", &SearchSpec{Query: "节目"}, "0.8"},
 		{"类型精确命中记 0.6", &SearchSpec{Query: "悬疑"}, "0.6"},
 		{"未命中记 0", &SearchSpec{Query: "音乐剧"}, "0"},
@@ -179,31 +179,31 @@ func TestRankPreference(t *testing.T) {
 		want common.Decimal
 	}{
 		{"规格为空记 0", nil, rankTestDecimal("0")},
-		{"无记忆来源包含型标签记 0", &SearchSpec{Tags: []vo.TagCondition{
+		{"无记忆来源包含型标签记 0", &SearchSpec{Tags: []*vo.TagCondition{
 			rankTestIncludeTag(enum.TagKindArtist, "某剧团", enum.TagSourceConversation),
 		}}, rankTestDecimal("0")},
-		{"部分命中记命中比例", &SearchSpec{Tags: []vo.TagCondition{
+		{"部分命中记命中比例", &SearchSpec{Tags: []*vo.TagCondition{
 			rankTestIncludeTag(enum.TagKindArtist, "某剧团", enum.TagSourceMemory),
 			rankTestIncludeTag(enum.TagKindGenre, "喜剧", enum.TagSourceMemory),
 		}}, rankTestDecimal("0.5")},
-		{"全部命中记 1.0", &SearchSpec{Tags: []vo.TagCondition{
+		{"全部命中记 1.0", &SearchSpec{Tags: []*vo.TagCondition{
 			rankTestIncludeTag(enum.TagKindArtist, "某剧团", enum.TagSourceMemory),
 			rankTestIncludeTag(enum.TagKindVenue, "上海大剧院", enum.TagSourceMemory),
 		}}, rankTestDecimal("1")},
-		{"排除型记忆标签不计入", &SearchSpec{Tags: []vo.TagCondition{
+		{"排除型记忆标签不计入", &SearchSpec{Tags: []*vo.TagCondition{
 			{
-				TagInput: vo.TagInput{Kind: enum.TagKindArtist, Value: "某剧团", Polarity: enum.TagPolarityExclude},
-				Source:   enum.TagSourceMemory,
+				TagFilter: vo.TagFilter{Kind: enum.TagKindArtist, Value: "某剧团", Polarity: enum.TagPolarityExclude},
+				Source:    enum.TagSourceMemory,
 			},
 		}}, rankTestDecimal("0")},
-		{"按内部匹配值命中记忆标签", &SearchSpec{Tags: []vo.TagCondition{
+		{"按内部匹配值命中记忆标签", &SearchSpec{Tags: []*vo.TagCondition{
 			{
-				TagInput:   vo.TagInput{Kind: enum.TagKindGenre, Value: "悬疑剧", Polarity: enum.TagPolarityInclude},
+				TagFilter:  vo.TagFilter{Kind: enum.TagKindGenre, Value: "悬疑剧", Polarity: enum.TagPolarityInclude},
 				Source:     enum.TagSourceMemory,
 				MatchValue: "悬疑",
 			},
 		}}, rankTestDecimal("1")},
-		{"三命中二记三分之二", &SearchSpec{Tags: []vo.TagCondition{
+		{"三命中二记三分之二", &SearchSpec{Tags: []*vo.TagCondition{
 			rankTestIncludeTag(enum.TagKindArtist, "某剧团", enum.TagSourceMemory),
 			rankTestIncludeTag(enum.TagKindGenre, "喜剧", enum.TagSourceMemory),
 			rankTestIncludeTag(enum.TagKindVenue, "上海大剧院", enum.TagSourceMemory),
@@ -369,7 +369,7 @@ func TestRankDeterministic(t *testing.T) {
 			rankTestHit(2, now.Add(96*time.Hour)),
 			rankTestHit(3, now.Add(24*time.Hour)),
 		},
-		Spec: &SearchSpec{Query: "悬疑", Tags: []vo.TagCondition{
+		Spec: &SearchSpec{Query: "悬疑", Tags: []*vo.TagCondition{
 			rankTestIncludeTag(enum.TagKindArtist, "某剧团", enum.TagSourceMemory),
 		}},
 		Favorite: &vo.FavoriteSignals{Artists: []string{"某剧团"}},
@@ -623,7 +623,7 @@ func TestFinalizeRankingMainCityFirstAndTruncate(t *testing.T) {
 		hits = append(hits, &vo.ProgramHit{ProgramId: programId, City: city})
 		reasons = append(reasons, &vo.RankReason{ProgramId: programId})
 	}
-	spec := &SearchSpec{City: "上海"}
+	spec := &SearchSpec{City: []string{"上海"}}
 	relaxation := &vo.Relaxation{Steps: []*vo.RelaxStep{{Dim: relaxHotCities}}}
 
 	m := &Orchestrator{searchLimit: 6}
@@ -645,6 +645,28 @@ func TestFinalizeRankingMainCityFirstAndTruncate(t *testing.T) {
 	for i, city := range wantOrder {
 		if all[i].City != city {
 			t.Fatalf("未截断时的城市顺序不符: 第 %d 条为 %s，期望 %s", i, all[i].City, city)
+		}
+	}
+}
+
+// TestFinalizeRankingMultipleMainCities 断言用户给出多个城市时，命中任一城市都算本城并同组前置
+func TestFinalizeRankingMultipleMainCities(t *testing.T) {
+	cities := []string{"苏州", "上海", "嘉兴", "北京", "南通", "上海", "杭州", "北京"}
+	hits := make([]*vo.ProgramHit, 0, len(cities))
+	reasons := make([]*vo.RankReason, 0, len(cities))
+	for i, city := range cities {
+		programId := int64(i + 1)
+		hits = append(hits, &vo.ProgramHit{ProgramId: programId, City: city})
+		reasons = append(reasons, &vo.RankReason{ProgramId: programId})
+	}
+	spec := &SearchSpec{City: []string{"上海", "北京"}, CityMatch: []string{"上海", "北京"}}
+	relaxation := &vo.Relaxation{Steps: []*vo.RelaxStep{{Dim: relaxHotCities}}}
+	m := &Orchestrator{searchLimit: 20}
+	grouped, groupedReasons := m.finalizeRanking(hits, reasons, spec, relaxation)
+	wantOrder := []string{"上海", "北京", "上海", "北京", "苏州", "嘉兴", "南通", "杭州"}
+	for i, city := range wantOrder {
+		if grouped[i].City != city || groupedReasons[i].ProgramId != grouped[i].ProgramId {
+			t.Fatalf("第 %d 条分组或理由错位: city=%s reason=%d", i, grouped[i].City, groupedReasons[i].ProgramId)
 		}
 	}
 }

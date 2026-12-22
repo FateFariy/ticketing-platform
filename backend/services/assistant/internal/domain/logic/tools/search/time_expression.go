@@ -29,16 +29,15 @@ type timeExpression struct {
 
 // parseTimeWindow 解析时间窗，支持绝对日期、绝对时刻与相对表述；空串表示该侧不限
 func parseTimeWindow(from, to string, now time.Time) (fromTime, toTime *time.Time, err error) {
-	fromText, toText := utils.Trim(from), utils.Trim(to)
 	var fromExpr, toExpr *timeExpression
-	if fromText != "" {
-		fromExpr, err = resolveTimeExpression(fromText, now)
+	if from != "" {
+		fromExpr, err = resolveTimeExpression(from, now)
 		if err != nil {
 			return nil, nil, err
 		}
 	}
-	if toText != "" {
-		toExpr, err = resolveTimeExpression(toText, now)
+	if to != "" {
+		toExpr, err = resolveTimeExpression(to, now)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -61,19 +60,18 @@ func parseTimeWindow(from, to string, now time.Time) (fromTime, toTime *time.Tim
 
 // resolveTimeExpression 解析单个时间表述：绝对格式优先，其次相对表述
 func resolveTimeExpression(value string, now time.Time) (*timeExpression, error) {
-	text := utils.Trim(value)
-	if moment, err := utils.ParseDateTime(text); err == nil {
+	if moment, err := utils.ParseDateTime(value); err == nil {
 		return &timeExpression{start: moment, end: moment}, nil
 	}
-	if day, err := utils.ParseDateOnly(text); err == nil {
+	if day, err := utils.ParseDateOnly(value); err == nil {
 		start, end := utils.DateRange(day)
 		return &timeExpression{start: start, end: end}, nil
 	}
 	local := now.In(specZone)
-	base, rest, ok := specSplitDayExpression(text, local)
+	base, rest, ok := specSplitDayExpression(value, local)
 	if !ok {
 		start, end := utils.DateRange(local)
-		base, rest = &timeExpression{start: start, end: end}, text
+		base, rest = &timeExpression{start: start, end: end}, value
 	}
 	return specApplyTimeOfDay(base, rest)
 }

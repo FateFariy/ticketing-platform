@@ -22,7 +22,7 @@ type PreferenceReader interface {
 	Recall(ctx context.Context, userId int64) string
 
 	// Tags 按用户读取偏好并投影为检索标签，读取失败返回 nil
-	Tags(ctx context.Context, userId int64) []vo.TagCondition
+	Tags(ctx context.Context, userId int64) []*vo.TagCondition
 }
 
 // recallDimension 注入块的固定行序：记忆槽位与对应文案前缀
@@ -73,7 +73,7 @@ func (m *Manager) Recall(ctx context.Context, userId int64) string {
 }
 
 // Tags 按用户读取偏好并投影为检索标签；读取失败返回 nil
-func (m *Manager) Tags(ctx context.Context, userId int64) []vo.TagCondition {
+func (m *Manager) Tags(ctx context.Context, userId int64) []*vo.TagCondition {
 	return m.loadPreferences(ctx, userId).project()
 }
 
@@ -107,11 +107,11 @@ func (u UserPreferences) recallBlock() string {
 }
 
 // project 把记忆偏好投影为检索标签：只取六个记忆槽位，跳过未知槽位与空取值，保持入参顺序
-func (u UserPreferences) project() []vo.TagCondition {
+func (u UserPreferences) project() []*vo.TagCondition {
 	if len(u) == 0 {
 		return nil
 	}
-	tags := make([]vo.TagCondition, 0, len(u))
+	tags := make([]*vo.TagCondition, 0, len(u))
 	for _, preference := range u {
 		value := preference.Value
 		if value == "" {
@@ -121,8 +121,8 @@ func (u UserPreferences) project() []vo.TagCondition {
 		if !ok {
 			continue
 		}
-		tags = append(tags, vo.TagCondition{
-			TagInput: vo.TagInput{
+		tags = append(tags, &vo.TagCondition{
+			TagFilter: vo.TagFilter{
 				Kind:     projection.kind,
 				Value:    value,
 				Polarity: projection.polarity,

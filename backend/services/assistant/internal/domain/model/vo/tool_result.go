@@ -22,11 +22,11 @@ type ToolResultPayload interface {
 // SearchProgramsResult 检索工具的结果载荷：节目卡、放宽事实与生效条件
 type SearchProgramsResult struct {
 	ToolPayload
-	ProgramCards       []*ProgramCard `json:"programCards"`          // 节目卡，无命中时为空数组
-	AppliedSpec        *AppliedSpec   `json:"appliedSpec,omitempty"` // 本轮生效条件
-	RankReasons        []*RankReason  `json:"rankReasons,omitempty"` // 排序解释，与节目卡同序
-	Relaxation         *Relaxation    `json:"relaxation"`            // 本轮供给调节结果，未放宽时 steps 为空数组
-	DroppedConstraints []enum.Slot    `json:"droppedConstraints"`    // 本轮被丢弃的约束槽位，无丢弃时为空数组
+	ProgramCards       []*ProgramCard `json:"programCards"`            // 节目卡，无命中时为空数组
+	WorkingMemory      *WorkingMemory `json:"workingMemory,omitempty"` // 本轮工作记忆
+	RankReasons        []*RankReason  `json:"rankReasons,omitempty"`   // 排序解释，与节目卡同序
+	Relaxation         *Relaxation    `json:"relaxation"`              // 本轮供给调节结果，未放宽时 steps 为空数组
+	DroppedConstraints []enum.Slot    `json:"droppedConstraints"`      // 本轮被丢弃的约束槽位，无丢弃时为空数组
 }
 
 // ProgramDetailResult 节目详情工具的结果载荷：只携带工具名，详情只走模型视图

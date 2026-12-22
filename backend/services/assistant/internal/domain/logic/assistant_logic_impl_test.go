@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"sort"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/swiftbit/ticketing-platform/pkg/common"
 	"github.com/swiftbit/ticketing-platform/pkg/utils"
 	"github.com/swiftbit/ticketing-platform/services/assistant/internal/domain/adapter"
 	"github.com/swiftbit/ticketing-platform/services/assistant/internal/domain/model/entity"
@@ -134,6 +136,7 @@ type fakeTurnRepo struct {
 	listLimits       []int
 	listSinces       []time.Time
 	deleteBeforeCall int
+	deleteBefores    []time.Time
 	deleteErr        error
 }
 
@@ -201,6 +204,7 @@ func (f *fakeTurnRepo) DeleteTurnsBefore(_ context.Context, userId int64, since 
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.deleteBeforeCall++
+	f.deleteBefores = append(f.deleteBefores, since)
 	if f.deleteErr != nil {
 		return 0, f.deleteErr
 	}
@@ -257,6 +261,15 @@ func (f *fakeTurnRepo) deleteBeforeCalls() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.deleteBeforeCall
+}
+
+func (f *fakeTurnRepo) lastDeleteBefore() time.Time {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.deleteBefores) == 0 {
+		return time.Time{}
+	}
+	return f.deleteBefores[len(f.deleteBefores)-1]
 }
 
 // fakeRunRepo 轮次仓储替身，可强制终态写入行数并模拟并发取消
@@ -384,6 +397,50 @@ func (r *frameRecorder) snapshot() []vo.Event {
 	return append([]vo.Event(nil), r.frames...)
 }
 
+// fakeWorkingMemoryStore 工作记忆缓存替身，记录加载与提交次数并可注入错误
+type fakeWorkingMemoryStore struct {
+	mu      sync.Mutex
+	data    map[string]*vo.WorkingMemory
+	loadErr error
+	saveErr error
+	loads   int
+	saves   int
+	saved   *vo.WorkingMemory
+}
+
+var _ adapter.WorkingMemoryStore = (*fakeWorkingMemoryStore)(nil)
+
+func (f *fakeWorkingMemoryStore) Load(_ context.Context, conversationId string) (*vo.WorkingMemory, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.loads++
+	if f.loadErr != nil {
+		return nil, f.loadErr
+	}
+	return f.data[conversationId], nil
+}
+
+func (f *fakeWorkingMemoryStore) Save(_ context.Context, conversationId string, memory *vo.WorkingMemory) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.saves++
+	if f.saveErr != nil {
+		return f.saveErr
+	}
+	if f.data == nil {
+		f.data = make(map[string]*vo.WorkingMemory)
+	}
+	f.data[conversationId] = memory
+	f.saved = memory
+	return nil
+}
+
+func (f *fakeWorkingMemoryStore) counts() (int, int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.loads, f.saves
+}
+
 // fakeRunner 生成端口替身，可回放文本、阻塞等待取消或直接返回错误
 type fakeRunner struct {
 	mu     sync.Mutex
@@ -392,6 +449,7 @@ type fakeRunner struct {
 	block  bool
 	result *vo.RunResult
 	input  *vo.RunInput
+	onRun  func(context.Context)
 	calls  int
 }
 
@@ -405,8 +463,12 @@ func (f *fakeRunner) AgentRun(ctx context.Context, in *vo.RunInput, emit adapter
 	text := f.text
 	runErr := f.err
 	result := f.result
+	onRun := f.onRun
 	f.mu.Unlock()
 
+	if onRun != nil {
+		onRun(ctx)
+	}
 	if block {
 		<-ctx.Done()
 		return nil, ctx.Err()
@@ -434,25 +496,27 @@ func (f *fakeRunner) inputSnapshot() *vo.RunInput {
 
 // logicFixture 组装全部 fake 依赖与被测逻辑
 type logicFixture struct {
-	conv     *fakeConversationRepo
-	turns    *fakeTurnRepo
-	run      *fakeRunRepo
-	emitter  *frameRecorder
-	registry *RunRegistry
-	runner   *fakeRunner
-	logic    *assistantLogic
-	idSeq    int
+	conv       *fakeConversationRepo
+	turns      *fakeTurnRepo
+	run        *fakeRunRepo
+	workingMem *fakeWorkingMemoryStore
+	emitter    *frameRecorder
+	registry   *RunRegistry
+	runner     *fakeRunner
+	logic      *assistantLogic
+	idSeq      int
 }
 
 // newLogicFixture 构造测试夹具，时钟固定以便断言租约判断
 func newLogicFixture() *logicFixture {
 	f := &logicFixture{
-		conv:     newFakeConversationRepo(),
-		turns:    newFakeTurnRepo(),
-		run:      newFakeRunRepo(),
-		emitter:  &frameRecorder{},
-		runner:   &fakeRunner{},
-		registry: NewRunRegistry(&fakeAbortSignal{}),
+		conv:       newFakeConversationRepo(),
+		turns:      newFakeTurnRepo(),
+		run:        newFakeRunRepo(),
+		workingMem: &fakeWorkingMemoryStore{data: make(map[string]*vo.WorkingMemory)},
+		emitter:    &frameRecorder{},
+		runner:     &fakeRunner{},
+		registry:   NewRunRegistry(&fakeAbortSignal{}),
 	}
 	f.logic = NewAssistantLogic(
 		f.conv,
@@ -466,6 +530,8 @@ func newLogicFixture() *logicFixture {
 		time.Minute,
 		3,
 		72*time.Hour,
+		30*time.Minute,
+		f.workingMem,
 		"owner-1",
 		func() time.Time { return time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC) },
 		f.nextId,
@@ -843,10 +909,10 @@ func TestAssistantLoadHistorySkipsUnansweredTurn(t *testing.T) {
 	if len(pairs) != 2 {
 		t.Fatalf("未回答的轮次应被丢弃，实际 %d 组: %+v", len(pairs), pairs)
 	}
-	if pairs[0].User != "问题1" || pairs[0].Assistant != "回答1" {
+	if pairs[0].User != "问题1" || pairs[0].Assistant != "回答1" || pairs[0].CreatedAt != utils.FormatDateTime(base.Add(time.Second)) {
 		t.Fatalf("第一组问答错误: %+v", pairs[0])
 	}
-	if pairs[1].User != "问题3" || pairs[1].Assistant != "回答3" {
+	if pairs[1].User != "问题3" || pairs[1].Assistant != "回答3" || pairs[1].CreatedAt != utils.FormatDateTime(base.Add(3*time.Second)) {
 		t.Fatalf("第二组问答错误: %+v", pairs[1])
 	}
 	if n := f.turns.lastListLimit(); n != 3 {
@@ -933,7 +999,8 @@ func TestResolveConversation(t *testing.T) {
 
 func TestRetentionWindowFiltering(t *testing.T) {
 	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	cutoff := now.Add(-72 * time.Hour)
+	retentionCutoff := now.Add(-72 * time.Hour)
+	injectCutoff := now.Add(-30 * time.Minute)
 	turn := func(id string, userId int64, question, answer string, createdAt time.Time) *entity.ConversationTurn {
 		return &entity.ConversationTurn{
 			TurnId: id, ConversationId: "conv-1", UserId: userId,
@@ -948,21 +1015,23 @@ func TestRetentionWindowFiltering(t *testing.T) {
 		wantPairs     []string
 	}{
 		{
-			name: "窗口外过滤且边界保留",
+			name: "两类窗口边界分别过滤",
 			turns: []*entity.ConversationTurn{
-				turn("t-out", 1001, "窗口外", "旧回答", cutoff.Add(-time.Second)),
-				turn("t-edge", 1001, "边界", "边界回答", cutoff),
-				turn("t-in", 1001, "窗口内", "新回答", now.Add(-time.Hour)),
+				turn("t-ret-out", 1001, "留存外", "旧回答", retentionCutoff.Add(-time.Second)),
+				turn("t-ret-edge", 1001, "留存边界", "留存回答", retentionCutoff),
+				turn("t-inj-out", 1001, "注入窗口外", "中间回答", injectCutoff.Add(-time.Second)),
+				turn("t-inj-edge", 1001, "注入边界", "注入回答", injectCutoff),
+				turn("t-in", 1001, "窗口内", "新回答", now.Add(-time.Minute)),
 			},
 			limit:         10,
-			wantQuestions: []string{"边界", "窗口内"},
-			wantPairs:     []string{"边界/边界回答", "窗口内/新回答"},
+			wantQuestions: []string{"留存边界", "注入窗口外", "注入边界", "窗口内"},
+			wantPairs:     []string{"注入边界/注入回答", "窗口内/新回答"},
 		},
 		{
 			name: "其他用户轮次不出现",
 			turns: []*entity.ConversationTurn{
-				turn("t-other", 2002, "他人", "他人回答", now.Add(-time.Hour)),
-				turn("t-self", 1001, "本人", "本人回答", now.Add(-time.Minute)),
+				turn("t-other", 2002, "他人", "他人回答", now.Add(-time.Minute)),
+				turn("t-self", 1001, "本人", "本人回答", now.Add(-10*time.Second)),
 			},
 			limit:         10,
 			wantQuestions: []string{"本人"},
@@ -971,9 +1040,9 @@ func TestRetentionWindowFiltering(t *testing.T) {
 		{
 			name: "limit 截断且丢弃未收口回答",
 			turns: []*entity.ConversationTurn{
-				turn("t-1", 1001, "问题1", "回答1", now.Add(-3*time.Hour)),
-				turn("t-2", 1001, "问题2", "", now.Add(-2*time.Hour)),
-				turn("t-3", 1001, "问题3", "回答3", now.Add(-time.Hour)),
+				turn("t-1", 1001, "问题1", "回答1", now.Add(-3*time.Minute)),
+				turn("t-2", 1001, "问题2", "", now.Add(-2*time.Minute)),
+				turn("t-3", 1001, "问题3", "回答3", now.Add(-time.Minute)),
 			},
 			limit:         2,
 			wantQuestions: []string{"问题2", "问题3"},
@@ -982,7 +1051,7 @@ func TestRetentionWindowFiltering(t *testing.T) {
 		{
 			name: "非正 limit 的消息列表返回空",
 			turns: []*entity.ConversationTurn{
-				turn("t-1", 1001, "问题1", "回答1", now.Add(-time.Hour)),
+				turn("t-1", 1001, "问题1", "回答1", now.Add(-time.Minute)),
 			},
 			limit:         0,
 			wantQuestions: []string{},
@@ -1005,11 +1074,11 @@ func TestRetentionWindowFiltering(t *testing.T) {
 			if !slices.Equal(gotQuestions, tt.wantQuestions) {
 				t.Fatalf("消息列表不符: 期望 %v，实际 %v", tt.wantQuestions, gotQuestions)
 			}
-			if got := f.turns.lastListSince(); !got.Equal(cutoff) {
-				t.Fatalf("窗口下界期望 %v，实际 %v", cutoff, got)
+			if got := f.turns.lastListSince(); !got.Equal(retentionCutoff) {
+				t.Fatalf("消息列表留存下界期望 %v，实际 %v", retentionCutoff, got)
 			}
 
-			pairs, err := f.logic.loadHistory(context.Background(), 1001, cutoff)
+			pairs, err := f.logic.loadHistory(context.Background(), 1001, injectCutoff)
 			if err != nil {
 				t.Fatalf("历史注入查询失败: %v", err)
 			}
@@ -1020,8 +1089,8 @@ func TestRetentionWindowFiltering(t *testing.T) {
 			if !slices.Equal(gotPairs, tt.wantPairs) {
 				t.Fatalf("历史注入不符: 期望 %v，实际 %v", tt.wantPairs, gotPairs)
 			}
-			if got := f.turns.lastListSince(); !got.Equal(cutoff) {
-				t.Fatalf("窗口下界期望 %v，实际 %v", cutoff, got)
+			if got := f.turns.lastListSince(); !got.Equal(injectCutoff) {
+				t.Fatalf("历史注入下界期望 %v，实际 %v", injectCutoff, got)
 			}
 		})
 	}
@@ -1029,34 +1098,54 @@ func TestRetentionWindowFiltering(t *testing.T) {
 
 func TestInsertTurnSoftCleanup(t *testing.T) {
 	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	cutoff := now.Add(-72 * time.Hour)
 	cleanupErr := errors.New("软清理失败")
 	cases := []struct {
-		name          string
-		deleteErr     error
-		wantRemaining []string
+		name              string
+		injectWindow      time.Duration
+		retentionWindow   time.Duration
+		deleteErr         error
+		wantCleanupCutoff time.Time
+		wantRemaining     []string
+		wantVisible       []string
 	}{
 		{
-			name:          "窗口外轮次被软清理且边界保留",
-			wantRemaining: []string{"边界", "窗口内", "本轮"},
+			name:              "留存窗口更大时按留存窗口软清理且边界保留",
+			injectWindow:      30 * time.Minute,
+			retentionWindow:   72 * time.Hour,
+			wantCleanupCutoff: now.Add(-72 * time.Hour),
+			wantRemaining:     []string{"边界", "中间", "窗口内", "本轮"},
 		},
 		{
-			name:          "软清理失败不中断本轮写入",
-			deleteErr:     cleanupErr,
-			wantRemaining: []string{"窗口外", "边界", "窗口内", "本轮"},
+			name:              "注入窗口更大时按注入窗口软清理",
+			injectWindow:      72 * time.Hour,
+			retentionWindow:   30 * time.Minute,
+			wantCleanupCutoff: now.Add(-72 * time.Hour),
+			wantRemaining:     []string{"边界", "中间", "窗口内", "本轮"},
+			wantVisible:       []string{"窗口内", "本轮"},
+		},
+		{
+			name:              "软清理失败不中断本轮写入",
+			injectWindow:      30 * time.Minute,
+			retentionWindow:   72 * time.Hour,
+			deleteErr:         cleanupErr,
+			wantCleanupCutoff: now.Add(-72 * time.Hour),
+			wantRemaining:     []string{"窗口外", "边界", "中间", "窗口内", "本轮"},
 		},
 	}
 	for _, tt := range cases {
 		t.Run(tt.name, func(t *testing.T) {
 			f := newLogicFixture()
+			f.logic.injectWindow = tt.injectWindow
+			f.logic.retentionWindow = tt.retentionWindow
 			f.turns.deleteErr = tt.deleteErr
 			f.turns.turns = append(f.turns.turns,
-				&entity.ConversationTurn{TurnId: "t-out", UserId: 1001, Question: "窗口外", CreatedAt: cutoff.Add(-time.Second)},
-				&entity.ConversationTurn{TurnId: "t-edge", UserId: 1001, Question: "边界", CreatedAt: cutoff},
-				&entity.ConversationTurn{TurnId: "t-in", UserId: 1001, Question: "窗口内", CreatedAt: now.Add(-time.Hour)},
+				&entity.ConversationTurn{TurnId: "t-out", UserId: 1001, Question: "窗口外", CreatedAt: now.Add(-73 * time.Hour)},
+				&entity.ConversationTurn{TurnId: "t-edge", UserId: 1001, Question: "边界", Answer: "边界回答", CreatedAt: now.Add(-72 * time.Hour)},
+				&entity.ConversationTurn{TurnId: "t-mid", UserId: 1001, Question: "中间", Answer: "中间回答", CreatedAt: now.Add(-time.Hour)},
+				&entity.ConversationTurn{TurnId: "t-in", UserId: 1001, Question: "窗口内", Answer: "窗口内回答", CreatedAt: now.Add(-time.Minute)},
 			)
 
-			turn, err := f.logic.insertTurn(context.Background(), 1001, "conv-1", "本轮", cutoff)
+			turn, err := f.logic.insertTurn(context.Background(), 1001, "conv-1", "本轮")
 			if err != nil {
 				t.Fatalf("写入轮次失败: %v", err)
 			}
@@ -1066,6 +1155,9 @@ func TestInsertTurnSoftCleanup(t *testing.T) {
 			if n := f.turns.deleteBeforeCalls(); n != 1 {
 				t.Fatalf("期望软清理调用 1 次，实际 %d 次", n)
 			}
+			if got := f.turns.lastDeleteBefore(); !got.Equal(tt.wantCleanupCutoff) {
+				t.Fatalf("软清理下界期望 %v，实际 %v", tt.wantCleanupCutoff, got)
+			}
 			got := make([]string, 0, len(f.turns.turns))
 			for _, item := range f.turns.turns {
 				got = append(got, item.Question)
@@ -1073,17 +1165,47 @@ func TestInsertTurnSoftCleanup(t *testing.T) {
 			if !slices.Equal(got, tt.wantRemaining) {
 				t.Fatalf("保留轮次不符: 期望 %v，实际 %v", tt.wantRemaining, got)
 			}
+			if tt.wantVisible != nil {
+				list, err := f.logic.ListMessages(context.Background(), 1001, 10)
+				if err != nil {
+					t.Fatalf("消息列表查询失败: %v", err)
+				}
+				visible := make([]string, 0, len(list))
+				for _, item := range list {
+					visible = append(visible, item.Question)
+				}
+				if !slices.Equal(visible, tt.wantVisible) {
+					t.Fatalf("留存窗口可见轮次不符: 期望 %v，实际 %v", tt.wantVisible, visible)
+				}
+				pairs, err := f.logic.loadHistory(context.Background(), 1001, now.Add(-f.logic.injectWindow))
+				if err != nil {
+					t.Fatalf("历史注入查询失败: %v", err)
+				}
+				found := false
+				for _, p := range pairs {
+					if p.User == "中间" {
+						found = true
+					}
+				}
+				if !found {
+					t.Fatalf("注入窗口内轮次仍应可注入，实际 %+v", pairs)
+				}
+			}
 		})
 	}
 }
 
-func TestAssistantRunUnifiedCutoff(t *testing.T) {
+func TestAssistantRunTwoWindows(t *testing.T) {
 	f := newLogicFixture()
 	f.runner.text = "回答"
-	cutoff := f.logic.now().Add(-f.logic.retentionWindow)
+	now := f.logic.now()
+	injectCutoff := now.Add(-f.logic.injectWindow)
+	retentionCutoff := now.Add(-f.logic.retentionWindow)
+	cleanupCutoff := now.Add(-max(f.logic.injectWindow, f.logic.retentionWindow))
 	f.turns.turns = append(f.turns.turns,
-		&entity.ConversationTurn{TurnId: "t-out", UserId: 1001, Question: "窗口外", Answer: "旧回答", CreatedAt: cutoff.Add(-time.Second)},
-		&entity.ConversationTurn{TurnId: "t-in", UserId: 1001, Question: "窗口内", Answer: "新回答", CreatedAt: cutoff.Add(time.Second)},
+		&entity.ConversationTurn{TurnId: "t-old", UserId: 1001, Question: "清理外", Answer: "旧回答", CreatedAt: cleanupCutoff.Add(-time.Second)},
+		&entity.ConversationTurn{TurnId: "t-middle", UserId: 1001, Question: "注入窗口外", Answer: "中间回答", CreatedAt: now.Add(-time.Hour)},
+		&entity.ConversationTurn{TurnId: "t-in", UserId: 1001, Question: "窗口内", Answer: "新回答", CreatedAt: now.Add(-time.Minute)},
 	)
 
 	if err := f.logic.Run(context.Background(), f.emitter, 1001, "本轮"); err != nil {
@@ -1092,16 +1214,183 @@ func TestAssistantRunUnifiedCutoff(t *testing.T) {
 	if n := f.turns.deleteBeforeCalls(); n != 1 {
 		t.Fatalf("每轮对话应触发一次窗口外软清理，实际 %d 次", n)
 	}
-	for _, since := range f.turns.listSinces {
-		if !since.Equal(cutoff) {
-			t.Fatalf("历史注入与消息查询应共用 cutoff %v，实际 %v", cutoff, since)
-		}
+	if got := f.turns.lastDeleteBefore(); !got.Equal(cleanupCutoff) {
+		t.Fatalf("软清理下界期望 %v，实际 %v", cleanupCutoff, got)
+	}
+	if len(f.turns.listSinces) != 1 || !f.turns.listSinces[0].Equal(injectCutoff) {
+		t.Fatalf("历史注入应使用注入下界 %v，实际 %v", injectCutoff, f.turns.listSinces)
+	}
+	if _, err := f.logic.ListMessages(context.Background(), 1001, 10); err != nil {
+		t.Fatalf("消息列表查询失败: %v", err)
+	}
+	if got := f.turns.lastListSince(); !got.Equal(retentionCutoff) {
+		t.Fatalf("消息查询应使用留存下界 %v，实际 %v", retentionCutoff, got)
 	}
 	input := f.runner.inputSnapshot()
-	if input == nil || len(input.History) != 1 || input.History[0].User != "窗口内" {
-		t.Fatalf("历史注入应只包含窗口内问答对，实际 %+v", input)
+	if input == nil || len(input.History) != 1 || input.History[0].User != "窗口内" ||
+		input.History[0].CreatedAt != utils.FormatDateTime(now.Add(-time.Minute)) {
+		t.Fatalf("历史注入应只包含注入窗口内问答对并携带时间，实际 %+v", input)
 	}
-	if got := f.turns.snapshot(); len(got) != 2 {
-		t.Fatalf("窗口外轮次应被软清理，实际 %+v", got)
+	got := make([]string, 0, len(f.turns.turns))
+	for _, item := range f.turns.turns {
+		got = append(got, item.Question)
+	}
+	if want := []string{"注入窗口外", "窗口内", "本轮"}; !slices.Equal(got, want) {
+		t.Fatalf("软清理后保留轮次不符: 期望 %v，实际 %v", want, got)
+	}
+}
+
+// TestAssistantRunWorkingMemoryCommit 表驱动验证工作记忆的成功收口提交与非提交关键分支
+func TestAssistantRunWorkingMemoryCommit(t *testing.T) {
+	newInitial := func() *vo.WorkingMemory {
+		return &vo.WorkingMemory{
+			Spec:               vo.WorkingMemorySpec{City: []string{"上海"}},
+			SearchedProgramIds: []int64{101},
+			UpdatedAt:          "2026-01-01 07:00:00",
+		}
+	}
+	simulateSearch := func(ctx context.Context) {
+		session, ok := adapter.WorkingMemorySessionFrom(ctx)
+		if !ok {
+			panic("本轮未注入工作记忆会话")
+		}
+		session.Record([]int64{201, 202}, &vo.WorkingMemorySpec{City: []string{"上海"}})
+	}
+	cases := []struct {
+		name       string
+		setup      func(*logicFixture)
+		wantErr    error
+		wantLoads  int
+		wantSaves  int
+		wantStatus enum.RunStatus
+		wantSaved  *vo.WorkingMemory
+	}{
+		{
+			name: "成功收口提交候选工作记忆",
+			setup: func(f *logicFixture) {
+				f.workingMem.data["id-1"] = newInitial()
+				f.runner.onRun = simulateSearch
+				f.runner.text = "回答"
+			},
+			wantLoads:  1,
+			wantSaves:  1,
+			wantStatus: enum.RunStatusFinished,
+			wantSaved: &vo.WorkingMemory{
+				Spec:               vo.WorkingMemorySpec{City: []string{"上海"}},
+				SearchedProgramIds: []int64{101, 201, 202},
+				UpdatedAt:          "2026-01-01 08:00:00",
+			},
+		},
+		{
+			name: "加载失败返回错误且不建轮次不推流",
+			setup: func(f *logicFixture) {
+				f.workingMem.loadErr = errors.New("读取工作记忆失败")
+				f.runner.onRun = simulateSearch
+			},
+			wantErr:   common.ErrUnavailable,
+			wantLoads: 1,
+			wantSaves: 0,
+		},
+		{
+			name: "存储未装配按能力关闭正常完成一轮",
+			setup: func(f *logicFixture) {
+				f.logic.workingMemoryStore = nil
+				f.runner.text = "回答"
+			},
+			wantLoads:  0,
+			wantSaves:  0,
+			wantStatus: enum.RunStatusFinished,
+		},
+		{
+			name: "取消轮次不提交",
+			setup: func(f *logicFixture) {
+				f.workingMem.data["id-1"] = newInitial()
+				f.runner.onRun = simulateSearch
+				f.runner.text = "半截"
+				f.runner.err = context.Canceled
+			},
+			wantLoads:  1,
+			wantSaves:  0,
+			wantStatus: enum.RunStatusCancelled,
+		},
+		{
+			name: "本轮无检索不提交",
+			setup: func(f *logicFixture) {
+				f.workingMem.data["id-1"] = newInitial()
+			},
+			wantLoads:  1,
+			wantSaves:  0,
+			wantStatus: enum.RunStatusFinished,
+		},
+		{
+			name: "提交失败不影响终态与回答",
+			setup: func(f *logicFixture) {
+				f.workingMem.data["id-1"] = newInitial()
+				f.workingMem.saveErr = errors.New("写入工作记忆失败")
+				f.runner.onRun = simulateSearch
+				f.runner.text = "回答"
+			},
+			wantLoads:  1,
+			wantSaves:  1,
+			wantStatus: enum.RunStatusFinished,
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			f := newLogicFixture()
+			if c.setup != nil {
+				c.setup(f)
+			}
+			err := f.logic.Run(context.Background(), f.emitter, 1001, "你好")
+			if c.wantErr != nil {
+				if !errors.Is(err, c.wantErr) {
+					t.Fatalf("期望返回错误 %v，实际 %v", c.wantErr, err)
+				}
+				if stored := f.run.get("id-2"); stored != nil {
+					t.Fatalf("加载失败不应创建轮次记录: %+v", stored)
+				}
+				if frames := f.emitter.snapshot(); len(frames) != 0 {
+					t.Fatalf("加载失败不应推送任何帧: %+v", frames)
+				}
+				if turns := f.turns.snapshot(); len(turns) != 0 {
+					t.Fatalf("加载失败不应落本轮轮次: %+v", turns)
+				}
+				if loads, saves := f.workingMem.counts(); loads != c.wantLoads || saves != 0 {
+					t.Fatalf("加载失败应 load=%d、save=0，实际 load=%d、save=%d", c.wantLoads, loads, saves)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("运行返回错误: %v", err)
+			}
+			loads, saves := f.workingMem.counts()
+			if loads != c.wantLoads || saves != c.wantSaves {
+				t.Fatalf("期望 load=%d、save=%d，实际 load=%d、save=%d", c.wantLoads, c.wantSaves, loads, saves)
+			}
+			if c.wantStatus == enum.RunStatusFinished {
+				if stored := f.run.get("id-2"); stored == nil || stored.Status != c.wantStatus {
+					t.Fatalf("轮次终态期望 %s，实际 %+v", c.wantStatus, stored)
+				}
+			}
+			frames := f.emitter.snapshot()
+			finished, ok := frames[len(frames)-1].(*vo.RunFinished)
+			if !ok || finished.Status != c.wantStatus {
+				t.Fatalf("末帧期望 RUN_FINISHED(%s)，实际 %+v", c.wantStatus, frames[len(frames)-1])
+			}
+			if c.wantSaved != nil {
+				got := f.workingMem.saved
+				if got == nil || !reflect.DeepEqual(*got, *c.wantSaved) {
+					t.Fatalf("提交的工作记忆不符: got %+v want %+v", got, c.wantSaved)
+				}
+				input := f.runner.inputSnapshot()
+				if input == nil || input.WorkingMemory == nil || !slices.Equal(input.WorkingMemory.Spec.City, []string{"上海"}) ||
+					!slices.Equal(input.WorkingMemory.SearchedProgramIds, []int64{101}) {
+					t.Fatalf("RunInput 未注入初始工作记忆快照: %+v", input)
+				}
+				if len(f.turns.snapshot()) != 1 || f.turns.snapshot()[0].Answer == "" {
+					t.Fatalf("正常收口应补写回答: %+v", f.turns.snapshot())
+				}
+			}
+		})
 	}
 }

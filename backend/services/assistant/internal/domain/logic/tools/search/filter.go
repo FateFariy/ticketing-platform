@@ -73,7 +73,7 @@ func (f *ConstraintFilter) judgeProgram(hit *vo.ProgramHit, spec *SearchSpec, al
 }
 
 // matchExcludeTag 在指定来源的排除型标签中按顺序查找首个命中项，匹配取内部匹配值
-func (f *ConstraintFilter) matchExcludeTag(hit *vo.ProgramHit, tags []vo.TagCondition, source enum.TagSource) bool {
+func (f *ConstraintFilter) matchExcludeTag(hit *vo.ProgramHit, tags []*vo.TagCondition, source enum.TagSource) bool {
 	for _, tag := range tags {
 		if tag.Polarity != enum.TagPolarityExclude || tag.Source != source {
 			continue

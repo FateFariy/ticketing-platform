@@ -95,13 +95,13 @@ func relaxSpec() *SearchSpec {
 	to := time.Date(2026, 7, 5, 23, 59, 59, 0, relaxTestNow.Location())
 	price := common.RequireFromString("300.00")
 	return &SearchSpec{
-		City:     "上海",
+		City:     []string{"上海"},
 		DateFrom: &from,
 		DateTo:   &to,
 		PriceMax: &price,
-		Tags: []vo.TagCondition{
-			{TagInput: vo.TagInput{Kind: enum.TagKindGenre, Value: "话剧", Polarity: enum.TagPolarityInclude}, Source: enum.TagSourceConversation},
-			{TagInput: vo.TagInput{Kind: enum.TagKindArtist, Value: "某艺人", Polarity: enum.TagPolarityExclude}, Source: enum.TagSourceConversation},
+		Tags: []*vo.TagCondition{
+			{TagFilter: vo.TagFilter{Kind: enum.TagKindGenre, Value: "话剧", Polarity: enum.TagPolarityInclude}, Source: enum.TagSourceConversation},
+			{TagFilter: vo.TagFilter{Kind: enum.TagKindArtist, Value: "某艺人", Polarity: enum.TagPolarityExclude}, Source: enum.TagSourceConversation},
 		},
 	}
 }
@@ -128,12 +128,12 @@ func TestSearchPlan_AllowedCities(t *testing.T) {
 		},
 		{
 			name: "指定城市",
-			plan: &SearchPlan{Spec: &SearchSpec{City: "上海市", CityMatch: "上海"}, QueryCities: []string{"上海"}},
+			plan: &SearchPlan{Spec: &SearchSpec{City: []string{"上海市"}, CityMatch: []string{"上海"}}, QueryCities: []string{"上海"}},
 			want: []string{"上海"},
 		},
 		{
 			name: "热门城市放宽后",
-			plan: &SearchPlan{Spec: &SearchSpec{City: "上海"}, QueryCities: []string{"上海", "苏州", "嘉兴"}},
+			plan: &SearchPlan{Spec: &SearchSpec{City: []string{"上海"}}, QueryCities: []string{"上海", "苏州", "嘉兴"}},
 			want: []string{"上海", "苏州", "嘉兴"},
 		},
 	}
@@ -215,7 +215,7 @@ func TestRelaxer_IncrementalAndSkip(t *testing.T) {
 	if genreCall.DateFrom == nil || !genreCall.DateFrom.Before(*relaxSpec().DateFrom) {
 		t.Fatalf("第二步未基于放宽后的时间窗: %+v", genreCall.DateFrom)
 	}
-	if slices.ContainsFunc(genreCall.IncludeTags, func(tag vo.TagCondition) bool { return tag.Kind == enum.TagKindGenre }) {
+	if slices.ContainsFunc(genreCall.IncludeTags, func(tag *vo.TagCondition) bool { return tag.Kind == enum.TagKindGenre }) {
 		t.Fatalf("第二步应去掉类型 include 标签: %+v", genreCall.IncludeTags)
 	}
 	// 两个热门城市返回同一节目，合并后按节目 ID 去重
@@ -237,7 +237,7 @@ func TestRelaxer_IncrementalAndSkip(t *testing.T) {
 func relaxGenreCall(calls []*vo.ProgramQuery) *vo.ProgramQuery {
 	var found *vo.ProgramQuery
 	for _, call := range calls {
-		if slices.ContainsFunc(call.IncludeTags, func(tag vo.TagCondition) bool { return tag.Kind == enum.TagKindGenre }) {
+		if slices.ContainsFunc(call.IncludeTags, func(tag *vo.TagCondition) bool { return tag.Kind == enum.TagKindGenre }) {
 			continue
 		}
 		found = call
@@ -331,7 +331,7 @@ func TestRelaxer_HotCitiesAppliesToAnyCity(t *testing.T) {
 	relaxer := NewRelaxer(0, []string{"上海", "广州"})
 
 	result := relaxer.Apply(context.Background(), &SearchPlan{
-		Spec: &SearchSpec{City: "北京"}, QueryCities: []string{"北京"}, PageSize: 20,
+		Spec: &SearchSpec{City: []string{"北京"}}, QueryCities: []string{"北京"}, PageSize: 20,
 	}, query, NewConstraintFilter(), relaxTestNow, 3, 0)
 
 	if dims := relaxStepDims(result.Steps); !slices.Equal(dims, []string{relaxHotCities}) {
@@ -364,7 +364,7 @@ func TestRelaxer_HotCitiesPartialFailure(t *testing.T) {
 	relaxer := NewRelaxer(3, []string{"苏州", "嘉兴"})
 
 	result := relaxer.Apply(context.Background(), &SearchPlan{
-		Spec: &SearchSpec{City: "上海"}, QueryCities: []string{"上海"}, PageSize: 20,
+		Spec: &SearchSpec{City: []string{"上海"}}, QueryCities: []string{"上海"}, PageSize: 20,
 	}, query, NewConstraintFilter(), relaxTestNow, 3, 0)
 
 	if dims := relaxStepDims(result.Steps); !slices.Equal(dims, []string{relaxHotCities}) {
@@ -389,7 +389,7 @@ func TestRelaxer_HotCitiesAllFailed(t *testing.T) {
 	relaxer := NewRelaxer(3, []string{"苏州"})
 
 	result := relaxer.Apply(context.Background(), &SearchPlan{
-		Spec: &SearchSpec{City: "上海"}, QueryCities: []string{"上海"}, PageSize: 20,
+		Spec: &SearchSpec{City: []string{"上海"}}, QueryCities: []string{"上海"}, PageSize: 20,
 	}, query, NewConstraintFilter(), relaxTestNow, 3, 0)
 
 	if len(result.Steps) != 0 {
@@ -416,7 +416,7 @@ func TestRelaxer_HotCitiesUsesCityMatch(t *testing.T) {
 	relaxer := NewRelaxer(0, []string{"苏州"})
 
 	result := relaxer.Apply(context.Background(), &SearchPlan{
-		Spec: &SearchSpec{City: "上海市", CityMatch: "上海"}, QueryCities: []string{"上海"}, PageSize: 20,
+		Spec: &SearchSpec{City: []string{"上海市"}, CityMatch: []string{"上海"}}, QueryCities: []string{"上海"}, PageSize: 20,
 	}, query, NewConstraintFilter(), relaxTestNow, 3, 0)
 
 	if len(result.Steps) != 1 || result.Steps[0].Dim != relaxHotCities {
@@ -460,7 +460,7 @@ func TestRelaxer_HotCitiesCappedAndDeduplicated(t *testing.T) {
 	relaxer := NewRelaxer(0, cities)
 
 	result := relaxer.Apply(context.Background(), &SearchPlan{
-		Spec: &SearchSpec{City: "上海"}, QueryCities: []string{"上海"}, PageSize: 20,
+		Spec: &SearchSpec{City: []string{"上海"}}, QueryCities: []string{"上海"}, PageSize: 20,
 	}, query, NewConstraintFilter(), relaxTestNow, 3, 0)
 
 	want := []string{"上海", "北京", "广州", "深圳", "杭州", "南京", "成都", "武汉"}
@@ -469,5 +469,20 @@ func TestRelaxer_HotCitiesCappedAndDeduplicated(t *testing.T) {
 	}
 	if calls := query.calls(); len(calls) != len(want) {
 		t.Fatalf("应按去重后城市数检索，实际 %d 次", len(calls))
+	}
+}
+
+// TestRelaxer_HotCitiesCapWithUserCities 验证用户多城优先保留，热门城市补足后封顶 8 个
+func TestRelaxer_HotCitiesCapWithUserCities(t *testing.T) {
+	userCities := []string{"上海", "北京", "广州"}
+	spec := &SearchSpec{City: userCities, CityMatch: userCities}
+	plan := &SearchPlan{Spec: spec, QueryCities: spec.QueryCities(), PageSize: 20}
+	relaxer := NewRelaxer(3, []string{"上海", "苏州", "嘉兴", "南京", "杭州", "成都", "武汉", "天津", "重庆"})
+	if !relaxer.applyRelaxHotCities(plan) {
+		t.Fatalf("热门城市池非空时应适用放宽")
+	}
+	want := []string{"上海", "北京", "广州", "苏州", "嘉兴", "南京", "杭州", "成都"}
+	if !slices.Equal(plan.QueryCities, want) {
+		t.Fatalf("用户城市应优先且总数封顶 8: got %v want %v", plan.QueryCities, want)
 	}
 }

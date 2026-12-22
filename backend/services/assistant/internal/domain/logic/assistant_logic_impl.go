@@ -9,7 +9,9 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/swiftbit/ticketing-platform/pkg/common"
 	"github.com/swiftbit/ticketing-platform/pkg/logx"
+	"github.com/swiftbit/ticketing-platform/pkg/utils"
 	"github.com/swiftbit/ticketing-platform/services/assistant/internal/domain/adapter"
 	"github.com/swiftbit/ticketing-platform/services/assistant/internal/domain/logic/tools/memory"
 	"github.com/swiftbit/ticketing-platform/services/assistant/internal/domain/model/entity"
@@ -27,21 +29,23 @@ const (
 
 // assistantLogic AssistantLogic 的默认实现
 type assistantLogic struct {
-	conversationsRepo adapter.ConversationRepository     // 会话仓储
-	turnsRepo         adapter.ConversationTurnRepository // 对话轮次仓储
-	runsRepo          adapter.AgentRunRepository         // 轮次运行态仓储
-	registry          *RunRegistry                       // 本进程运行登记表
-	runner            adapter.AgentRunner                // 单轮生成端口
-	memory            memory.PreferenceReader            // 长期记忆读取端口，nil 表示记忆关闭
-	preferences       adapter.UserPreferenceRepository   // 偏好查询仓储，管理接口不依赖记忆开关
-	leaseTTL          time.Duration                      // 执行权租约时长
-	touchInterval     time.Duration                      // 续租间隔
-	historyRounds     int                                // 注入的历史问答轮数
-	retentionWindow   time.Duration                      // 历史轮次留存窗口
-	owner             string                             // 执行权持有者标识
-	now               func() time.Time                   // 时钟注入
-	newId             func() string                      // ID 生成器注入
-	terminal          *RunTerminalWriter
+	conversationsRepo  adapter.ConversationRepository     // 会话仓储
+	turnsRepo          adapter.ConversationTurnRepository // 对话轮次仓储
+	runsRepo           adapter.AgentRunRepository         // 轮次运行态仓储
+	registry           *RunRegistry                       // 本进程运行登记表
+	runner             adapter.AgentRunner                // 单轮生成端口
+	memory             memory.PreferenceReader            // 长期记忆读取端口，nil 表示记忆关闭
+	preferences        adapter.UserPreferenceRepository   // 偏好查询仓储，管理接口不依赖记忆开关
+	leaseTTL           time.Duration                      // 执行权租约时长
+	touchInterval      time.Duration                      // 续租间隔
+	historyRounds      int                                // 注入的历史问答轮数
+	retentionWindow    time.Duration                      // 历史轮次留存窗口
+	injectWindow       time.Duration                      // 历史注入窗口
+	workingMemoryStore adapter.WorkingMemoryStore         // 会话级工作记忆缓存，nil 表示能力关闭
+	owner              string                             // 执行权持有者标识
+	now                func() time.Time                   // 时钟注入
+	newId              func() string                      // ID 生成器注入
+	terminal           *RunTerminalWriter
 }
 
 var _ AssistantLogic = (*assistantLogic)(nil)
@@ -51,23 +55,26 @@ func NewAssistantLogic(conversationsRepo adapter.ConversationRepository, turnsRe
 	runsRepo adapter.AgentRunRepository, registry *RunRegistry, runner adapter.AgentRunner,
 	memory memory.PreferenceReader, preferences adapter.UserPreferenceRepository,
 	leaseTTL time.Duration, touchInterval time.Duration, historyRounds int, retentionWindow time.Duration,
-	owner string, now func() time.Time, newId func() string) AssistantLogic {
+	injectWindow time.Duration, workingMemoryStore adapter.WorkingMemoryStore, owner string,
+	now func() time.Time, newId func() string) AssistantLogic {
 	return &assistantLogic{
-		conversationsRepo: conversationsRepo,
-		turnsRepo:         turnsRepo,
-		runsRepo:          runsRepo,
-		registry:          registry,
-		runner:            runner,
-		memory:            memory,
-		preferences:       preferences,
-		leaseTTL:          leaseTTL,
-		touchInterval:     touchInterval,
-		historyRounds:     historyRounds,
-		retentionWindow:   retentionWindow,
-		owner:             owner,
-		now:               now,
-		newId:             newId,
-		terminal:          NewRunTerminalWriter(runsRepo, now),
+		conversationsRepo:  conversationsRepo,
+		turnsRepo:          turnsRepo,
+		runsRepo:           runsRepo,
+		registry:           registry,
+		runner:             runner,
+		memory:             memory,
+		preferences:        preferences,
+		leaseTTL:           leaseTTL,
+		touchInterval:      touchInterval,
+		historyRounds:      historyRounds,
+		retentionWindow:    retentionWindow,
+		injectWindow:       injectWindow,
+		workingMemoryStore: workingMemoryStore,
+		owner:              owner,
+		now:                now,
+		newId:              newId,
+		terminal:           NewRunTerminalWriter(runsRepo, now),
 	}
 }
 
@@ -80,7 +87,7 @@ func (l *assistantLogic) Run(ctx context.Context, emit adapter.Emitter, userId i
 	conversationId := conv.ConversationId
 
 	now := l.now()
-	cutoff := now.Add(-l.retentionWindow)
+	injectCutoff := now.Add(-l.injectWindow)
 	if err = conv.Acquire(l.owner, now, l.leaseTTL); err != nil {
 		return err
 	}
@@ -92,6 +99,11 @@ func (l *assistantLogic) Run(ctx context.Context, emit adapter.Emitter, userId i
 		return errorx.ErrConversationBusy
 	}
 	defer l.releaseClaim(ctx, conversationId)
+
+	session, err := l.loadWorkingMemorySession(ctx, conversationId)
+	if err != nil {
+		return err
+	}
 
 	run := entity.NewAgentRun(l.newId(), conversationId, userId)
 	if err = l.runsRepo.UpsertAgentRun(ctx, run); err != nil {
@@ -107,6 +119,7 @@ func (l *assistantLogic) Run(ctx context.Context, emit adapter.Emitter, userId i
 		ConversationId: conversationId,
 		UserId:         userId,
 	})
+	genCtx = adapter.WithWorkingMemorySession(genCtx, session)
 
 	sink := NewEventSink(emit, run, l.readStatus(userId, run.RunId), cancel, l.now)
 	l.registry.Register(run.RunId, cancel)
@@ -121,20 +134,34 @@ func (l *assistantLogic) Run(ctx context.Context, emit adapter.Emitter, userId i
 		result *vo.RunResult
 		genErr error
 	)
-	history, err := l.loadHistory(genCtx, userId, cutoff)
+	history, err := l.loadHistory(genCtx, userId, injectCutoff)
 	if err != nil {
 		genErr = err
-	} else if turn, genErr = l.insertTurn(genCtx, userId, conversationId, message, cutoff); genErr == nil {
+	} else if turn, genErr = l.insertTurn(genCtx, userId, conversationId, message); genErr == nil {
 		input := &vo.RunInput{
-			History:     history,
-			MemoryBlock: l.recallMemory(genCtx, userId),
-			Message:     message,
+			History:       history,
+			MemoryBlock:   l.recallMemory(genCtx, userId),
+			WorkingMemory: session.WorkingMemory(),
+			Message:       message,
 		}
 		result, genErr = l.runner.AgentRun(genCtx, input, collector)
 	}
 
-	l.finalize(ctx, sink, run, turn, lost.Load(), genErr, collector.Text(), result)
+	l.finalize(ctx, sink, run, turn, session, lost.Load(), genErr, collector.Text(), result)
 	return nil
+}
+
+// loadWorkingMemorySession 加载会话工作记忆并构造本轮候选快照；存储未装配按能力关闭返回空快照，加载失败返回 ErrUnavailable
+func (l *assistantLogic) loadWorkingMemorySession(ctx context.Context, conversationId string) (*adapter.WorkingMemorySession, error) {
+	if l.workingMemoryStore == nil {
+		return adapter.NewWorkingMemorySession(nil, adapter.DefaultWorkingMemoryMaxIds), nil
+	}
+	initial, err := l.workingMemoryStore.Load(ctx, conversationId)
+	if err != nil {
+		logx.Errorf("加载会话 %s 工作记忆失败: %v", conversationId, err)
+		return nil, common.ErrUnavailable.Wrap(fmt.Errorf("加载会话 %s 工作记忆: %w", conversationId, err))
+	}
+	return adapter.NewWorkingMemorySession(initial, adapter.DefaultWorkingMemoryMaxIds), nil
 }
 
 // GetRun 按身份查询轮次，未命中由仓储返回 6003
@@ -257,7 +284,7 @@ func (l *assistantLogic) startLeaseTicker(ctx context.Context, conversationId st
 	return stop
 }
 
-// loadHistory 取留存窗口内最近若干轮问答对并还原为时间升序，未补写回答的轮次丢弃
+// loadHistory 取注入窗口内最近若干轮问答对并还原为时间升序，未补写回答的轮次丢弃
 func (l *assistantLogic) loadHistory(ctx context.Context, userId int64, cutoff time.Time) ([]*vo.MessagePair, error) {
 	list, err := l.turnsRepo.ListTurnByUser(ctx, userId, l.historyRounds, cutoff)
 	if err != nil {
@@ -269,13 +296,17 @@ func (l *assistantLogic) loadHistory(ctx context.Context, userId int64, cutoff t
 		if turn.Answer == "" {
 			continue
 		}
-		pairs = append(pairs, &vo.MessagePair{User: turn.Question, Assistant: turn.Answer})
+		pairs = append(pairs, &vo.MessagePair{
+			User:      turn.Question,
+			Assistant: turn.Answer,
+			CreatedAt: utils.FormatDateTime(turn.CreatedAt),
+		})
 	}
 	return pairs, nil
 }
 
-// insertTurn 落本轮提问并顺带软删除窗口外轮次，回答留待成功收口补写
-func (l *assistantLogic) insertTurn(ctx context.Context, userId int64, conversationId, question string, cutoff time.Time) (*entity.ConversationTurn, error) {
+// insertTurn 落本轮提问并顺带按两类窗口的较大下界软删除更早轮次，回答留待成功收口补写
+func (l *assistantLogic) insertTurn(ctx context.Context, userId int64, conversationId, question string) (*entity.ConversationTurn, error) {
 	turn := &entity.ConversationTurn{
 		TurnId:         l.newId(),
 		ConversationId: conversationId,
@@ -285,6 +316,7 @@ func (l *assistantLogic) insertTurn(ctx context.Context, userId int64, conversat
 	if err := l.turnsRepo.InsertTurn(ctx, turn); err != nil {
 		return nil, err
 	}
+	cutoff := l.now().Add(-max(l.injectWindow, l.retentionWindow))
 	if _, err := l.turnsRepo.DeleteTurnsBefore(ctx, userId, cutoff); err != nil {
 		logx.Errorf("清理用户 %d 窗口外轮次失败: %v", userId, err)
 	}
@@ -299,7 +331,8 @@ func (l *assistantLogic) updateTurnAnswer(ctx context.Context, turn *entity.Conv
 }
 
 // finalize 收口：按失权、取消、失败、成功四条路径落库并发唯一终态帧
-func (l *assistantLogic) finalize(ctx context.Context, sink *EventSink, run *entity.AgentRun, turn *entity.ConversationTurn, lost bool, genErr error, partial string, result *vo.RunResult) {
+func (l *assistantLogic) finalize(ctx context.Context, sink *EventSink, run *entity.AgentRun, turn *entity.ConversationTurn,
+	session *adapter.WorkingMemorySession, lost bool, genErr error, partial string, result *vo.RunResult) {
 	if lost {
 		l.finalizeLost(ctx, sink, run)
 		return
@@ -312,7 +345,7 @@ func (l *assistantLogic) finalize(ctx context.Context, sink *EventSink, run *ent
 		l.finalizeFailed(ctx, sink, run, partial, stepsOf(result), genErr)
 		return
 	}
-	l.finalizeFinished(ctx, sink, run, turn, partial, result)
+	l.finalizeFinished(ctx, sink, run, turn, session, partial, result)
 }
 
 // finalizeLost 失权收口：不写库，按读回状态发终态帧
@@ -353,8 +386,10 @@ func (l *assistantLogic) finalizeFailed(ctx context.Context, sink *EventSink, ru
 	emitTerminalFrame(writeCtx, sink, &vo.RunError{Code: runErrorInternalCode, Msg: runFailedMessage})
 }
 
-// finalizeFinished 成功收口：CAS 写终态、补写本轮回答并发 RUN_FINISHED；并发取消抢赢时改发 RUN_FINISHED(cancelled)
-func (l *assistantLogic) finalizeFinished(ctx context.Context, sink *EventSink, run *entity.AgentRun, turn *entity.ConversationTurn, partial string, result *vo.RunResult) {
+// finalizeFinished 成功收口：CAS 写终态、补写本轮回答、提交候选工作记忆并发 RUN_FINISHED；
+// 并发取消抢赢时不补写回答、不提交工作记忆，改发 RUN_FINISHED(cancelled)
+func (l *assistantLogic) finalizeFinished(ctx context.Context, sink *EventSink, run *entity.AgentRun, turn *entity.ConversationTurn,
+	session *adapter.WorkingMemorySession, partial string, result *vo.RunResult) {
 	writeCtx := context.WithoutCancel(ctx)
 	steps := stepsOf(result)
 	finalText := partial
@@ -364,8 +399,23 @@ func (l *assistantLogic) finalizeFinished(ctx context.Context, sink *EventSink, 
 	status, _ := l.terminal.Finish(writeCtx, run, finalText, steps)
 	if status == enum.RunStatusFinished {
 		l.updateTurnAnswer(writeCtx, turn, finalText)
+		l.commitWorkingMemory(writeCtx, run.ConversationId, session)
 	}
 	emitTerminalFrame(writeCtx, sink, &vo.RunFinished{RunId: run.RunId, ConversationId: run.ConversationId, Status: status})
+}
+
+// commitWorkingMemory 成功收口后提交候选工作记忆；不可提交、无检索或候选无变化时不写，失败只记日志
+func (l *assistantLogic) commitWorkingMemory(ctx context.Context, conversationId string, session *adapter.WorkingMemorySession) {
+	if session == nil || l.workingMemoryStore == nil {
+		return
+	}
+	candidate, ok := session.CommitCandidate(utils.FormatDateTime(l.now()))
+	if !ok {
+		return
+	}
+	if err := l.workingMemoryStore.Save(ctx, conversationId, candidate); err != nil {
+		logx.Errorf("提交会话 %s 工作记忆失败: %v", conversationId, err)
+	}
 }
 
 // recallMemory 读取本轮记忆注入块；记忆关闭或读取失败时为空块

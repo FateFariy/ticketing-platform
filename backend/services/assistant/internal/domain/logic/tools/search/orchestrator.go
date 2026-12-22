@@ -21,26 +21,28 @@ const (
 	defaultSearchMinResults int32 = 3  // 默认供给阈值
 )
 
-// SearchInput 检索推荐端口入参：模型可见条件保留原始文本，时间与金额由领域侧解析
+// SearchInput 检索推荐端口入参：字符串字段由工具层去除首尾空白，领域侧不重复 trim；时间与金额由领域侧解析
 type SearchInput struct {
-	ConversationId    string        // 会话 ID，用于读写生效规格基线
-	UserId            int64         // 用户 ID，用于加载行为信号与记忆偏好
-	Query             string        // 演出名或检索词等自由文本
-	City              string        // 城市名
-	Tags              []vo.TagInput // 标签条件
-	DateFrom          string        // 起始时间，支持绝对与相对表述
-	DateTo            string        // 截止时间，支持绝对与相对表述
-	PriceMax          string        // 单张预算上限，元，十进制字符串
-	ExcludeProgramIds []int64       // 相似推荐时排除的节目
+	ConversationId    string          // 会话 ID，保留供收口阶段提交工作记忆
+	UserId            int64           // 用户 ID，用于加载行为信号与记忆偏好
+	Query             string          // 演出名或检索词等自由文本
+	City              []string        // 城市名，可多个，任一命中即可
+	Tags              []*vo.TagFilter // 标签条件
+	DateFrom          string          // 起始时间，支持绝对与相对表述
+	DateTo            string          // 截止时间，支持绝对与相对表述
+	PriceMax          string          // 单张预算上限，元，十进制字符串
+	ExcludeProgramIds []int64         // 相似推荐时排除的节目
+	UnrestrictedKinds []enum.TagKind  // 本轮显式不限的标签维度
+	SimilarCardLimit  int             // 相似推荐最多返回条数，非正取默认值
 }
 
 // SearchOutput 检索推荐端口出参：领域事实，视图差异由工具层投影产生
 type SearchOutput struct {
-	Hits               []*vo.ProgramHit // 排序并截断后的命中
-	AppliedSpec        *vo.AppliedSpec  // 本轮生效条件
-	RankReasons        []*vo.RankReason // 排序解释，与命中同序
-	Relaxation         *vo.Relaxation   // 本轮供给调节结果
-	DroppedConstraints []enum.Slot      // 本轮被丢弃的约束槽位
+	Hits               []*vo.ProgramHit  // 排序并截断后的命中
+	WorkingMemory      *vo.WorkingMemory // 本轮工作记忆
+	RankReasons        []*vo.RankReason  // 排序解释，与命中同序
+	Relaxation         *vo.Relaxation    // 本轮供给调节结果
+	DroppedConstraints []enum.Slot       // 本轮被丢弃的约束槽位
 }
 
 // ProgramSearcher 检索能力契约：领域内部能力
@@ -69,9 +71,9 @@ type Orchestrator struct {
 var _ ProgramSearcher = (*Orchestrator)(nil)
 
 // NewOrchestrator 构造检索推荐编排者；关键依赖缺失属于装配期错误。
-// normalizer 为 nil 表示检索入口不解析标签与城市；searchLimit/maxLimit/minResults 非正时取默认值
+// normalizer 为 nil 表示不解析标签与城市；searchLimit/maxLimit/minResults 非正时取默认值
 func NewOrchestrator(query adapter.ProgramQueryClient, signals *SignalLoader,
-	baselines adapter.AppliedSpecStore, memory memory.PreferenceReader, normalizer adapter.TagNormalizer,
+	memory memory.PreferenceReader, normalizer adapter.TagNormalizer,
 	weights *RankWeights, now func() time.Time, dateWidenDays int, hotCities []string,
 	searchLimit, searchMaxLimit, minResults int32) *Orchestrator {
 	limit := searchLimit
@@ -92,7 +94,7 @@ func NewOrchestrator(query adapter.ProgramQueryClient, signals *SignalLoader,
 	return &Orchestrator{
 		query:          query,
 		signals:        signals,
-		specs:          NewSpecAssembler(baselines, memory, normalizer),
+		specs:          NewSpecAssembler(memory, normalizer),
 		weights:        weights,
 		dateWidenDays:  dateWidenDays,
 		hotCities:      hotCities,
@@ -106,8 +108,8 @@ func NewOrchestrator(query adapter.ProgramQueryClient, signals *SignalLoader,
 	}
 }
 
-// similarCardLimit 相似推荐最大返回条数
-const similarCardLimit = 5
+// defaultSimilarCardLimit 相似推荐默认返回条数
+const defaultSimilarCardLimit = 5
 
 // Search 执行检索：无锚点与解析失败均不阻断检索，产出领域结果
 func (m *Orchestrator) Search(ctx context.Context, in *SearchInput) (*SearchOutput, error) {
@@ -121,7 +123,7 @@ func (m *Orchestrator) Search(ctx context.Context, in *SearchInput) (*SearchOutp
 	signals := m.signals.Load(ctx, in.UserId)
 
 	if len(spec.ExcludeProgramIds) > 0 {
-		return m.similar(ctx, build, signals, now)
+		return m.similar(ctx, build, signals, now, in.SimilarCardLimit)
 	}
 
 	passed, relaxation, err := m.runSearch(ctx, spec, now, m.minResults)
@@ -136,8 +138,7 @@ func (m *Orchestrator) Search(ctx context.Context, in *SearchInput) (*SearchOutp
 	}
 	ranked, reasons := m.ranker.Rank(rankInput)
 	ranked, reasons = m.finalizeRanking(ranked, reasons, spec, relaxation)
-	m.specs.Save(ctx, in.ConversationId, spec, now)
-	return newOutput(ranked, reasons, relaxation, spec.ToApplied(now), build.Dropped), nil
+	return newOutput(ranked, reasons, relaxation, spec.ToWorkingMemory(now), build.Dropped), nil
 }
 
 // finalizeRanking 排序后处理：热门城市放宽时按本城优先稳定分组，再截断到本轮检索条数上界
@@ -147,32 +148,40 @@ func (m *Orchestrator) finalizeRanking(hits []*vo.ProgramHit, reasons []*vo.Rank
 	if slices.ContainsFunc(relaxation.Steps, func(step *vo.RelaxStep) bool {
 		return step.Dim == relaxHotCities
 	}) {
-		hits, reasons = groupMainCityFirst(hits, reasons, normalizeCity(spec.QueryCity()))
+		hits, reasons = groupMainCityFirst(hits, reasons, utils.Map(spec.QueryCities(), normalizeCity))
 	}
 	return utils.Limit(hits, m.searchLimit), utils.Limit(reasons, m.searchLimit)
 }
 
-// similar 相似推荐路径：先同艺人再同类型，排除当前节目并截断 5 条；不参与阈值翻倍与放宽
+// similar 相似推荐路径：先同艺人再同类型，排除当前节目并截断到上限；不参与阈值翻倍与放宽
 func (m *Orchestrator) similar(ctx context.Context, build *SpecBuildResult,
-	signals *BehaviorSignals, now time.Time) (*SearchOutput, error) {
+	signals *BehaviorSignals, now time.Time, cardLimit int) (*SearchOutput, error) {
 	spec := build.Spec
 	artistTags := spec.selectTags(enum.TagKindArtist, enum.TagPolarityInclude)
 	genreTags := spec.selectTags(enum.TagKindGenre, enum.TagPolarityInclude)
+
+	if cardLimit <= 0 {
+		cardLimit = defaultSimilarCardLimit
+	}
+	cardLimit = min(cardLimit, int(m.searchLimit))
 
 	var (
 		hits    []*vo.ProgramHit
 		reasons []*vo.RankReason
 	)
-	selected := make([]int64, 0, similarCardLimit)
+	selected := make([]int64, 0, cardLimit)
 	collect := func(phaseSpec *SearchSpec) error {
 		passed, _, err := m.runSearch(ctx, phaseSpec, now, 0)
 		if err != nil {
 			return err
 		}
 		ranked, phaseReasons := m.ranker.Rank(&RankInput{
-			Hits: passed, Spec: phaseSpec, Favorite: signals.Favorite, Watch: signals.Watch,
+			Hits:     passed,
+			Spec:     phaseSpec,
+			Favorite: signals.Favorite,
+			Watch:    signals.Watch,
 		})
-		phaseHits := utils.Limit(ranked, similarCardLimit-len(hits))
+		phaseHits := utils.Limit(ranked, cardLimit-len(hits))
 		phaseReasons = utils.Limit(phaseReasons, len(phaseHits))
 		hits = append(hits, phaseHits...)
 		reasons = append(reasons, phaseReasons...)
@@ -188,7 +197,7 @@ func (m *Orchestrator) similar(ctx context.Context, build *SpecBuildResult,
 			return nil, err
 		}
 	}
-	if len(hits) < similarCardLimit && len(genreTags) > 0 {
+	if len(hits) < cardLimit && len(genreTags) > 0 {
 		phaseSpec := spec.similarPhase(genreTags)
 		phaseSpec.ExcludeProgramIds = utils.AppendUnique(phaseSpec.ExcludeProgramIds, selected...)
 		if err := collect(phaseSpec); err != nil {
@@ -200,19 +209,16 @@ func (m *Orchestrator) similar(ctx context.Context, build *SpecBuildResult,
 			return nil, err
 		}
 	}
-	return newOutput(hits, reasons, metRelaxation(0), spec.ToApplied(now), build.Dropped), nil
+	return newOutput(hits, reasons, metRelaxation(0), spec.ToWorkingMemory(now), build.Dropped), nil
 }
 
 // runSearch 下推检索并按阈值判定供给：低于阈值先翻倍重查到上限，仍不足才逐级放宽；
 // minResults 为 0 表示不参与阈值调节（相似推荐），只按原条件检索一次
 func (m *Orchestrator) runSearch(ctx context.Context, spec *SearchSpec, now time.Time,
 	minResults int32) ([]*vo.ProgramHit, *vo.Relaxation, error) {
-	plan := &SearchPlan{Spec: spec, PageSize: m.searchLimit}
-	if city := spec.QueryCity(); city != "" {
-		plan.QueryCities = []string{city}
-	}
+	plan := &SearchPlan{Spec: spec, QueryCities: spec.QueryCities(), PageSize: m.searchLimit}
 	allowed := plan.allowedCities()
-	hits, err := m.query.SearchPrograms(ctx, buildProgramQuery(spec, spec.QueryCity(), m.searchLimit))
+	hits, _, err := queryCities(ctx, m.query, spec, plan.QueryCities, m.searchLimit)
 	if err != nil {
 		return nil, nil, fmt.Errorf("检索节目: %w", err)
 	}
@@ -223,7 +229,7 @@ func (m *Orchestrator) runSearch(ctx context.Context, spec *SearchSpec, now time
 	}
 	doubled := min(m.searchLimit*2, m.searchMaxLimit)
 	if doubled > m.searchLimit {
-		retry, retryErr := m.query.SearchPrograms(ctx, buildProgramQuery(spec, spec.QueryCity(), doubled))
+		retry, _, retryErr := queryCities(ctx, m.query, spec, plan.QueryCities, doubled)
 		if retryErr != nil {
 			logx.Errorf("assistant 翻倍重查失败，按首次结果继续: %v", retryErr)
 		} else {
@@ -248,10 +254,10 @@ func metRelaxation(threshold int32) *vo.Relaxation {
 }
 
 func newOutput(hits []*vo.ProgramHit, reasons []*vo.RankReason,
-	relaxation *vo.Relaxation, applied *vo.AppliedSpec, dropped []enum.Slot) *SearchOutput {
+	relaxation *vo.Relaxation, workingMemory *vo.WorkingMemory, dropped []enum.Slot) *SearchOutput {
 	return &SearchOutput{
 		Hits:               hits,
-		AppliedSpec:        applied,
+		WorkingMemory:      workingMemory,
 		RankReasons:        reasons,
 		Relaxation:         relaxation,
 		DroppedConstraints: dropped,

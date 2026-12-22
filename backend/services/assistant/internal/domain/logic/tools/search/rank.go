@@ -154,14 +154,14 @@ func (r *Ranker) relevance(hit *vo.ProgramHit, spec *SearchSpec) common.Decimal 
 	if spec == nil {
 		return rankSignalZero
 	}
-	query := strings.TrimSpace(spec.Query)
+	query := spec.Query
 	if query == "" {
 		return rankSignalZero
 	}
 	if utils.ContainsEqualFold(hit.Artists, query) {
 		return rankSignalOne
 	}
-	if strings.EqualFold(strings.TrimSpace(hit.Name), query) {
+	if strings.EqualFold(hit.Name, query) {
 		return rankSignalOne
 	}
 	if utils.ContainsFold(hit.Name, query) {
@@ -220,7 +220,7 @@ func (r *Ranker) preference(hit *vo.ProgramHit, spec *SearchSpec) common.Decimal
 }
 
 // tagMatched 按标签维度与内部匹配值判定节目是否命中该标签
-func (r *Ranker) tagMatched(hit *vo.ProgramHit, tag vo.TagCondition) bool {
+func (r *Ranker) tagMatched(hit *vo.ProgramHit, tag *vo.TagCondition) bool {
 	value := tag.Match()
 	switch tag.Kind {
 	case enum.TagKindArtist:
@@ -342,14 +342,14 @@ func rankIntersectFold(left, right []string) bool {
 	})
 }
 
-// groupMainCityFirst 保持入参相对顺序，把城市等于主城的节目前置；理由与节目同序重排
-func groupMainCityFirst(hits []*vo.ProgramHit, reasons []*vo.RankReason, mainCity string) ([]*vo.ProgramHit, []*vo.RankReason) {
+// groupMainCityFirst 保持入参相对顺序，把城市命中任一用户城市的节目前置；理由与节目同序重排
+func groupMainCityFirst(hits []*vo.ProgramHit, reasons []*vo.RankReason, mainCities []string) ([]*vo.ProgramHit, []*vo.RankReason) {
 	mainHits := make([]*vo.ProgramHit, 0, len(hits))
 	otherHits := make([]*vo.ProgramHit, 0, len(hits))
 	mainReasons := make([]*vo.RankReason, 0, len(reasons))
 	otherReasons := make([]*vo.RankReason, 0, len(reasons))
 	for i, hit := range hits {
-		if normalizeCity(hit.City) == mainCity {
+		if utils.ContainsEqualFold(mainCities, hit.City) {
 			mainHits = append(mainHits, hit)
 			mainReasons = append(mainReasons, reasons[i])
 		} else {

@@ -21,8 +21,8 @@ const (
 	relaxHotCities       = "hot_cities"       // 扩展到热门城市池
 )
 
-// maxHotCities 热门城市池参与单次检索的城市数上限
-const maxHotCities = 8
+// MaxQueryCities 单次检索参与的城市数上限，用户城市与热门城市放宽共用
+const MaxQueryCities = 8
 
 // SearchPlan 放宽过程中的检索计划：后一步基于前一步的规格与查询城市集合
 type SearchPlan struct {
@@ -33,7 +33,7 @@ type SearchPlan struct {
 
 // allowedCities 返回本地可见城市集合：未指定城市时返回 nil，指定城市时取当前查询城市集合
 func (p *SearchPlan) allowedCities() []string {
-	if p.Spec.QueryCity() == "" {
+	if len(p.Spec.QueryCities()) == 0 {
 		return nil
 	}
 	return slices.Clone(p.QueryCities)
@@ -53,7 +53,7 @@ type Relaxer struct {
 	hotCities     []string // 热门城市池，已归一并封顶
 }
 
-// NewRelaxer 构造放宽器；日期扩展天数小于 0 时按 0 处理，热门城市去空白、忽略空值并截取前 maxHotCities 个
+// NewRelaxer 构造放宽器；日期扩展天数小于 0 时按 0 处理，热门城市去空白、忽略空值并截取前 MaxQueryCities 个
 func NewRelaxer(dateWidenDays int, hotCities []string) *Relaxer {
 	return &Relaxer{dateWidenDays: max(dateWidenDays, 0), hotCities: normalizeHotCities(hotCities)}
 }
@@ -136,13 +136,19 @@ func newRelaxStep(dim string, before, after int, plan *SearchPlan) *vo.RelaxStep
 
 // queryPlan 按本次查询城市集合检索：单城失败直接返回错误，多城失败跳过该城市，全部失败时 applied 为 false
 func (r *Relaxer) queryPlan(ctx context.Context, query adapter.ProgramQueryClient,
-	plan *SearchPlan) (hits []*vo.ProgramHit, applied bool, err error) {
-	if len(plan.QueryCities) <= 1 {
+	plan *SearchPlan) ([]*vo.ProgramHit, bool, error) {
+	return queryCities(ctx, query, plan.Spec, plan.QueryCities, plan.PageSize)
+}
+
+// queryCities 逐城下推单城检索并按节目 ID 去重合并：单城直接返回错误，多城失败跳过该城，全部失败时 applied 为 false
+func queryCities(ctx context.Context, query adapter.ProgramQueryClient, spec *SearchSpec,
+	cities []string, pageSize int32) (hits []*vo.ProgramHit, applied bool, err error) {
+	if len(cities) <= 1 {
 		city := ""
-		if len(plan.QueryCities) == 1 {
-			city = plan.QueryCities[0]
+		if len(cities) == 1 {
+			city = cities[0]
 		}
-		hits, err = query.SearchPrograms(ctx, buildProgramQuery(plan.Spec, city, plan.PageSize))
+		hits, err = query.SearchPrograms(ctx, buildProgramQuery(spec, city, pageSize))
 		return hits, err == nil, err
 	}
 
@@ -150,15 +156,15 @@ func (r *Relaxer) queryPlan(ctx context.Context, query adapter.ProgramQueryClien
 		hits []*vo.ProgramHit
 		ok   bool
 	}
-	results := make([]cityResult, len(plan.QueryCities))
+	results := make([]cityResult, len(cities))
 	var wg sync.WaitGroup
-	for i, city := range plan.QueryCities {
+	for i, city := range cities {
 		wg.Add(1)
 		go func(i int, city string) {
 			defer wg.Done()
-			cityHits, cityErr := query.SearchPrograms(ctx, buildProgramQuery(plan.Spec, city, plan.PageSize))
+			cityHits, cityErr := query.SearchPrograms(ctx, buildProgramQuery(spec, city, pageSize))
 			if cityErr != nil {
-				logx.Errorf("assistant 热门城市检索 %s 失败: %v", city, cityErr)
+				logx.Errorf("assistant 城市检索 %s 失败: %v", city, cityErr)
 				return
 			}
 			results[i] = cityResult{hits: cityHits, ok: true}
@@ -209,32 +215,32 @@ func (r *Relaxer) applyRelaxGenrePreference(plan *SearchPlan) bool {
 	if !hasIncludeKind(plan.Spec.Tags, enum.TagKindGenre) {
 		return false
 	}
-	plan.Spec.Tags = slices.DeleteFunc(plan.Spec.Tags, func(tag vo.TagCondition) bool {
+	plan.Spec.Tags = slices.DeleteFunc(plan.Spec.Tags, func(tag *vo.TagCondition) bool {
 		return tag.Kind == enum.TagKindGenre && tag.Polarity == enum.TagPolarityInclude
 	})
 	return true
 }
 
-// applyRelaxHotCities 把检索城市扩展到热门城市池；池为空时不适用
+// applyRelaxHotCities 把检索城市扩展到热门城市池；用户城市在前，总数封顶 MaxQueryCities
 func (r *Relaxer) applyRelaxHotCities(plan *SearchPlan) bool {
 	if len(r.hotCities) == 0 {
 		return false
 	}
-	cities := append(plan.QueryCities, r.hotCities...)
-	plan.QueryCities = utils.Distinct(cities)
+	cities := append(slices.Clone(plan.QueryCities), r.hotCities...)
+	plan.QueryCities = utils.Limit(utils.Distinct(cities), MaxQueryCities)
 	return true
 }
 
-// normalizeHotCities 归一热门城市池：去首尾空白、忽略空值，最多保留 maxHotCities 个
+// normalizeHotCities 归一热门城市池：去首尾空白、忽略空值，最多保留 MaxQueryCities 个
 func normalizeHotCities(cities []string) []string {
-	out := make([]string, 0, min(len(cities), maxHotCities))
+	out := make([]string, 0, min(len(cities), MaxQueryCities))
 	for _, city := range cities {
 		value := strings.TrimSpace(city)
 		if value == "" {
 			continue
 		}
 		out = append(out, value)
-		if len(out) >= maxHotCities {
+		if len(out) >= MaxQueryCities {
 			break
 		}
 	}
@@ -261,8 +267,8 @@ func buildProgramQuery(spec *SearchSpec, city string, pageSize int32) *vo.Progra
 }
 
 // includeTags 过滤出正向标签，排除标签只在本地过滤；艺人的记忆偏好只参与排序，不下推为检索条件
-func includeTags(tags []vo.TagCondition) []vo.TagCondition {
-	return utils.Filter(tags, func(tag vo.TagCondition) bool {
+func includeTags(tags []*vo.TagCondition) []*vo.TagCondition {
+	return utils.Filter(tags, func(tag *vo.TagCondition) bool {
 		return tag.Polarity == enum.TagPolarityInclude && (tag.Kind != enum.TagKindArtist || tag.Source != enum.TagSourceMemory)
 	})
 }
@@ -275,8 +281,8 @@ func excludeHits(hits []*vo.ProgramHit, programIds []int64) []*vo.ProgramHit {
 }
 
 // hasIncludeKind 判断标签集合中是否存在指定维度的正向标签
-func hasIncludeKind(tags []vo.TagCondition, kind enum.TagKind) bool {
-	return slices.ContainsFunc(tags, func(tag vo.TagCondition) bool {
+func hasIncludeKind(tags []*vo.TagCondition, kind enum.TagKind) bool {
+	return slices.ContainsFunc(tags, func(tag *vo.TagCondition) bool {
 		return tag.Kind == kind && tag.Polarity == enum.TagPolarityInclude
 	})
 }

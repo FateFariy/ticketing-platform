@@ -12,10 +12,10 @@ import (
 // runSearchTestSpec 构造只带城市与类型正向标签的规格，用于阈值供给分支
 func runSearchTestSpec() *SearchSpec {
 	return &SearchSpec{
-		City: "上海",
-		Tags: []vo.TagCondition{{
-			TagInput: vo.TagInput{Kind: enum.TagKindGenre, Value: "话剧", Polarity: enum.TagPolarityInclude},
-			Source:   enum.TagSourceConversation,
+		City: []string{"上海"},
+		Tags: []*vo.TagCondition{{
+			TagFilter: vo.TagFilter{Kind: enum.TagKindGenre, Value: "话剧", Polarity: enum.TagPolarityInclude},
+			Source:    enum.TagSourceConversation,
 		}},
 	}
 }
@@ -126,7 +126,7 @@ func TestOrchestrator_CityMatchPushdown(t *testing.T) {
 		searchMaxLimit: 50,
 		minResults:     3,
 	}
-	spec := &SearchSpec{City: "上海市", CityMatch: "上海"}
+	spec := &SearchSpec{City: []string{"上海市"}, CityMatch: []string{"上海"}}
 
 	passed, _, err := orchestrator.runSearch(context.Background(), spec, relaxTestNow, 3)
 	if err != nil {
@@ -139,5 +139,43 @@ func TestOrchestrator_CityMatchPushdown(t *testing.T) {
 	// 允许城市同样取规范值，命中城市为「上海」的节目应保留
 	if len(passed) != 3 {
 		t.Fatalf("城市匹配值未用于本地过滤: got %d", len(passed))
+	}
+}
+
+// TestOrchestrator_MultipleCitiesPushdown 断言多城分别下推检索、按节目 ID 去重合并，本地允许城市包含全部用户城市
+func TestOrchestrator_MultipleCitiesPushdown(t *testing.T) {
+	query := &relaxFakeQuery{respond: func(q *vo.ProgramQuery) ([]*vo.ProgramHit, error) {
+		if q.City == "上海" {
+			return relaxHits(1, 2), nil
+		}
+		hits := relaxHits(2, 3)
+		for _, hit := range hits {
+			hit.City = "北京"
+		}
+		return hits, nil
+	}}
+	orchestrator := &Orchestrator{
+		query:          query,
+		filter:         NewConstraintFilter(),
+		relaxer:        NewRelaxer(0, nil),
+		searchLimit:    20,
+		searchMaxLimit: 50,
+	}
+	spec := &SearchSpec{City: []string{"上海", "北京"}}
+	passed, _, err := orchestrator.runSearch(context.Background(), spec, relaxTestNow, 0)
+	if err != nil {
+		t.Fatalf("检索失败: %v", err)
+	}
+	calls := query.calls()
+	queried := make([]string, 0, len(calls))
+	for _, call := range calls {
+		queried = append(queried, call.City)
+	}
+	slices.Sort(queried)
+	if !slices.Equal(queried, []string{"上海", "北京"}) {
+		t.Fatalf("应按每个城市分别下推检索: %v", queried)
+	}
+	if len(passed) != 3 {
+		t.Fatalf("多城结果应去重合并并通过本地城市过滤: got %d", len(passed))
 	}
 }

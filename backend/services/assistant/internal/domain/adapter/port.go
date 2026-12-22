@@ -52,11 +52,11 @@ type WatchSignalSource interface {
 	Load(ctx context.Context, userId int64) (*vo.WatchSignals, error)
 }
 
-// AppliedSpecStore 生效规格的会话级缓存，读写失败只记日志不阻断检索
-type AppliedSpecStore interface {
-	// Load 读取会话的生效规格，未命中或解析失败返回 nil
-	Load(ctx context.Context, conversationId string) *vo.AppliedSpec
+// WorkingMemoryStore 会话级工作记忆缓存，读写失败返回 error 由调用方决定处理
+type WorkingMemoryStore interface {
+	// Load 读取会话的工作记忆：未命中返回 (nil, nil)，读取或解析失败返回 error
+	Load(ctx context.Context, conversationId string) (*vo.WorkingMemory, error)
 
-	// Save 写入会话的生效规格
-	Save(ctx context.Context, conversationId string, spec *vo.AppliedSpec)
+	// Save 写入会话的工作记忆：序列化或写入失败返回 error
+	Save(ctx context.Context, conversationId string, memory *vo.WorkingMemory) error
 }

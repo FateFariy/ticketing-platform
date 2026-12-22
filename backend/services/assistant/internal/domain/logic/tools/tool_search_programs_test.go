@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -44,23 +46,6 @@ func (f *toolFakeQuery) GetProgramDetail(_ context.Context, _ int64) (*vo.Progra
 	return nil, nil
 }
 
-// toolFakeBaseline 生效规格缓存替身
-type toolFakeBaseline struct {
-	data  map[string]*vo.AppliedSpec
-	saved int
-}
-
-var _ adapter.AppliedSpecStore = (*toolFakeBaseline)(nil)
-
-func (f *toolFakeBaseline) Load(_ context.Context, conversationId string) *vo.AppliedSpec {
-	return f.data[conversationId]
-}
-
-func (f *toolFakeBaseline) Save(_ context.Context, conversationId string, spec *vo.AppliedSpec) {
-	f.saved++
-	f.data[conversationId] = spec
-}
-
 // toolTestWeights 与默认配置一致的七项权重
 func toolTestWeights() *search.RankWeights {
 	return &search.RankWeights{
@@ -76,13 +61,11 @@ func toolTestWeights() *search.RankWeights {
 
 // newOrchestratorForTest 组装检索推荐编排者；reader 为记忆读取端口替身
 func newOrchestratorForTest(t *testing.T, query adapter.ProgramQueryClient, hotCities []string,
-	reader memory.PreferenceReader) (*search.Orchestrator, *toolFakeBaseline) {
+	reader memory.PreferenceReader) *search.Orchestrator {
 	t.Helper()
-	baseline := &toolFakeBaseline{data: make(map[string]*vo.AppliedSpec)}
-	orchestrator := search.NewOrchestrator(
+	return search.NewOrchestrator(
 		query,
 		search.NewSignalLoader(nil, nil, 0),
-		baseline,
 		reader,
 		nil,
 		toolTestWeights(),
@@ -93,22 +76,18 @@ func newOrchestratorForTest(t *testing.T, query adapter.ProgramQueryClient, hotC
 		50,
 		3,
 	)
-	return orchestrator, baseline
 }
 
 // newToolForTest 组装检索工具，hotCities 为热门城市池配置
-func newToolForTest(t *testing.T, query adapter.ProgramQueryClient, hotCities []string) (*SearchProgramsTool, *toolFakeBaseline) {
-	orchestrator, baseline := newOrchestratorForTest(t, query, hotCities, nil)
-	tool := NewSearchProgramsTool(orchestrator)
-	return tool, baseline
+func newToolForTest(t *testing.T, query adapter.ProgramQueryClient, hotCities []string) *SearchProgramsTool {
+	return NewSearchProgramsTool(newOrchestratorForTest(t, query, hotCities, nil))
 }
 
 // newToolWithMemoryForTest 组装带记忆读取端口的检索工具
 func newToolWithMemoryForTest(t *testing.T, query adapter.ProgramQueryClient,
-	reader memory.PreferenceReader) (*SearchProgramsTool, *toolFakeBaseline) {
+	reader memory.PreferenceReader) *SearchProgramsTool {
 	t.Helper()
-	orchestrator, baseline := newOrchestratorForTest(t, query, nil, reader)
-	return NewSearchProgramsTool(orchestrator), baseline
+	return NewSearchProgramsTool(newOrchestratorForTest(t, query, nil, reader))
 }
 
 // toolTestCtx 注入会话上下文
@@ -151,10 +130,100 @@ func toolTestRespond(_ *vo.ProgramQuery) ([]*vo.ProgramHit, error) {
 	return []*vo.ProgramHit{toolHit(1, []string{"话剧"}, nil)}, nil
 }
 
-// TestSearchPrograms_NoAnchorStillSearches 验证无锚点不阻断检索、产出双视图并写基线
+// TestSearchPrograms_TrimsInputWhitespace 验证模型入参各字符串字段在工具层去除首尾空白，领域侧收到规范值
+func TestSearchPrograms_TrimsInputWhitespace(t *testing.T) {
+	tests := []struct {
+		name  string
+		in    *SearchProgramsInput
+		check func(t *testing.T, spec vo.WorkingMemorySpec)
+	}{
+		{
+			name: "query",
+			in:   &SearchProgramsInput{Query: "  演唱会  "},
+			check: func(t *testing.T, spec vo.WorkingMemorySpec) {
+				if spec.Query != "演唱会" {
+					t.Fatalf("query 应去除首尾空白: %q", spec.Query)
+				}
+			},
+		},
+		{
+			name: "city",
+			in:   &SearchProgramsInput{City: []string{"  上海  "}},
+			check: func(t *testing.T, spec vo.WorkingMemorySpec) {
+				if len(spec.City) != 1 || spec.City[0] != "上海" {
+					t.Fatalf("city 应去除首尾空白: %v", spec.City)
+				}
+			},
+		},
+		{
+			name: "tags",
+			in: &SearchProgramsInput{Tags: []TagInput{
+				{Kind: enum.TagKindGenre, Value: "  悬疑剧  ", Polarity: enum.TagPolarityInclude},
+			}},
+			check: func(t *testing.T, spec vo.WorkingMemorySpec) {
+				if len(spec.Tags) != 1 || spec.Tags[0].Value != "悬疑剧" {
+					t.Fatalf("标签取值应去除首尾空白: %+v", spec.Tags)
+				}
+			},
+		},
+		{
+			name: "dateFrom",
+			in:   &SearchProgramsInput{DateFrom: "  2026-07-04  "},
+			check: func(t *testing.T, spec vo.WorkingMemorySpec) {
+				if spec.DateFrom != "2026-07-04 00:00:00" {
+					t.Fatalf("dateFrom 应去除首尾空白后解析: %q", spec.DateFrom)
+				}
+			},
+		},
+		{
+			name: "dateTo",
+			in:   &SearchProgramsInput{DateTo: "  2026-07-05  "},
+			check: func(t *testing.T, spec vo.WorkingMemorySpec) {
+				if spec.DateTo != "2026-07-05 23:59:59" {
+					t.Fatalf("dateTo 应去除首尾空白后解析: %q", spec.DateTo)
+				}
+			},
+		},
+		{
+			name: "priceMax",
+			in:   &SearchProgramsInput{PriceMax: "  500  "},
+			check: func(t *testing.T, spec vo.WorkingMemorySpec) {
+				if spec.PriceMax != "500" {
+					t.Fatalf("priceMax 应去除首尾空白后解析: %q", spec.PriceMax)
+				}
+			},
+		},
+		{
+			name: "unrestrictedKinds",
+			in:   &SearchProgramsInput{UnrestrictedKinds: []string{"  genre  "}},
+			check: func(t *testing.T, spec vo.WorkingMemorySpec) {
+				if len(spec.UnrestrictedKinds) != 1 || spec.UnrestrictedKinds[0] != enum.TagKindGenre {
+					t.Fatalf("unrestrictedKinds 应去除首尾空白: %+v", spec.UnrestrictedKinds)
+				}
+			},
+		},
+	}
+	for _, testCase := range tests {
+		t.Run(testCase.name, func(t *testing.T) {
+			query := &toolFakeQuery{respond: toolTestRespond}
+			tool := newToolForTest(t, query, nil)
+			out, err := tool.Invoke(toolTestCtx(), testCase.in)
+			if err != nil {
+				t.Fatalf("检索失败: %v", err)
+			}
+			wm := searchPayload(t, out).WorkingMemory
+			if wm == nil {
+				t.Fatalf("应产出工作记忆")
+			}
+			testCase.check(t, wm.Spec)
+		})
+	}
+}
+
+// TestSearchPrograms_NoAnchorStillSearches 验证无锚点不阻断检索并产出双视图
 func TestSearchPrograms_NoAnchorStillSearches(t *testing.T) {
 	query := &toolFakeQuery{respond: toolTestRespond}
-	tool, baseline := newToolForTest(t, query, nil)
+	tool := newToolForTest(t, query, nil)
 
 	out, err := tool.Invoke(toolTestCtx(), &SearchProgramsInput{})
 	if err != nil {
@@ -164,14 +233,11 @@ func TestSearchPrograms_NoAnchorStillSearches(t *testing.T) {
 		t.Fatalf("无锚点仍必须发起检索")
 	}
 	result := searchPayload(t, out)
-	if len(result.ProgramCards) == 0 || result.AppliedSpec == nil {
+	if len(result.ProgramCards) == 0 || result.WorkingMemory == nil {
 		t.Fatalf("应产出节目卡与生效规格: %+v", result)
 	}
 	if len(result.DroppedConstraints) != 0 {
 		t.Fatalf("无锚点不应丢弃任何约束: %+v", result.DroppedConstraints)
-	}
-	if baseline.saved != 1 {
-		t.Fatalf("实际检索后必须写基线，实际 %d 次", baseline.saved)
 	}
 	for _, forbidden := range []string{"needClarify", "missingSlots", "askQuestions"} {
 		if strings.Contains(out.ModelView, forbidden) {
@@ -183,7 +249,7 @@ func TestSearchPrograms_NoAnchorStillSearches(t *testing.T) {
 // TestSearchPrograms_PushdownPriceMax 验证预算上限随检索入参下推
 func TestSearchPrograms_PushdownPriceMax(t *testing.T) {
 	query := &toolFakeQuery{respond: toolTestRespond}
-	tool, _ := newToolForTest(t, query, nil)
+	tool := newToolForTest(t, query, nil)
 
 	if _, err := tool.Invoke(toolTestCtx(), &SearchProgramsInput{PriceMax: "500"}); err != nil {
 		t.Fatalf("检索失败: %v", err)
@@ -210,11 +276,11 @@ func TestSearchPrograms_RelaxationSteps(t *testing.T) {
 		}
 		return []*vo.ProgramHit{toolHit(2, nil, nil), toolHit(3, nil, nil), toolHit(4, nil, nil)}, nil
 	}}
-	tool, _ := newToolForTest(t, query, []string{"苏州"})
+	tool := newToolForTest(t, query, []string{"苏州"})
 
 	in := &SearchProgramsInput{
-		City: "上海",
-		Tags: []vo.TagInput{{Kind: enum.TagKindGenre, Value: "悬疑", Polarity: enum.TagPolarityInclude}},
+		City: []string{"上海"},
+		Tags: []TagInput{{Kind: enum.TagKindGenre, Value: "悬疑", Polarity: enum.TagPolarityInclude}},
 	}
 	out, err := tool.Invoke(toolTestCtx(), in)
 	if err != nil {
@@ -243,9 +309,9 @@ func TestSearchPrograms_RelaxationSteps(t *testing.T) {
 // TestSearchPrograms_ExcludeOnlyStillSearches 验证只有排除标签也发起检索
 func TestSearchPrograms_ExcludeOnlyStillSearches(t *testing.T) {
 	query := &toolFakeQuery{respond: toolTestRespond}
-	tool, _ := newToolForTest(t, query, nil)
+	tool := newToolForTest(t, query, nil)
 
-	in := &SearchProgramsInput{Tags: []vo.TagInput{
+	in := &SearchProgramsInput{Tags: []TagInput{
 		{Kind: enum.TagKindGenre, Value: "恐怖", Polarity: enum.TagPolarityExclude},
 	}}
 	if _, err := tool.Invoke(toolTestCtx(), in); err != nil {
@@ -259,7 +325,7 @@ func TestSearchPrograms_ExcludeOnlyStillSearches(t *testing.T) {
 // TestSearchPrograms_UnparseableTimeDegrades 验证时间解析失败丢弃约束、检索必达且双视图一致
 func TestSearchPrograms_UnparseableTimeDegrades(t *testing.T) {
 	query := &toolFakeQuery{respond: toolTestRespond}
-	tool, baseline := newToolForTest(t, query, nil)
+	tool := newToolForTest(t, query, nil)
 
 	out, err := tool.Invoke(toolTestCtx(), &SearchProgramsInput{DateFrom: "下下周末"})
 	if err != nil {
@@ -276,33 +342,8 @@ func TestSearchPrograms_UnparseableTimeDegrades(t *testing.T) {
 		t.Fatalf("模型视图应含 time_pref: %s", out.ModelView)
 	}
 	result := searchPayload(t, out)
-	if result.AppliedSpec == nil || result.AppliedSpec.Spec.DateFrom != "" || result.AppliedSpec.Spec.DateTo != "" {
-		t.Fatalf("丢弃的时间窗不得进入生效规格: %+v", result.AppliedSpec)
-	}
-	if baseline.data["conv-1"] == nil || baseline.data["conv-1"].Spec.DateFrom != "" {
-		t.Fatalf("丢弃的约束不得写基线: %+v", baseline.data["conv-1"])
-	}
-}
-
-// TestSearchPrograms_DroppedNotInherited 验证被丢弃的约束不进入下一轮基线
-func TestSearchPrograms_DroppedNotInherited(t *testing.T) {
-	query := &toolFakeQuery{respond: toolTestRespond}
-	tool, _ := newToolForTest(t, query, nil)
-	ctx := toolTestCtx()
-
-	if _, err := tool.Invoke(ctx, &SearchProgramsInput{DateFrom: "下下周末"}); err != nil {
-		t.Fatalf("首轮检索失败: %v", err)
-	}
-	out, err := tool.Invoke(ctx, &SearchProgramsInput{City: "上海"})
-	if err != nil {
-		t.Fatalf("次轮检索失败: %v", err)
-	}
-	result := searchPayload(t, out)
-	if len(result.DroppedConstraints) != 0 {
-		t.Fatalf("次轮不应继承上轮被丢弃的约束: %+v", result.DroppedConstraints)
-	}
-	if result.AppliedSpec.Spec.DateFrom != "" || result.AppliedSpec.Spec.DateTo != "" {
-		t.Fatalf("次轮生效规格不得凭空出现时间窗: %+v", result.AppliedSpec)
+	if result.WorkingMemory == nil || result.WorkingMemory.Spec.DateFrom != "" || result.WorkingMemory.Spec.DateTo != "" {
+		t.Fatalf("丢弃的时间窗不得进入生效规格: %+v", result.WorkingMemory)
 	}
 }
 
@@ -314,9 +355,9 @@ func TestSearchPrograms_DoublingRetry(t *testing.T) {
 		}
 		return []*vo.ProgramHit{toolSoldOutHit(2), toolSoldOutHit(3)}, nil
 	}}
-	tool, baseline := newToolForTest(t, query, nil)
+	tool := newToolForTest(t, query, nil)
 
-	out, err := tool.Invoke(toolTestCtx(), &SearchProgramsInput{City: "上海"})
+	out, err := tool.Invoke(toolTestCtx(), &SearchProgramsInput{City: []string{"上海"}})
 	if err != nil {
 		t.Fatalf("检索失败: %v", err)
 	}
@@ -330,9 +371,6 @@ func TestSearchPrograms_DoublingRetry(t *testing.T) {
 	if result.Relaxation == nil || result.Relaxation.Outcome != vo.RelaxOutcomeNoRelaxableDimension {
 		t.Fatalf("翻倍后仍不足且无可用维度时应记录 no_relaxable_dimension: %+v", result.Relaxation)
 	}
-	if baseline.saved != 1 || baseline.data["conv-1"] == nil {
-		t.Fatalf("实际检索后必须写基线")
-	}
 }
 
 // TestSearchPrograms_BelowThresholdDoublesAndReturns 验证低于阈值先翻倍重查，无可用放宽维度时按原结果返回
@@ -340,9 +378,9 @@ func TestSearchPrograms_BelowThresholdDoublesAndReturns(t *testing.T) {
 	query := &toolFakeQuery{respond: func(_ *vo.ProgramQuery) ([]*vo.ProgramHit, error) {
 		return []*vo.ProgramHit{toolHit(1, []string{"话剧"}, nil), toolHit(2, []string{"话剧"}, nil)}, nil
 	}}
-	tool, _ := newToolForTest(t, query, nil)
+	tool := newToolForTest(t, query, nil)
 
-	out, err := tool.Invoke(toolTestCtx(), &SearchProgramsInput{City: "上海"})
+	out, err := tool.Invoke(toolTestCtx(), &SearchProgramsInput{City: []string{"上海"}})
 	if err != nil {
 		t.Fatalf("检索失败: %v", err)
 	}
@@ -371,9 +409,9 @@ func TestSearchPrograms_ViewSeparation(t *testing.T) {
 		}
 		return hits, nil
 	}}
-	tool, _ := newToolForTest(t, query, nil)
+	tool := newToolForTest(t, query, nil)
 
-	out, err := tool.Invoke(toolTestCtx(), &SearchProgramsInput{City: "上海"})
+	out, err := tool.Invoke(toolTestCtx(), &SearchProgramsInput{City: []string{"上海"}})
 	if err != nil {
 		t.Fatalf("检索失败: %v", err)
 	}
@@ -414,7 +452,7 @@ func TestSearchPrograms_ViewSeparation(t *testing.T) {
 			t.Fatalf("第 %d 张模型卡与事件卡共享字段不一致: %+v vs %+v", i, card, shared)
 		}
 	}
-	for _, forbidden := range []string{"filteredOut", "appliedSpec", "rankReasons", "score", "availability", "recommendReasons"} {
+	for _, forbidden := range []string{"filteredOut", "workingMemory", "rankReasons", "score", "availability", "recommendReasons"} {
 		if strings.Contains(out.ModelView, forbidden) {
 			t.Fatalf("模型视图不应包含 %s", forbidden)
 		}
@@ -456,7 +494,7 @@ func TestBuildOutput_DualViews(t *testing.T) {
 				RankReasons:        []*vo.RankReason{testCase.reason},
 				Relaxation:         &vo.Relaxation{Steps: []*vo.RelaxStep{}},
 				DroppedConstraints: []enum.Slot{},
-			})
+			}, nil, false)
 			if err != nil {
 				t.Fatalf("构造双视图失败: %v", err)
 			}
@@ -525,6 +563,42 @@ func TestBuildOutput_DualViews(t *testing.T) {
 	}
 }
 
+// TestSearchPrograms_SimilarCardLimit 验证相似推荐条数：自定义生效、非正取默认 5、超上界按检索条数封顶
+func TestSearchPrograms_SimilarCardLimit(t *testing.T) {
+	query := &toolFakeQuery{respond: func(q *vo.ProgramQuery) ([]*vo.ProgramHit, error) {
+		hits := make([]*vo.ProgramHit, 0, q.PageSize)
+		for i := int32(0); i < q.PageSize; i++ {
+			hits = append(hits, toolHit(int64(200+i), []string{"话剧"}, nil))
+		}
+		return hits, nil
+	}}
+	tool := newToolForTest(t, query, nil)
+
+	tests := []struct {
+		name  string
+		limit int
+		want  int
+	}{
+		{"自定义条数", 2, 2},
+		{"非正取默认", 0, 5},
+		{"超上界封顶", 1000, 20},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			out, err := tool.Invoke(toolTestCtx(), &SearchProgramsInput{
+				ExcludeProgramIds: []int64{101},
+				Limit:             tt.limit,
+			})
+			if err != nil {
+				t.Fatalf("相似推荐失败: %v", err)
+			}
+			if got := len(searchPayload(t, out).ProgramCards); got != tt.want {
+				t.Fatalf("相似推荐条数不符: got %d want %d", got, tt.want)
+			}
+		})
+	}
+}
+
 // TestSearchPrograms_SimilarRecommend 验证相似推荐排除当前节目、同艺人优先再补同类型并截断 3 条
 func TestSearchPrograms_SimilarRecommend(t *testing.T) {
 	query := &toolFakeQuery{respond: func(q *vo.ProgramQuery) ([]*vo.ProgramHit, error) {
@@ -543,11 +617,11 @@ func TestSearchPrograms_SimilarRecommend(t *testing.T) {
 			toolHit(302, []string{"话剧"}, nil),
 		}, nil
 	}}
-	tool, _ := newToolForTest(t, query, nil)
+	tool := newToolForTest(t, query, nil)
 
 	in := &SearchProgramsInput{
-		City: "上海",
-		Tags: []vo.TagInput{
+		City: []string{"上海"},
+		Tags: []TagInput{
 			{Kind: enum.TagKindArtist, Value: "周深", Polarity: enum.TagPolarityInclude},
 			{Kind: enum.TagKindGenre, Value: "话剧", Polarity: enum.TagPolarityInclude},
 		},
@@ -581,5 +655,49 @@ func TestSearchPrograms_SimilarRecommend(t *testing.T) {
 	second := query.queries[1]
 	if len(second.IncludeTags) != 1 || second.IncludeTags[0].Kind != enum.TagKindGenre {
 		t.Fatalf("第二次检索应只带类型标签: %+v", second.IncludeTags)
+	}
+}
+
+// TestSearchPrograms_MultipleCities 验证城市多值：去空白、去空、去重、封顶 8，逐城下推检索，工作记忆保留原话数组
+func TestSearchPrograms_MultipleCities(t *testing.T) {
+	var mu sync.Mutex
+	var queried []string
+	query := &toolFakeQuery{respond: func(q *vo.ProgramQuery) ([]*vo.ProgramHit, error) {
+		mu.Lock()
+		queried = append(queried, q.City)
+		mu.Unlock()
+		if q.City == "北京" {
+			return []*vo.ProgramHit{
+				toolHit(2, []string{"话剧"}, nil),
+				toolHit(3, []string{"话剧"}, nil),
+				toolHit(4, []string{"话剧"}, nil),
+			}, nil
+		}
+		return nil, nil
+	}}
+	tool := newToolForTest(t, query, nil)
+	in := &SearchProgramsInput{City: []string{
+		"  上海  ", "北京", "上海", "  ", "苏州", "南京", "杭州", "成都", "武汉", "广州",
+	}}
+	out, err := tool.Invoke(toolTestCtx(), in)
+	if err != nil {
+		t.Fatalf("检索失败: %v", err)
+	}
+	wm := searchPayload(t, out).WorkingMemory
+	if wm == nil {
+		t.Fatalf("应产出工作记忆")
+	}
+	want := []string{"上海", "北京", "苏州", "南京", "杭州", "成都", "武汉", "广州"}
+	if !reflect.DeepEqual(wm.Spec.City, want) {
+		t.Fatalf("城市应清洗并封顶 8 个: got %v want %v", wm.Spec.City, want)
+	}
+	mu.Lock()
+	got := slices.Clone(queried)
+	mu.Unlock()
+	slices.Sort(got)
+	sortedWant := slices.Clone(want)
+	slices.Sort(sortedWant)
+	if !reflect.DeepEqual(got, sortedWant) {
+		t.Fatalf("应按每个城市分别下推检索: got %v want %v", got, sortedWant)
 	}
 }

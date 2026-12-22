@@ -46,3 +46,29 @@ func MemoryBlockFrom(ctx context.Context) string {
 	block, _ := ctx.Value(memoryBlockContextKey{}).(string)
 	return block
 }
+
+type workingMemorySessionContextKey struct{}
+
+// WithWorkingMemorySession 把本轮工作记忆收集会话写入 ctx
+func WithWorkingMemorySession(ctx context.Context, session *WorkingMemorySession) context.Context {
+	return context.WithValue(ctx, workingMemorySessionContextKey{}, session)
+}
+
+// WorkingMemorySessionFrom 从 ctx 取本轮工作记忆收集会话，未命中返回 false
+func WorkingMemorySessionFrom(ctx context.Context) (*WorkingMemorySession, bool) {
+	session, ok := ctx.Value(workingMemorySessionContextKey{}).(*WorkingMemorySession)
+	return session, ok
+}
+
+type workingMemoryBlockContextKey struct{}
+
+// WithWorkingMemoryBlock 把本轮工作记忆注入块写入 ctx
+func WithWorkingMemoryBlock(ctx context.Context, block string) context.Context {
+	return context.WithValue(ctx, workingMemoryBlockContextKey{}, block)
+}
+
+// WorkingMemoryBlockFrom 从 ctx 取工作记忆注入块，未命中返回空串
+func WorkingMemoryBlockFrom(ctx context.Context) string {
+	block, _ := ctx.Value(workingMemoryBlockContextKey{}).(string)
+	return block
+}

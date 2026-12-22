@@ -52,7 +52,7 @@ func recallTestFact(slot enum.Slot, value string) *entity.UserPreference {
 }
 
 // recallTestTagText 把标签渲染为「kind:value/polarity/source」，便于整体比较
-func recallTestTagText(tags []vo.TagCondition) []string {
+func recallTestTagText(tags []*vo.TagCondition) []string {
 	texts := make([]string, 0, len(tags))
 	for _, tag := range tags {
 		texts = append(texts, string(tag.Kind)+":"+tag.Value+"/"+string(tag.Polarity)+"/"+string(tag.Source))

@@ -25,10 +25,10 @@ func filterTestTimePtr(value time.Time) *time.Time {
 }
 
 // filterTestExcludeTag 构造排除型标签条件
-func filterTestExcludeTag(kind enum.TagKind, value string, source enum.TagSource) vo.TagCondition {
-	return vo.TagCondition{
-		TagInput: vo.TagInput{Kind: kind, Value: value, Polarity: enum.TagPolarityExclude},
-		Source:   source,
+func filterTestExcludeTag(kind enum.TagKind, value string, source enum.TagSource) *vo.TagCondition {
+	return &vo.TagCondition{
+		TagFilter: vo.TagFilter{Kind: kind, Value: value, Polarity: enum.TagPolarityExclude},
+		Source:    source,
 	}
 }
 
@@ -97,7 +97,7 @@ func TestConstraintFilter_ProgramVisible(t *testing.T) {
 				hit.Genres = []string{"恐怖"}
 				return hit
 			}(),
-			spec: &SearchSpec{Tags: []vo.TagCondition{
+			spec: &SearchSpec{Tags: []*vo.TagCondition{
 				filterTestExcludeTag(enum.TagKindGenre, "恐怖", enum.TagSourceConversation),
 			}},
 		},
@@ -139,7 +139,7 @@ func TestConstraintFilter_ProgramVisible(t *testing.T) {
 				hit.Genres = []string{"悬疑", " 恐怖 "}
 				return hit
 			}(),
-			spec: &SearchSpec{Tags: []vo.TagCondition{
+			spec: &SearchSpec{Tags: []*vo.TagCondition{
 				filterTestExcludeTag(enum.TagKindGenre, "恐怖", enum.TagSourceConversation),
 			}},
 		},
@@ -150,9 +150,9 @@ func TestConstraintFilter_ProgramVisible(t *testing.T) {
 				hit.Genres = []string{"悬疑"}
 				return hit
 			}(),
-			spec: &SearchSpec{Tags: []vo.TagCondition{{
-				TagInput: vo.TagInput{Kind: enum.TagKindGenre, Value: "悬疑", Polarity: enum.TagPolarityInclude},
-				Source:   enum.TagSourceConversation,
+			spec: &SearchSpec{Tags: []*vo.TagCondition{{
+				TagFilter: vo.TagFilter{Kind: enum.TagKindGenre, Value: "悬疑", Polarity: enum.TagPolarityInclude},
+				Source:    enum.TagSourceConversation,
 			}}},
 			wantVisible: true,
 		},
@@ -163,7 +163,7 @@ func TestConstraintFilter_ProgramVisible(t *testing.T) {
 				hit.Artists = []string{"周杰伦"}
 				return hit
 			}(),
-			spec: &SearchSpec{Tags: []vo.TagCondition{
+			spec: &SearchSpec{Tags: []*vo.TagCondition{
 				filterTestExcludeTag(enum.TagKindArtist, "周杰伦", enum.TagSourceMemory),
 			}},
 		},
@@ -174,7 +174,7 @@ func TestConstraintFilter_ProgramVisible(t *testing.T) {
 				hit.Venue = "上海大剧院-大剧场"
 				return hit
 			}(),
-			spec: &SearchSpec{Tags: []vo.TagCondition{
+			spec: &SearchSpec{Tags: []*vo.TagCondition{
 				filterTestExcludeTag(enum.TagKindVenue, "大剧院", enum.TagSourceMemory),
 			}},
 		},
@@ -185,8 +185,8 @@ func TestConstraintFilter_ProgramVisible(t *testing.T) {
 				hit.Genres = []string{"悬疑"}
 				return hit
 			}(),
-			spec: &SearchSpec{Tags: []vo.TagCondition{{
-				TagInput:   vo.TagInput{Kind: enum.TagKindGenre, Value: "悬疑剧", Polarity: enum.TagPolarityExclude},
+			spec: &SearchSpec{Tags: []*vo.TagCondition{{
+				TagFilter:  vo.TagFilter{Kind: enum.TagKindGenre, Value: "悬疑剧", Polarity: enum.TagPolarityExclude},
 				Source:     enum.TagSourceConversation,
 				MatchValue: "悬疑",
 			}}},
@@ -199,7 +199,7 @@ func TestConstraintFilter_ProgramVisible(t *testing.T) {
 				hit.Genres = []string{"悬疑"}
 				return hit
 			}(),
-			spec: &SearchSpec{Tags: []vo.TagCondition{
+			spec: &SearchSpec{Tags: []*vo.TagCondition{
 				filterTestExcludeTag(enum.TagKindVenue, "大剧院", enum.TagSourceMemory),
 				filterTestExcludeTag(enum.TagKindGenre, "悬疑", enum.TagSourceConversation),
 			}},
