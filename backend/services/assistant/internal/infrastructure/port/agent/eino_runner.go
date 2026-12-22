@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -107,7 +108,8 @@ func (r *EinoRunner) AgentRun(ctx context.Context, in *vo.RunInput, emit adapter
 	}
 
 	gate := newToolFrameGate(emit)
-	genCtx := adapter.WithMemoryBlock(adapter.WithEmitter(ctx, gate), in.MemoryBlock)
+	block := adapter.WithWorkingMemoryBlock(adapter.WithEmitter(ctx, gate), formatWorkingMemoryBlock(in.WorkingMemory))
+	genCtx := adapter.WithMemoryBlock(block, in.MemoryBlock)
 
 	mapper := newEventMapper(gate, r.newId())
 	iterator := r.runner.Run(genCtx, messagesOf(in))
@@ -200,11 +202,34 @@ func (r *EinoRunner) consumeModelOutput(ctx context.Context, output *adk.Message
 	return nil
 }
 
-// messagesOf 把历史问答与本轮发言转换为模型输入消息
+// formatWorkingMemoryBlock 把工作记忆格式化为结构化系统块：包含上次生效条件、显式不限维度与已检索节目 ID，
+// 明确标注上一轮生效条件仅供参考，以本轮用户最新表达为准；无快照时返回空串
+func formatWorkingMemoryBlock(workingMemory *vo.WorkingMemory) string {
+	if workingMemory == nil {
+		return ""
+	}
+	spec, err := json.Marshal(workingMemory.Spec)
+	if err != nil {
+		return ""
+	}
+	unrestrictedKinds, _ := json.Marshal(utils.NonNil(workingMemory.Spec.UnrestrictedKinds))
+	searchedProgramIds, _ := json.Marshal(utils.NonNil(workingMemory.SearchedProgramIds))
+	return fmt.Sprintf("【会话工作记忆】上一轮生效条件仅供参考，以本轮用户最新表达为准\n"+
+		"- 上次生效条件：%s\n"+
+		"- unrestrictedKinds：%s\n"+
+		"- searchedProgramIds：%s",
+		string(spec), string(unrestrictedKinds), string(searchedProgramIds))
+}
+
+// messagesOf 把带 UTC+8 时间标注的历史问答与本轮发言转换为模型输入消息
 func messagesOf(in *vo.RunInput) []adk.Message {
 	messages := make([]adk.Message, 0, len(in.History)*2+1)
 	for _, pair := range in.History {
-		messages = append(messages, schema.UserMessage(pair.User), schema.AssistantMessage(pair.Assistant, nil))
+		user := pair.User
+		if pair.CreatedAt != "" {
+			user = fmt.Sprintf("[%s] %s", pair.CreatedAt, user)
+		}
+		messages = append(messages, schema.UserMessage(user), schema.AssistantMessage(pair.Assistant, nil))
 	}
 	return append(messages, schema.UserMessage(in.Message))
 }

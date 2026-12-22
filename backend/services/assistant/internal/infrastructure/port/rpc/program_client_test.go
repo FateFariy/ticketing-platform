@@ -109,12 +109,12 @@ func TestProgramClientSearchProgramsRequest(t *testing.T) {
 		DateFrom: &from,
 		DateTo:   &to,
 		PriceMax: &priceMax,
-		IncludeTags: []vo.TagCondition{
+		IncludeTags: []*vo.TagCondition{
 			// 原话与内部匹配值不一致时按匹配值下推
-			{TagInput: vo.TagInput{Kind: enum.TagKindGenre, Value: "话剧剧", Polarity: enum.TagPolarityInclude}, MatchValue: "话剧"},
-			{TagInput: vo.TagInput{Kind: enum.TagKindVenue, Value: "上剧场", Polarity: enum.TagPolarityInclude}},
-			{TagInput: vo.TagInput{Kind: enum.TagKindArtist, Value: "赖声川", Polarity: enum.TagPolarityInclude}},
-			{TagInput: vo.TagInput{Kind: enum.TagKindGenre, Value: "喜剧", Polarity: enum.TagPolarityExclude}},
+			{TagFilter: vo.TagFilter{Kind: enum.TagKindGenre, Value: "话剧剧", Polarity: enum.TagPolarityInclude}, MatchValue: "话剧"},
+			{TagFilter: vo.TagFilter{Kind: enum.TagKindVenue, Value: "上剧场", Polarity: enum.TagPolarityInclude}},
+			{TagFilter: vo.TagFilter{Kind: enum.TagKindArtist, Value: "赖声川", Polarity: enum.TagPolarityInclude}},
+			{TagFilter: vo.TagFilter{Kind: enum.TagKindGenre, Value: "喜剧", Polarity: enum.TagPolarityExclude}},
 		},
 		Page:     2,
 		PageSize: 20,

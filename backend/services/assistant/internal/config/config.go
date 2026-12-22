@@ -48,14 +48,17 @@ type MemoryConf struct {
 
 // ConversationConf 会话租约与留存配置
 type ConversationConf struct {
-	LeaseTTL        time.Duration `json:",default=90s"` // 会话占用租约有效期
-	TouchInterval   time.Duration `json:",default=30s"` // 租约续期间隔
-	RetentionWindow time.Duration `json:",default=72h"` // 历史轮次留存窗口
+	LeaseTTL            time.Duration `json:",default=90s"` // 会话占用租约有效期
+	TouchInterval       time.Duration `json:",default=30s"` // 租约续期间隔
+	RetentionWindow     time.Duration `json:",default=72h"` // 历史轮次留存窗口
+	WorkingMemoryTTL    time.Duration `json:",default=30m"` // 工作记忆缓存有效期
+	WorkingMemoryMaxIds int           `json:",default=50"`  // 工作记忆保留的已检索节目 ID 上限
 }
 
 // HistoryConf 历史轮次回放配置
 type HistoryConf struct {
-	HistoryRounds int `json:",default=6"` // 回放的历史轮次数
+	HistoryRounds int           `json:",default=6"`   // 回放的历史轮次数
+	InjectWindow  time.Duration `json:",default=30m"` // 历史注入窗口，仅作用于注入 LLM 的历史问答对
 }
 
 // BehaviorConf 行为信号单用户拉取：Limit 为默认条数，MaxLimit 为 Request 超限时的截断上限

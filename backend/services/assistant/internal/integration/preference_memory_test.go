@@ -250,24 +250,25 @@ func memoryE2EHit(genre string) *vo.ProgramHit {
 	}
 }
 
-// memoryE2EBaseline 生效规格缓存替身
-type memoryE2EBaseline struct {
+// memoryE2EWorkingMemory 工作记忆缓存替身
+type memoryE2EWorkingMemory struct {
 	mu   sync.Mutex
-	data map[string]*vo.AppliedSpec
+	data map[string]*vo.WorkingMemory
 }
 
-var _ adapter.AppliedSpecStore = (*memoryE2EBaseline)(nil)
+var _ adapter.WorkingMemoryStore = (*memoryE2EWorkingMemory)(nil)
 
-func (b *memoryE2EBaseline) Load(_ context.Context, conversationId string) *vo.AppliedSpec {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.data[conversationId]
+func (s *memoryE2EWorkingMemory) Load(_ context.Context, conversationId string) (*vo.WorkingMemory, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.data[conversationId], nil
 }
 
-func (b *memoryE2EBaseline) Save(_ context.Context, conversationId string, spec *vo.AppliedSpec) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	b.data[conversationId] = spec
+func (s *memoryE2EWorkingMemory) Save(_ context.Context, conversationId string, memory *vo.WorkingMemory) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.data[conversationId] = memory
+	return nil
 }
 
 // memoryE2ERunner 生成端口替身：记录运行入参并直接返回终答文本
@@ -314,7 +315,6 @@ func newMemoryE2ETool(probe adapter.ProgramQueryClient, reader memory.Preference
 	orchestrator := search.NewOrchestrator(
 		probe,
 		search.NewSignalLoader(nil, nil, 0),
-		&memoryE2EBaseline{data: make(map[string]*vo.AppliedSpec)},
 		reader,
 		nil,
 		memoryE2EWeights(),
@@ -352,6 +352,9 @@ func TestPreferenceMemoryEndToEnd(t *testing.T) {
 		time.Minute,
 		time.Minute,
 		0,
+		72*time.Hour,
+		30*time.Minute,
+		&memoryE2EWorkingMemory{data: make(map[string]*vo.WorkingMemory)},
 		"owner-memory-e2e",
 		func() time.Time { return memoryE2ENow },
 		func() string { return fmt.Sprintf("mem-%d", atomic.AddInt64(&counter, 1)) },
@@ -388,7 +391,7 @@ func TestPreferenceMemoryEndToEnd(t *testing.T) {
 	}
 
 	// 下一轮注入块应同时含三个取值与固定块首文案
-	if err := logic.Run(context.Background(), &programSearchEmitter{}, memoryE2EUserId, "", "我平时更喜欢悬疑和话剧，不看恐怖"); err != nil {
+	if err := logic.Run(context.Background(), &programSearchEmitter{}, memoryE2EUserId, "我平时更喜欢悬疑和话剧，不看恐怖"); err != nil {
 		t.Fatalf("写入后的轮次执行失败: %v", err)
 	}
 	block := runner.memoryBlock()
@@ -408,7 +411,7 @@ func TestPreferenceMemoryEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatalf("检索失败: %v", err)
 	}
-	tags := memoryE2ESearchPayload(t, out).AppliedSpec.Spec.Tags
+	tags := memoryE2ESearchPayload(t, out).WorkingMemory.Spec.Tags
 	projected := manager.Tags(ctx, memoryE2EUserId)
 	for _, value := range []string{memoryE2EGenreMystery, memoryE2EGenreDrama} {
 		if !memoryE2EHasInclude(projected, enum.TagKindGenre, value) {
@@ -456,7 +459,7 @@ func TestPreferenceMemoryEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatalf("遗忘后检索失败: %v", err)
 	}
-	afterTags := memoryE2ESearchPayload(t, afterOut).AppliedSpec.Spec.Tags
+	afterTags := memoryE2ESearchPayload(t, afterOut).WorkingMemory.Spec.Tags
 	for _, value := range []string{memoryE2EGenreMystery, memoryE2EGenreDrama} {
 		if memoryE2EHasInclude(afterTags, enum.TagKindGenre, value) {
 			t.Fatalf("遗忘后本轮不应再补入 %q: %+v", value, afterTags)
@@ -470,7 +473,7 @@ func TestPreferenceMemoryEndToEnd(t *testing.T) {
 	}
 
 	// 下一轮注入块不含已遗忘的取值
-	if err := logic.Run(context.Background(), &programSearchEmitter{}, memoryE2EUserId, "", "再看看有什么推荐"); err != nil {
+	if err := logic.Run(context.Background(), &programSearchEmitter{}, memoryE2EUserId, "再看看有什么推荐"); err != nil {
 		t.Fatalf("遗忘后的轮次执行失败: %v", err)
 	}
 	afterBlock := runner.memoryBlock()
@@ -482,7 +485,7 @@ func TestPreferenceMemoryEndToEnd(t *testing.T) {
 }
 
 // memoryE2EHasInclude 判断标签列表是否含指定维度与取值的 include 标签
-func memoryE2EHasInclude(tags []vo.TagCondition, kind enum.TagKind, value string) bool {
+func memoryE2EHasInclude(tags []*vo.TagCondition, kind enum.TagKind, value string) bool {
 	for _, tag := range tags {
 		if tag.Kind == kind && tag.Value == value && tag.Polarity == enum.TagPolarityInclude {
 			return true
@@ -492,7 +495,7 @@ func memoryE2EHasInclude(tags []vo.TagCondition, kind enum.TagKind, value string
 }
 
 // memoryE2EHasMemoryExclude 判断标签列表是否含指定维度与取值、来源为记忆的 exclude 标签
-func memoryE2EHasMemoryExclude(tags []vo.TagCondition, kind enum.TagKind, value string) bool {
+func memoryE2EHasMemoryExclude(tags []*vo.TagCondition, kind enum.TagKind, value string) bool {
 	for _, tag := range tags {
 		if tag.Kind == kind && tag.Value == value && tag.Polarity == enum.TagPolarityExclude && tag.Source == enum.TagSourceMemory {
 			return true

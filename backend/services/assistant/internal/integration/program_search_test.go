@@ -26,14 +26,14 @@ import (
 )
 
 const (
-	programSearchToolName               = "search_programs"                                                           // 模型发起的工具名
-	programSearchArgs                   = `{"city":"上海","tags":[{"kind":"genre","value":"话剧","polarity":"include"}]}` // 模型给出的合法工具入参
-	programSearchAnswer                 = "为你找到 2 场话剧"                                                                // 第二轮终答
-	programSearchConvId                 = "conv-program-search"                                                       // 用例会话标识
-	programSearchUserId           int64 = 92002                                                                       // 用例用户标识
-	programSearchMainLimit              = 20                                                                          // 每次下推的检索条数上界
-	programSearchFilteredSize           = 25                                                                          // 过滤明细条数，用于断言计数完整与样本截断
-	programSearchDescriptionLimit       = 100                                                                         // 节目卡简介按 rune 截断的上限
+	programSearchToolName               = "search_programs"                                                             // 模型发起的工具名
+	programSearchArgs                   = `{"city":["上海"],"tags":[{"kind":"genre","value":"话剧","polarity":"include"}]}` // 模型给出的合法工具入参
+	programSearchAnswer                 = "为你找到 2 场话剧"                                                                  // 第二轮终答
+	programSearchConvId                 = "conv-program-search"                                                         // 用例会话标识
+	programSearchUserId           int64 = 92002                                                                         // 用例用户标识
+	programSearchMainLimit              = 20                                                                            // 每次下推的检索条数上界
+	programSearchFilteredSize           = 25                                                                            // 过滤明细条数，用于断言计数完整与样本截断
+	programSearchDescriptionLimit       = 100                                                                           // 节目卡简介按 rune 截断的上限
 )
 
 // programSearchNow 用例固定时钟，保证开售与场次判定可复现
@@ -155,28 +155,29 @@ func (f *programSearchCityQuery) queriesFor(city string) []*vo.ProgramQuery {
 	return result
 }
 
-// programSearchSpecStore 生效规格会话缓存替身
-type programSearchSpecStore struct {
+// programSearchWorkingMemoryStore 工作记忆会话缓存替身
+type programSearchWorkingMemoryStore struct {
 	mu   sync.Mutex
-	data map[string]*vo.AppliedSpec
+	data map[string]*vo.WorkingMemory
 }
 
-var _ adapter.AppliedSpecStore = (*programSearchSpecStore)(nil)
+var _ adapter.WorkingMemoryStore = (*programSearchWorkingMemoryStore)(nil)
 
-func newProgramSearchSpecStore() *programSearchSpecStore {
-	return &programSearchSpecStore{data: make(map[string]*vo.AppliedSpec)}
+func newProgramSearchWorkingMemoryStore() *programSearchWorkingMemoryStore {
+	return &programSearchWorkingMemoryStore{data: make(map[string]*vo.WorkingMemory)}
 }
 
-func (s *programSearchSpecStore) Load(_ context.Context, conversationId string) *vo.AppliedSpec {
+func (s *programSearchWorkingMemoryStore) Load(_ context.Context, conversationId string) (*vo.WorkingMemory, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.data[conversationId]
+	return s.data[conversationId], nil
 }
 
-func (s *programSearchSpecStore) Save(_ context.Context, conversationId string, spec *vo.AppliedSpec) {
+func (s *programSearchWorkingMemoryStore) Save(_ context.Context, conversationId string, memory *vo.WorkingMemory) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.data[conversationId] = spec
+	s.data[conversationId] = memory
+	return nil
 }
 
 // programSearchRankWeights 与默认配置一致的七项排序权重
@@ -290,7 +291,6 @@ func newProgramSearchTool(query adapter.ProgramQueryClient, hotCities []string) 
 	orchestrator := search.NewOrchestrator(
 		query,
 		search.NewSignalLoader(nil, nil, 0),
-		newProgramSearchSpecStore(),
 		nil,
 		nil,
 		programSearchRankWeights(),
@@ -347,6 +347,9 @@ func newProgramSearchLogicFixture(t *testing.T) *programSearchLogicFixture {
 		time.Minute,
 		time.Minute,
 		0,
+		72*time.Hour,
+		30*time.Minute,
+		newProgramSearchWorkingMemoryStore(),
 		"owner-program-search",
 		func() time.Time { return programSearchNow },
 		func() string { return fmt.Sprintf("ps-%d", atomic.AddInt64(&counter, 1)) },
@@ -426,8 +429,8 @@ func TestProgramSearchRoundTripFrames(t *testing.T) {
 	if len(value.ProgramCards) != 2 {
 		t.Fatalf("节目卡应为 2 张，实际 %d 张: %+v", len(value.ProgramCards), value.ProgramCards)
 	}
-	if value.AppliedSpec == nil || value.AppliedSpec.Spec.City != "上海" {
-		t.Fatalf("生效规格必须回传城市上海: %+v", value.AppliedSpec)
+	if value.WorkingMemory == nil || !slices.Equal(value.WorkingMemory.Spec.City, []string{"上海"}) {
+		t.Fatalf("生效规格必须回传城市上海: %+v", value.WorkingMemory)
 	}
 	if len(value.RankReasons) != len(value.ProgramCards) {
 		t.Fatalf("排序理由必须与节目卡一一对应，实际 %d 条理由 / %d 张卡", len(value.RankReasons), len(value.ProgramCards))
@@ -471,8 +474,8 @@ func TestProgramSearchRoundTripFrames(t *testing.T) {
 	// 模型视图与 tool.result 出自同一批命中：条数与共享字段一致，各自只携带本视图字段
 	viewQuery := &programSearchFakeQuery{}
 	viewOutput, err := newProgramSearchTool(viewQuery, nil).Invoke(ctx, &tools.SearchProgramsInput{
-		City: "上海",
-		Tags: []vo.TagInput{{Kind: enum.TagKindGenre, Value: "话剧", Polarity: enum.TagPolarityInclude}},
+		City: []string{"上海"},
+		Tags: []tools.TagInput{{Kind: enum.TagKindGenre, Value: "话剧", Polarity: enum.TagPolarityInclude}},
 	})
 	if err != nil {
 		t.Fatalf("构造模型视图的检索失败: %v", err)
@@ -583,8 +586,8 @@ func TestProgramSearchNeighborCityRelaxation(t *testing.T) {
 	if value.Relaxation.Outcome != vo.RelaxOutcomeExhausted {
 		t.Fatalf("放宽后仍不足阈值应为 exhausted，实际 %q", value.Relaxation.Outcome)
 	}
-	if value.AppliedSpec == nil || value.AppliedSpec.Spec.City != "上海" {
-		t.Fatalf("生效城市应保持本城上海，实际 %+v", value.AppliedSpec)
+	if value.WorkingMemory == nil || !slices.Equal(value.WorkingMemory.Spec.City, []string{"上海"}) {
+		t.Fatalf("生效城市应保持本城上海，实际 %+v", value.WorkingMemory)
 	}
 	if len(query.queriesFor("苏州")) == 0 {
 		t.Fatalf("应对热门城市苏州发起检索，实际检索城市: %+v", query.queries)
@@ -697,7 +700,7 @@ func TestProgramSearchFullRoundFrames(t *testing.T) {
 	fixture := newProgramSearchLogicFixture(t)
 	const question = "想在上海看话剧，2 张"
 
-	if err := fixture.logic.Run(context.Background(), fixture.frames, programSearchUserId, "", question); err != nil {
+	if err := fixture.logic.Run(context.Background(), fixture.frames, programSearchUserId, question); err != nil {
 		t.Fatalf("单轮执行失败: %v", err)
 	}
 
@@ -774,8 +777,8 @@ func TestProgramSearchFullRoundFrames(t *testing.T) {
 	if len(value.ProgramCards) != 2 {
 		t.Fatalf("节目卡应为 2 张，实际 %d 张: %+v", len(value.ProgramCards), value.ProgramCards)
 	}
-	if value.AppliedSpec == nil || value.AppliedSpec.Spec.City != "上海" {
-		t.Fatalf("生效规格必须回传城市上海: %+v", value.AppliedSpec)
+	if value.WorkingMemory == nil || !slices.Equal(value.WorkingMemory.Spec.City, []string{"上海"}) {
+		t.Fatalf("生效规格必须回传城市上海: %+v", value.WorkingMemory)
 	}
 	if len(value.RankReasons) != len(value.ProgramCards) {
 		t.Fatalf("排序理由必须与节目卡一一对应，实际 %d 条理由 / %d 张卡", len(value.RankReasons), len(value.ProgramCards))

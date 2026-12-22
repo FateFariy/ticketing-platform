@@ -4,6 +4,7 @@ package integration
 import (
 	"context"
 	"fmt"
+	"sort"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -72,19 +73,25 @@ func newLifecycleConversationRepo() *lifecycleConversationRepo {
 	return &lifecycleConversationRepo{data: make(map[string]*entity.Conversation)}
 }
 
-func (r *lifecycleConversationRepo) SelectConversationById(_ context.Context, conversationId string, userId int64) (*entity.Conversation, error) {
+func (r *lifecycleConversationRepo) SelectConversationByUser(_ context.Context, userId int64) (*entity.Conversation, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	conv, ok := r.data[conversationId]
-	if !ok || conv.UserId != userId {
-		return nil, errorx.ErrRunNotFound
+	for _, conv := range r.data {
+		if conv.UserId == userId {
+			return conv, nil
+		}
 	}
-	return conv, nil
+	return nil, errorx.ErrRunNotFound
 }
 
-func (r *lifecycleConversationRepo) UpsertConversation(_ context.Context, conversation *entity.Conversation) error {
+func (r *lifecycleConversationRepo) InsertConversation(_ context.Context, conversation *entity.Conversation) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	for _, conv := range r.data {
+		if conv.UserId == conversation.UserId {
+			return nil
+		}
+	}
 	r.data[conversation.ConversationId] = conversation
 	return nil
 }
@@ -100,22 +107,14 @@ func (r *lifecycleConversationRepo) UpdateConversationLease(_ context.Context, _
 	return 1, nil
 }
 
-func (r *lifecycleConversationRepo) DeleteConversationClaim(_ context.Context, _ string, _ string) (int64, error) {
-	return 1, nil
-}
-
-func (r *lifecycleConversationRepo) ListConversationsByUser(context.Context, int64, int) ([]*entity.Conversation, error) {
-	return []*entity.Conversation{}, nil
-}
-
-func (r *lifecycleConversationRepo) UpdateConversationTitle(_ context.Context, conversationId, title string) (int64, error) {
+func (r *lifecycleConversationRepo) DeleteConversationClaim(_ context.Context, conversationId, _ string) (int64, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	conv, ok := r.data[conversationId]
-	if !ok || conv.Title != "" {
-		return 0, nil
+	if conv, ok := r.data[conversationId]; ok {
+		conv.ClaimedBy = nil
+		conv.ClaimedAt = nil
+		conv.ClaimExpireAt = nil
 	}
-	conv.Title = title
 	return 1, nil
 }
 
@@ -135,6 +134,9 @@ func (r *lifecycleTurnRepo) InsertTurn(_ context.Context, turn *entity.Conversat
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	clone := *turn
+	if clone.CreatedAt.IsZero() {
+		clone.CreatedAt = time.Now()
+	}
 	r.data[clone.ConversationId] = append(r.data[clone.ConversationId], &clone)
 	return nil
 }
@@ -151,16 +153,45 @@ func (r *lifecycleTurnRepo) UpdateTurnAnswer(_ context.Context, conversationId, 
 	return nil
 }
 
-func (r *lifecycleTurnRepo) ListTurnByConversation(_ context.Context, _ int64, conversationId string, limit int) ([]*entity.ConversationTurn, error) {
+func (r *lifecycleTurnRepo) ListTurnByUser(_ context.Context, userId int64, limit int, since time.Time) ([]*entity.ConversationTurn, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	all := r.data[conversationId]
-	result := make([]*entity.ConversationTurn, 0, len(all))
-	for i := len(all) - 1; i >= 0 && len(result) < limit; i-- {
-		clone := *all[i]
-		result = append(result, &clone)
+	result := make([]*entity.ConversationTurn, 0)
+	if limit <= 0 {
+		return result, nil
+	}
+	for _, all := range r.data {
+		for _, turn := range all {
+			if turn.UserId != userId || turn.CreatedAt.Before(since) {
+				continue
+			}
+			clone := *turn
+			result = append(result, &clone)
+		}
+	}
+	sort.SliceStable(result, func(i, j int) bool { return result[i].CreatedAt.After(result[j].CreatedAt) })
+	if len(result) > limit {
+		result = result[:limit]
 	}
 	return result, nil
+}
+
+func (r *lifecycleTurnRepo) DeleteTurnsBefore(_ context.Context, userId int64, since time.Time) (int64, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var rows int64
+	for id, all := range r.data {
+		kept := make([]*entity.ConversationTurn, 0, len(all))
+		for _, turn := range all {
+			if turn.UserId == userId && turn.CreatedAt.Before(since) {
+				rows++
+				continue
+			}
+			kept = append(kept, turn)
+		}
+		r.data[id] = kept
+	}
+	return rows, nil
 }
 
 // snapshot 返回按写入顺序排列的轮次
@@ -351,6 +382,9 @@ func newLifecycleFixture(t *testing.T) *lifecycleFixture {
 		time.Minute,
 		time.Second,
 		0,
+		72*time.Hour,
+		30*time.Minute,
+		nil,
 		"owner-1",
 		time.Now,
 		func() string { return fmt.Sprintf("id-%d", atomic.AddInt64(&counter, 1)) },
@@ -367,7 +401,7 @@ func newLifecycleFixture(t *testing.T) *lifecycleFixture {
 func TestLifecycleFrameOrder(t *testing.T) {
 	fixture := newLifecycleFixture(t)
 
-	if err := fixture.logic.Run(context.Background(), fixture.frames, 1001, "", "帮我找演出"); err != nil {
+	if err := fixture.logic.Run(context.Background(), fixture.frames, 1001, "帮我找演出"); err != nil {
 		t.Fatalf("单轮执行失败: %v", err)
 	}
 

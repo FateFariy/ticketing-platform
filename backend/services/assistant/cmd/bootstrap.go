@@ -6,7 +6,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/redis/go-redis/v9"
 	"github.com/zeromicro/go-zero/rest"
 	"google.golang.org/grpc"
 
@@ -65,8 +64,7 @@ func Build(c *config.Config) (*infra.Server, error) {
 	memoryManager := newMemoryManager(c, preferences, programClient)
 	ports := newMemoryPorts(c.Memory.Enabled, memoryManager)
 
-	searchTool, err := newSearchProgramsTool(c, rdb, programClient, programClient,
-		optionalClients(userConn, orderConn), ports.Reader)
+	searchTool, err := newSearchProgramsTool(c, programClient, programClient, optionalClients(userConn, orderConn), ports.Reader)
 	if err != nil {
 		return nil, err
 	}
@@ -85,9 +83,10 @@ func Build(c *config.Config) (*infra.Server, error) {
 		}
 	}()
 
+	workingMemoryStore := storage.NewWorkingMemoryStore(rdb, c.Conversation.WorkingMemoryTTL, c.Conversation.WorkingMemoryMaxIds)
 	assistantLogic := logic.NewAssistantLogic(conversations, turns, runs, registry, runner,
 		ports.Reader, preferences, c.Conversation.LeaseTTL, c.Conversation.TouchInterval,
-		c.History.HistoryRounds, c.Conversation.RetentionWindow,
+		c.History.HistoryRounds, c.Conversation.RetentionWindow, c.History.InjectWindow, workingMemoryStore,
 		utils.GenerateUUIDWithoutHyphen(), time.Now, utils.GenerateUUIDWithoutHyphen,
 	)
 
@@ -183,8 +182,8 @@ func agentToolNames(searchTool *tools.SearchProgramsTool, detailTool *tools.GetP
 
 // newSearchProgramsTool 装配 search_programs 工具：管理器收口检索流水线，工具只依赖端口；
 // 解析开关关闭时不注入归一端口，行为与未接入解析前一致
-func newSearchProgramsTool(c *config.Config, rdb *redis.Client, programs adapter.ProgramQueryClient,
-	normalizer adapter.TagNormalizer, conns *signalConns, memoryReader memory.PreferenceReader) (*tools.SearchProgramsTool, error) {
+func newSearchProgramsTool(c *config.Config, programs adapter.ProgramQueryClient, normalizer adapter.TagNormalizer,
+	conns *signalConns, memoryReader memory.PreferenceReader) (*tools.SearchProgramsTool, error) {
 	if conns == nil {
 		conns = &signalConns{}
 	}
@@ -221,8 +220,7 @@ func newSearchProgramsTool(c *config.Config, rdb *redis.Client, programs adapter
 		watch = rpc.NewCachedWatchSignalSource(conns.order, programs, limit, cacheClient)
 	}
 	loader := search.NewSignalLoader(favorite, watch, 0)
-	store := storage.NewAppliedSpecStore(rdb, 30*time.Minute)
-	orchestrator := search.NewOrchestrator(programs, loader, store, memoryReader, normalizer, weights, now,
+	orchestrator := search.NewOrchestrator(programs, loader, memoryReader, normalizer, weights, now,
 		c.Relax.DateWidenDays, c.Relax.HotCities, c.Search.Limit, c.Search.MaxLimit, c.Search.MinResults)
 	return tools.NewSearchProgramsTool(orchestrator), nil
 }

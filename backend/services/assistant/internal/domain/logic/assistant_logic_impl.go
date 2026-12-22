@@ -159,7 +159,7 @@ func (l *assistantLogic) loadWorkingMemorySession(ctx context.Context, conversat
 	initial, err := l.workingMemoryStore.Load(ctx, conversationId)
 	if err != nil {
 		logx.Errorf("加载会话 %s 工作记忆失败: %v", conversationId, err)
-		return nil, common.ErrUnavailable.Wrap(fmt.Errorf("加载会话 %s 工作记忆: %w", conversationId, err))
+		return nil, common.ErrUnavailable
 	}
 	return adapter.NewWorkingMemorySession(initial, adapter.DefaultWorkingMemoryMaxIds), nil
 }
