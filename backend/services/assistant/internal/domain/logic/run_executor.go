@@ -290,14 +290,14 @@ func (e *runExecutor) startLeaseTicker(st *runState) func() {
 // loadWorkingMemorySession 加载会话工作记忆并构造本轮候选快照；存储未装配按能力关闭返回空快照，加载失败返回 ErrUnavailable
 func (e *runExecutor) loadWorkingMemorySession(ctx context.Context, conversationId string) (*adapter.WorkingMemorySession, error) {
 	if e.workingMemoryStore == nil {
-		return adapter.NewWorkingMemorySession(nil, adapter.DefaultWorkingMemoryMaxIds), nil
+		return adapter.NewWorkingMemorySession(nil), nil
 	}
 	initial, err := e.workingMemoryStore.Load(ctx, conversationId)
 	if err != nil {
 		logx.Errorf("加载会话 %s 工作记忆失败: %v", conversationId, err)
 		return nil, common.ErrUnavailable
 	}
-	return adapter.NewWorkingMemorySession(initial, adapter.DefaultWorkingMemoryMaxIds), nil
+	return adapter.NewWorkingMemorySession(initial), nil
 }
 
 // loadHistory 取注入窗口内最近若干轮问答对并还原为时间升序，未补写回答的轮次丢弃

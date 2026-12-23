@@ -28,9 +28,9 @@ type SearchProgramsInput struct {
 	DateFrom          string     `json:"dateFrom,omitempty" jsonschema_description:"起始时间，YYYY-MM-DD 或 YYYY-MM-DD HH:mm:ss，也可给相对表述如本周末"`
 	DateTo            string     `json:"dateTo,omitempty" jsonschema_description:"截止时间，YYYY-MM-DD 或 YYYY-MM-DD HH:mm:ss，也可给相对表述如本周末"`
 	PriceMax          string     `json:"priceMax,omitempty" jsonschema_description:"单张预算上限，元，十进制字符串"`
-	ExcludeProgramIds []int64    `json:"excludeProgramIds,omitempty" jsonschema_description:"推荐时排除当前节目"`
 	UnrestrictedKinds []string   `json:"unrestrictedKinds,omitempty" jsonschema:"enum=genre,enum=venue,enum=artist" jsonschema_description:"用户明确不限的标签维度"`
-	Limit             int        `json:"limit,omitempty" jsonschema:"default=5" jsonschema_description:"推荐最多返回条数，默认 5"`
+	ExcludeProgramIds []int64    `json:"excludeProgramIds,omitempty" jsonschema_description:"本轮不返回的节目 ID 列表，仅作排除，不改变检索模式"`
+	Mode              string     `json:"mode,omitempty" jsonschema:"enum=search,enum=similar" jsonschema_description:"检索模式：search 普通检索（默认），similar 相似推荐"`
 }
 
 // SearchProgramsOutput 模型可见视图：模型节目卡、放宽事实与终答转述依据
@@ -57,7 +57,7 @@ func (t *SearchProgramsTool) Name() string { return searchProgramsToolName }
 
 // Description 返回工具用途说明
 func (t *SearchProgramsTool) Description() string {
-	return "检索可售演出的节目卡：支持多个城市（命中任一即可）、时间窗、类型/场馆/艺人标签、预算；缺少检索条件或约束无法识别时按全集检索并报告被丢弃的约束；相似推荐时传 excludeProgramIds"
+	return "检索可售演出的节目卡：支持多个城市（命中任一即可）、时间窗、类型/场馆/艺人标签、预算；缺少检索条件或约束无法识别时按全集检索并报告被丢弃的约束；换一批用 excludeProgramIds 排除已展示节目，找类似传 mode=similar 并排除当前节目"
 }
 
 // Invoke 执行检索：会话身份取自上下文，模型入参显式映射为领域端口入参
@@ -66,6 +66,7 @@ func (t *SearchProgramsTool) Invoke(ctx context.Context, in *SearchProgramsInput
 	mapper := func(tag TagInput) *vo.TagFilter {
 		return &vo.TagFilter{Kind: tag.Kind, Value: utils.Trim(tag.Value), Polarity: tag.Polarity}
 	}
+	mode := search.NormalizeMode(in.Mode)
 	out, err := t.searcher.Search(ctx, &search.SearchInput{
 		ConversationId:    conversationId,
 		UserId:            userId,
@@ -75,14 +76,14 @@ func (t *SearchProgramsTool) Invoke(ctx context.Context, in *SearchProgramsInput
 		DateFrom:          utils.Trim(in.DateFrom),
 		DateTo:            utils.Trim(in.DateTo),
 		PriceMax:          utils.Trim(in.PriceMax),
-		ExcludeProgramIds: in.ExcludeProgramIds,
+		ExcludeProgramIds: utils.Distinct(in.ExcludeProgramIds),
 		UnrestrictedKinds: utils.Map(in.UnrestrictedKinds, func(value string) enum.TagKind { return enum.TagKind(utils.Trim(value)) }),
-		SimilarCardLimit:  in.Limit,
+		Mode:              mode,
 	})
 	if err != nil {
 		return nil, err
 	}
-	return buildOutput(out, adapter.WorkingMemorySessionFrom(ctx), len(in.ExcludeProgramIds) > 0)
+	return buildOutput(out, adapter.WorkingMemorySessionFrom(ctx), mode == search.ModeSimilar)
 }
 
 // buildOutput 构造双视图：由同一批命中投影事件卡与模型卡，事件侧携带工作记忆与排序解释，模型侧只投影模型节目卡、放宽事实与终答转述依据；

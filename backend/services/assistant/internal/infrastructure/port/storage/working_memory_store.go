@@ -53,10 +53,7 @@ func (s *WorkingMemoryStoreImpl) Save(ctx context.Context, conversationId string
 		return nil
 	}
 	stored := *memory
-	if ids := utils.Distinct(memory.SearchedProgramIds); len(ids) > 0 {
-		if s.maxIds > 0 && len(ids) > s.maxIds {
-			ids = ids[len(ids)-s.maxIds:]
-		}
+	if ids := utils.DistinctTail(memory.SearchedProgramIds, s.maxIds); len(ids) > 0 {
 		stored.SearchedProgramIds = ids
 	}
 	key := workingMemoryKeyPrefix + conversationId

@@ -402,6 +402,7 @@ func TestToCards(t *testing.T) {
 				ProgramCardBase: &vo.ProgramCardBase{
 					ProgramId: 1,
 					Title:     "话剧A",
+					Genres:    []string{},
 					City:      "上海",
 					Venue:     "上海大剧院",
 					ShowTime:  "2026-11-14 19:30:00",
@@ -419,6 +420,7 @@ func TestToCards(t *testing.T) {
 				ProgramCardBase: &vo.ProgramCardBase{
 					ProgramId: 2,
 					Title:     "音乐会B",
+					Genres:    []string{},
 					City:      "北京",
 					Venue:     "中山音乐堂",
 					ShowTime:  "2026-11-14 14:00:00",
@@ -444,6 +446,7 @@ func TestToCards(t *testing.T) {
 				ProgramCardBase: &vo.ProgramCardBase{
 					ProgramId: 3,
 					Title:     "话剧C",
+					Genres:    []string{},
 					ShowTime:  "2026-11-14 14:00:00",
 					MinPrice:  filterTestPrice("300"),
 					MaxPrice:  filterTestPrice("300"),
@@ -467,6 +470,7 @@ func TestToCards(t *testing.T) {
 				ProgramCardBase: &vo.ProgramCardBase{
 					ProgramId: 4,
 					Title:     "话剧D",
+					Genres:    []string{},
 					ShowTime:  "2026-11-14 14:00:00",
 					MinPrice:  filterTestPrice("150"),
 					MaxPrice:  filterTestPrice("150"),
@@ -487,6 +491,7 @@ func TestToCards(t *testing.T) {
 				ProgramCardBase: &vo.ProgramCardBase{
 					ProgramId: 5,
 					Title:     "话剧E",
+					Genres:    []string{},
 					ShowTime:  "2026-11-14 14:00:00",
 					HasRemain: true,
 				},
@@ -508,6 +513,7 @@ func TestToCards(t *testing.T) {
 				ProgramCardBase: &vo.ProgramCardBase{
 					ProgramId: 6,
 					Title:     "话剧F",
+					Genres:    []string{},
 					ShowTime:  "2026-11-14 14:00:00",
 					MinPrice:  filterTestPrice("300"),
 					MaxPrice:  filterTestPrice("300"),
@@ -562,6 +568,7 @@ func TestFilterThenToCards_Recompute(t *testing.T) {
 		ProgramCardBase: &vo.ProgramCardBase{
 			ProgramId: 8,
 			Title:     "话剧G",
+			Genres:    []string{},
 			City:      "上海",
 			Venue:     "上海大剧院",
 			ShowTime:  "2026-11-14 19:30:00",

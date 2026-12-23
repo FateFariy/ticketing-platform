@@ -3,7 +3,6 @@ package search
 import (
 	"context"
 	"fmt"
-	"slices"
 	"time"
 
 	"github.com/swiftbit/ticketing-platform/pkg/common"
@@ -44,7 +43,8 @@ func (a *SpecAssembler) Build(ctx context.Context, in *SearchInput, now time.Tim
 
 	var dropped []enum.Slot
 	spec := &SearchSpec{
-		Query: in.Query,
+		Query:             in.Query,
+		ExcludeProgramIds: in.ExcludeProgramIds,
 	}
 	// 本轮给出任一时间边界即整段使用本轮解析结果
 	if in.DateFrom != "" || in.DateTo != "" {
@@ -61,12 +61,8 @@ func (a *SpecAssembler) Build(ctx context.Context, in *SearchInput, now time.Tim
 		}
 		spec.PriceMax = &price
 	}
-	// 排除节目只对当轮相似推荐生效，不进入工作记忆条件
-	spec.ExcludeProgramIds = slices.Clone(in.ExcludeProgramIds)
 	matches, cities := a.normalizeMatches(ctx, in.Tags, in.Cities)
-	if cities != nil {
-		spec.Cities = cities
-	}
+	spec.Cities = cities
 	spec.UnrestrictedKinds = effectiveUnrestrictedKinds(in.UnrestrictedKinds, in.Tags)
 	spec.Tags = mergeSpecTags(in.Tags, memoryTags, matches, spec.UnrestrictedKinds)
 	return &SpecBuildResult{Spec: spec, Dropped: dropped}, nil
@@ -81,7 +77,7 @@ func effectiveUnrestrictedKinds(declared []enum.TagKind, inTags []*vo.TagFilter)
 // normalizeMatches 一次请求归一本轮标签与城市，返回「维度 + 原话」到规范值的映射，以及归一后的城市取值，城市无规范值时该位保留原值
 func (a *SpecAssembler) normalizeMatches(ctx context.Context, inTags []*vo.TagFilter, cities []string) (map[string]string, []string) {
 	if a.normalizer == nil {
-		return nil, nil
+		return nil, cities
 	}
 	valuesByKind := make(map[enum.TagKind][]string, 3)
 	seen := make(map[string]bool)
@@ -110,12 +106,12 @@ func (a *SpecAssembler) normalizeMatches(ctx context.Context, inTags []*vo.TagFi
 		items = append(items, &vo.TagNormalizeItem{Kind: enum.TagKindCity, Values: cities})
 	}
 	if len(items) == 0 {
-		return map[string]string{}, nil
+		return map[string]string{}, cities
 	}
 	results, err := a.normalizer.NormalizeTags(ctx, items)
 	if err != nil {
 		logx.Errorf("assistant 检索归一失败，按原值继续: items=%d results=%d err=%v", len(items), len(results), err)
-		return map[string]string{}, nil
+		return map[string]string{}, cities
 	}
 	matches := make(map[string]string)
 	var cityMatches []string

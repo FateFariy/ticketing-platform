@@ -106,6 +106,7 @@ func (h *ProgramHit) cardBase() *ProgramCardBase {
 		Description: utils.ClipHead(h.Description, programCardDescriptionLimit),
 		City:        h.City,
 		Venue:       h.Venue,
+		Genres:      utils.NonNil(h.Genres),
 		ShowTime:    utils.FormatDateTime(showTime),
 		MinPrice:    first.Price,
 		MaxPrice:    h.maxVisiblePrice(),
@@ -190,12 +191,13 @@ type ShowTimeBrief struct {
 
 // ProgramQuery 节目检索入参，已完成标签到检索维度的下推
 type ProgramQuery struct {
-	Keyword     string          `json:"keyword"`            // 标题子串
-	Cities      []string        `json:"cities,omitempty"`   // 城市集合，多值 OR
-	DateFrom    *time.Time      `json:"dateFrom,omitempty"` // 演出时间下界
-	DateTo      *time.Time      `json:"dateTo,omitempty"`   // 演出时间上界
-	PriceMax    *common.Decimal `json:"priceMax,omitempty"` // 单张预算上限（元）
-	IncludeTags []*TagCondition `json:"includeTags"`        // 下推的正向标签
-	Page        int             `json:"page"`               // 页码，从 1 起
-	PageSize    int32           `json:"pageSize"`           // 每页条数
+	Keyword           string          `json:"keyword"`                     // 标题子串
+	Cities            []string        `json:"cities,omitempty"`            // 城市集合，多值 OR
+	DateFrom          *time.Time      `json:"dateFrom,omitempty"`          // 演出时间下界
+	DateTo            *time.Time      `json:"dateTo,omitempty"`            // 演出时间上界
+	PriceMax          *common.Decimal `json:"priceMax,omitempty"`          // 单张预算上限（元）
+	IncludeTags       []*TagCondition `json:"includeTags"`                 // 下推的正向标签
+	ExcludeProgramIds []int64         `json:"excludeProgramIds,omitempty"` // 本轮排除的节目 ID
+	Page              int             `json:"page"`                        // 页码，从 1 起
+	PageSize          int             `json:"pageSize"`                    // 每页条数
 }

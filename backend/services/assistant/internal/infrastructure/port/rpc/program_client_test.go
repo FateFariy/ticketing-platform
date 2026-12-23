@@ -192,6 +192,26 @@ func TestProgramClientSearchProgramsMapping(t *testing.T) {
 	}
 }
 
+// TestProgramClientSearchProgramsExcludeProgramIds 断言检索响应按排除 ID 在适配器侧过滤
+func TestProgramClientSearchProgramsExcludeProgramIds(t *testing.T) {
+	excluded := newTestProgramHit()
+	excluded.ProgramId = 34
+	kept := newTestProgramHit()
+	kept.ProgramId = 35
+	fake := &fakeProgramClient{searchResp: &pb.SearchProgramsResp{
+		Code:     0,
+		Programs: []*pb.ProgramSummary{excluded, kept},
+	}}
+	hits, err := NewProgramClient(fake).SearchPrograms(context.Background(),
+		&vo.ProgramQuery{ExcludeProgramIds: []int64{34}})
+	if err != nil {
+		t.Fatalf("检索失败: %v", err)
+	}
+	if len(hits) != 1 || hits[0].ProgramId != 35 {
+		t.Fatalf("应过滤排除节目并保留其余命中: %+v", hits)
+	}
+}
+
 // TestProgramClientListProgramAttributesMapping 断言入参去重、未上架剔除与按 ID 索引的映射
 func TestProgramClientListProgramAttributesMapping(t *testing.T) {
 	unlisted := newTestProgramHit()

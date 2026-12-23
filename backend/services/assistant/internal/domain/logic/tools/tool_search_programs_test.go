@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/swiftbit/ticketing-platform/pkg/common"
+	"github.com/swiftbit/ticketing-platform/pkg/utils"
 	"github.com/swiftbit/ticketing-platform/services/assistant/internal/domain/adapter"
 	"github.com/swiftbit/ticketing-platform/services/assistant/internal/domain/logic/tools/memory"
 	"github.com/swiftbit/ticketing-platform/services/assistant/internal/domain/logic/tools/search"
@@ -33,7 +34,17 @@ func (f *toolFakeQuery) SearchPrograms(_ context.Context, q *vo.ProgramQuery) ([
 	if f.respond == nil {
 		return nil, nil
 	}
-	return f.respond(q)
+	hits, err := f.respond(q)
+	if err != nil || len(q.ExcludeProgramIds) == 0 {
+		return hits, err
+	}
+	kept := make([]*vo.ProgramHit, 0, len(hits))
+	for _, hit := range hits {
+		if !slices.Contains(q.ExcludeProgramIds, hit.ProgramId) {
+			kept = append(kept, hit)
+		}
+	}
+	return kept, nil
 }
 
 func (f *toolFakeQuery) ListProgramAttributes(_ context.Context, _ []int64) (map[int64]*vo.ProgramHit, error) {
@@ -466,6 +477,7 @@ func TestBuildOutput_DualViews(t *testing.T) {
 		reason      *vo.RankReason
 		wantSignals []enum.RecommendSignal
 		wantArtists []string
+		wantGenres  []string
 	}{
 		{
 			name:   "四路信号命中且艺人非空",
@@ -476,13 +488,15 @@ func TestBuildOutput_DualViews(t *testing.T) {
 				enum.RecommendSignalHistory, enum.RecommendSignalPreference,
 			},
 			wantArtists: []string{"周深"},
+			wantGenres:  []string{"话剧"},
 		},
 		{
 			name:        "无偏好证据且无艺人",
-			hit:         toolHit(2, []string{"话剧"}, nil),
+			hit:         toolHit(2, nil, nil),
 			reason:      &vo.RankReason{ProgramId: 2, Availability: one},
 			wantSignals: []enum.RecommendSignal{},
 			wantArtists: []string{},
+			wantGenres:  []string{},
 		},
 	}
 	for _, testCase := range tests {
@@ -514,12 +528,12 @@ func TestBuildOutput_DualViews(t *testing.T) {
 					t.Fatalf("事件卡不应包含模型字段 %s: %s", forbidden, eventJSON)
 				}
 			}
-			// 事件卡键集合：共用事实 + 导航参数，共 11 个键
+			// 事件卡键集合：共用事实 + 导航参数，共 12 个键
 			eventFields := map[string]json.RawMessage{}
 			if err := json.Unmarshal(eventJSON, &eventFields); err != nil {
 				t.Fatalf("事件卡键集合解析失败: %v", err)
 			}
-			wantKeys := []string{"programId", "title", "description", "city", "venue", "showTime",
+			wantKeys := []string{"programId", "title", "description", "genres", "city", "venue", "showTime",
 				"minPrice", "maxPrice", "hasRemain", "imageUrl", "deepLink"}
 			if len(eventFields) != len(wantKeys) {
 				t.Fatalf("事件卡键数量应为 %d，实际 %d: %s", len(wantKeys), len(eventFields), eventJSON)
@@ -549,6 +563,10 @@ func TestBuildOutput_DualViews(t *testing.T) {
 			if !slices.Equal(modelCard.Artists, testCase.wantArtists) {
 				t.Fatalf("模型卡艺人取值不符: got %v want %v", modelCard.Artists, testCase.wantArtists)
 			}
+			if !slices.Equal(modelCard.Genres, testCase.wantGenres) || !slices.Equal(eventCard.Genres, testCase.wantGenres) {
+				t.Fatalf("两张卡的 genres 应同源且为空数组: model=%v event=%v want=%v",
+					modelCard.Genres, eventCard.Genres, testCase.wantGenres)
+			}
 			if modelCard.RecommendSignals == nil || !slices.Equal(modelCard.RecommendSignals, testCase.wantSignals) {
 				t.Fatalf("模型卡推荐理由标签不符: got %v want %v", modelCard.RecommendSignals, testCase.wantSignals)
 			}
@@ -561,43 +579,7 @@ func TestBuildOutput_DualViews(t *testing.T) {
 	}
 }
 
-// TestSearchPrograms_SimilarCardLimit 验证相似推荐条数：自定义生效、非正取默认 5、超上界按检索条数封顶
-func TestSearchPrograms_SimilarCardLimit(t *testing.T) {
-	query := &toolFakeQuery{respond: func(q *vo.ProgramQuery) ([]*vo.ProgramHit, error) {
-		hits := make([]*vo.ProgramHit, 0, q.PageSize)
-		for i := int32(0); i < q.PageSize; i++ {
-			hits = append(hits, toolHit(int64(200+i), []string{"话剧"}, nil))
-		}
-		return hits, nil
-	}}
-	tool := newToolForTest(t, query, nil)
-
-	tests := []struct {
-		name  string
-		limit int
-		want  int
-	}{
-		{"自定义条数", 2, 2},
-		{"非正取默认", 0, 5},
-		{"超上界封顶", 1000, 20},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			out, err := tool.Invoke(toolTestCtx(), &SearchProgramsInput{
-				ExcludeProgramIds: []int64{101},
-				Limit:             tt.limit,
-			})
-			if err != nil {
-				t.Fatalf("相似推荐失败: %v", err)
-			}
-			if got := len(searchPayload(t, out).ProgramCards); got != tt.want {
-				t.Fatalf("相似推荐条数不符: got %d want %d", got, tt.want)
-			}
-		})
-	}
-}
-
-// TestSearchPrograms_SimilarRecommend 验证相似推荐排除当前节目、同艺人优先再补同类型并截断 3 条
+// TestSearchPrograms_SimilarRecommend 验证相似推荐排除当前节目、同艺人优先再补同类型并截断到内部上限
 func TestSearchPrograms_SimilarRecommend(t *testing.T) {
 	query := &toolFakeQuery{respond: func(q *vo.ProgramQuery) ([]*vo.ProgramHit, error) {
 		for _, tag := range q.IncludeTags {
@@ -623,6 +605,7 @@ func TestSearchPrograms_SimilarRecommend(t *testing.T) {
 			{Kind: enum.TagKindArtist, Value: "周深", Polarity: enum.TagPolarityInclude},
 			{Kind: enum.TagKindGenre, Value: "话剧", Polarity: enum.TagPolarityInclude},
 		},
+		Mode:              search.ModeSimilar,
 		ExcludeProgramIds: []int64{101},
 	}
 	out, err := tool.Invoke(toolTestCtx(), in)
@@ -636,7 +619,7 @@ func TestSearchPrograms_SimilarRecommend(t *testing.T) {
 	}
 	want := []int64{201, 202, 301, 302}
 	if len(got) != len(want) {
-		t.Fatalf("相似推荐应截断为 5 条（本轮 4 条均未超上限），实际 %v", got)
+		t.Fatalf("相似推荐返回条数应不超过统一条数上限（本轮 4 条均未超上限），实际 %v", got)
 	}
 	for i := range want {
 		if got[i] != want[i] {
@@ -653,6 +636,169 @@ func TestSearchPrograms_SimilarRecommend(t *testing.T) {
 	second := query.queries[1]
 	if len(second.IncludeTags) != 1 || second.IncludeTags[0].Kind != enum.TagKindGenre {
 		t.Fatalf("第二次检索应只带类型标签: %+v", second.IncludeTags)
+	}
+	if !slices.Equal(query.queries[0].ExcludeProgramIds, []int64{101}) {
+		t.Fatalf("同艺人阶段应把当前节目下推排除: %v", query.queries[0].ExcludeProgramIds)
+	}
+	if !slices.Equal(second.ExcludeProgramIds, []int64{101, 201, 202}) {
+		t.Fatalf("同类型补足阶段应把已选节目并入排除集: %v", second.ExcludeProgramIds)
+	}
+}
+
+// TestSearchPrograms_RebatchUsesNormalFlowAndExcludesEveryStage 验证换一批走普通检索：排除在初始、翻倍与放宽每步生效，并可经放宽达到阈值
+func TestSearchPrograms_RebatchUsesNormalFlowAndExcludesEveryStage(t *testing.T) {
+	query := &toolFakeQuery{respond: func(q *vo.ProgramQuery) ([]*vo.ProgramHit, error) {
+		if slices.Contains(q.Cities, "苏州") {
+			return []*vo.ProgramHit{
+				toolHit(1, []string{"话剧"}, nil), toolHit(2, []string{"话剧"}, nil),
+				toolHit(3, []string{"话剧"}, nil), toolHit(4, []string{"话剧"}, nil),
+				toolHit(5, []string{"话剧"}, nil),
+			}, nil
+		}
+		if len(q.IncludeTags) == 0 {
+			return []*vo.ProgramHit{
+				toolHit(1, []string{"话剧"}, nil), toolHit(2, []string{"话剧"}, nil),
+				toolHit(3, []string{"话剧"}, nil), toolHit(4, []string{"话剧"}, nil),
+			}, nil
+		}
+		return []*vo.ProgramHit{
+			toolHit(1, []string{"话剧"}, nil), toolHit(2, []string{"话剧"}, nil),
+			toolHit(9, []string{"话剧"}, nil),
+		}, nil
+	}}
+	tool := newToolForTest(t, query, []string{"苏州"})
+
+	out, err := tool.Invoke(toolTestCtx(), &SearchProgramsInput{
+		City:              []string{"上海"},
+		Tags:              []TagInput{{Kind: enum.TagKindGenre, Value: "话剧", Polarity: enum.TagPolarityInclude}},
+		ExcludeProgramIds: []int64{1, 2},
+	})
+	if err != nil {
+		t.Fatalf("换一批检索失败: %v", err)
+	}
+	result := searchPayload(t, out)
+	got := make([]int64, 0, len(result.ProgramCards))
+	for _, card := range result.ProgramCards {
+		got = append(got, card.ProgramId)
+	}
+	if want := []int64{3, 4, 5}; !slices.Equal(got, want) {
+		t.Fatalf("换一批应走普通放宽流程并全程排除已展示节目: got %v want %v", got, want)
+	}
+	if result.Relaxation == nil || result.Relaxation.Threshold != 3 ||
+		result.Relaxation.Outcome != search.RelaxOutcomeMet {
+		t.Fatalf("放宽阈值与结果状态不符: %+v", result.Relaxation)
+	}
+	wantDims := []string{"genre_preference", "hot_cities"}
+	if len(result.Relaxation.Steps) != len(wantDims) {
+		t.Fatalf("放宽步骤不符: %+v", result.Relaxation.Steps)
+	}
+	for i, dim := range wantDims {
+		if result.Relaxation.Steps[i].Dim != dim {
+			t.Fatalf("第 %d 步放宽维度应为 %s: %+v", i+1, dim, result.Relaxation.Steps)
+		}
+	}
+	wantPages := []int{22, 44, 22, 22}
+	if len(query.queries) != len(wantPages) {
+		t.Fatalf("检索次数不符: got %d want %d", len(query.queries), len(wantPages))
+	}
+	for i, page := range wantPages {
+		if query.queries[i].PageSize != page {
+			t.Fatalf("第 %d 次检索条数应为 %d，实际 %d", i+1, page, query.queries[i].PageSize)
+		}
+		if !slices.Equal(query.queries[i].ExcludeProgramIds, []int64{1, 2}) {
+			t.Fatalf("第 %d 次检索应全程下推排除 ID: %v", i+1, query.queries[i].ExcludeProgramIds)
+		}
+	}
+}
+
+// TestSearchPrograms_ModeDefaultsAndThreshold 验证内部条数限制：两条路径统一 20 条、排除扩页与非法 mode 回退普通检索
+func TestSearchPrograms_ModeDefaultsAndThreshold(t *testing.T) {
+	hitsByPageSize := func(q *vo.ProgramQuery) []*vo.ProgramHit {
+		hits := make([]*vo.ProgramHit, 0, q.PageSize)
+		for i := 0; i < q.PageSize; i++ {
+			hits = append(hits, toolHit(int64(i+1), []string{"话剧"}, nil))
+		}
+		return hits
+	}
+	twoHits := func(_ *vo.ProgramQuery) []*vo.ProgramHit {
+		return []*vo.ProgramHit{toolHit(1, []string{"话剧"}, nil), toolHit(2, []string{"话剧"}, nil)}
+	}
+	tests := []struct {
+		name          string
+		input         *SearchProgramsInput
+		respond       func(*vo.ProgramQuery) []*vo.ProgramHit
+		wantCards     int
+		wantPages     []int
+		wantThreshold int
+		wantOutcome   string
+	}{
+		{
+			name:          "普通检索固定返回 20 条",
+			input:         &SearchProgramsInput{},
+			respond:       hitsByPageSize,
+			wantCards:     20,
+			wantPages:     []int{20},
+			wantThreshold: 3,
+			wantOutcome:   search.RelaxOutcomeMet,
+		},
+		{
+			name:          "相似推荐按统一条数上限截断并下推去重排除 ID 扩页",
+			input:         &SearchProgramsInput{Mode: search.ModeSimilar, ExcludeProgramIds: []int64{1, 1, 2}},
+			respond:       hitsByPageSize,
+			wantCards:     20,
+			wantPages:     []int{22},
+			wantThreshold: 0,
+			wantOutcome:   search.RelaxOutcomeMet,
+		},
+		{
+			name:          "非法 mode 按普通检索处理",
+			input:         &SearchProgramsInput{Mode: "unknown"},
+			respond:       twoHits,
+			wantCards:     2,
+			wantPages:     []int{20, 40},
+			wantThreshold: 3,
+			wantOutcome:   search.RelaxOutcomeNoRelaxableDimension,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			query := &toolFakeQuery{respond: func(q *vo.ProgramQuery) ([]*vo.ProgramHit, error) {
+				return tt.respond(q), nil
+			}}
+			out, err := newToolForTest(t, query, nil).Invoke(toolTestCtx(), tt.input)
+			if err != nil {
+				t.Fatalf("检索失败: %v", err)
+			}
+			result := searchPayload(t, out)
+			if got := len(result.ProgramCards); got != tt.wantCards {
+				t.Fatalf("返回条数不符: got %d want %d", got, tt.wantCards)
+			}
+			if len(query.queries) != len(tt.wantPages) {
+				t.Fatalf("检索次数不符: got %d want %d", len(query.queries), len(tt.wantPages))
+			}
+			wantExclude := utils.Distinct(tt.input.ExcludeProgramIds)
+			for i, page := range tt.wantPages {
+				if query.queries[i].PageSize != page {
+					t.Fatalf("第 %d 次检索条数应为 %d，实际 %d", i+1, page, query.queries[i].PageSize)
+				}
+				if !slices.Equal(query.queries[i].ExcludeProgramIds, wantExclude) {
+					t.Fatalf("第 %d 次检索排除 ID 不符: got %v want %v", i+1, query.queries[i].ExcludeProgramIds, wantExclude)
+				}
+			}
+			if result.Relaxation == nil || result.Relaxation.Threshold != tt.wantThreshold ||
+				result.Relaxation.Outcome != tt.wantOutcome {
+				t.Fatalf("阈值或结果状态不符: %+v", result.Relaxation)
+			}
+			excluded := make(map[int64]bool, len(tt.input.ExcludeProgramIds))
+			for _, id := range tt.input.ExcludeProgramIds {
+				excluded[id] = true
+			}
+			for _, card := range result.ProgramCards {
+				if excluded[card.ProgramId] {
+					t.Fatalf("结果不应包含排除节目 %d: %+v", card.ProgramId, result.ProgramCards)
+				}
+			}
+		})
 	}
 }
 
@@ -696,14 +842,12 @@ func TestSearchPrograms_WorkingMemorySession(t *testing.T) {
 	cases := []struct {
 		name       string
 		initial    *vo.WorkingMemory
-		maxIds     int
 		steps      []step
 		wantEvents [][]int64
 		wantCity   []string
 	}{
 		{
-			name:   "单轮多次调用并集去重",
-			maxIds: adapter.DefaultWorkingMemoryMaxIds,
+			name: "单轮多次调用并集去重",
 			steps: []step{
 				{input: &SearchProgramsInput{}, ids: []int64{101, 102, 103}},
 				{input: &SearchProgramsInput{}, ids: []int64{103, 104, 105}},
@@ -715,8 +859,7 @@ func TestSearchPrograms_WorkingMemorySession(t *testing.T) {
 			wantCity: nil,
 		},
 		{
-			name:   "超出上限丢弃最早项保留最近展示",
-			maxIds: 3,
+			name: "会话仅保序去重不截断",
 			initial: &vo.WorkingMemory{
 				Spec:               vo.WorkingMemorySpec{City: []string{"上海"}},
 				SearchedProgramIds: []int64{101, 102},
@@ -724,12 +867,23 @@ func TestSearchPrograms_WorkingMemorySession(t *testing.T) {
 			steps: []step{
 				{input: &SearchProgramsInput{City: []string{"上海"}}, ids: []int64{102, 103, 104}},
 			},
-			wantEvents: [][]int64{{102, 103, 104}},
+			wantEvents: [][]int64{{101, 102, 103, 104}},
 			wantCity:   []string{"上海"},
 		},
 		{
-			name:   "相似推荐只累计展示 ID 不改持久化条件",
-			maxIds: adapter.DefaultWorkingMemoryMaxIds,
+			name: "相似推荐只累计展示 ID 不改持久化条件",
+			initial: &vo.WorkingMemory{
+				Spec:               vo.WorkingMemorySpec{City: []string{"上海"}},
+				SearchedProgramIds: []int64{101},
+			},
+			steps: []step{
+				{input: &SearchProgramsInput{City: []string{"北京"}, Mode: search.ModeSimilar, ExcludeProgramIds: []int64{101}}, ids: []int64{201, 202, 203}, city: "北京"},
+			},
+			wantEvents: [][]int64{{101, 201, 202, 203}},
+			wantCity:   []string{"上海"},
+		},
+		{
+			name: "换一批走普通检索更新持久化条件",
 			initial: &vo.WorkingMemory{
 				Spec:               vo.WorkingMemorySpec{City: []string{"上海"}},
 				SearchedProgramIds: []int64{101},
@@ -738,7 +892,7 @@ func TestSearchPrograms_WorkingMemorySession(t *testing.T) {
 				{input: &SearchProgramsInput{City: []string{"北京"}, ExcludeProgramIds: []int64{101}}, ids: []int64{201, 202, 203}, city: "北京"},
 			},
 			wantEvents: [][]int64{{101, 201, 202, 203}},
-			wantCity:   []string{"上海"},
+			wantCity:   []string{"北京"},
 		},
 	}
 	for _, c := range cases {
@@ -758,7 +912,7 @@ func TestSearchPrograms_WorkingMemorySession(t *testing.T) {
 				return hits, nil
 			}}
 			tool := newToolForTest(t, query, nil)
-			session := adapter.NewWorkingMemorySession(c.initial, c.maxIds)
+			session := adapter.NewWorkingMemorySession(c.initial)
 			ctx := adapter.WithWorkingMemorySession(toolTestCtx(), session)
 			for i, st := range c.steps {
 				out, err := tool.Invoke(ctx, st.input)

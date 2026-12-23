@@ -18,7 +18,7 @@ type SearchSpec struct {
 	DateFrom          *time.Time         `json:"dateFrom,omitempty"`          // nil 表示未指定
 	DateTo            *time.Time         `json:"dateTo,omitempty"`            // nil 表示未指定
 	PriceMax          *common.Decimal    `json:"priceMax,omitempty"`          // 元；nil 表示不限
-	ExcludeProgramIds []int64            `json:"excludeProgramIds,omitempty"` // 相似推荐时排除的节目
+	ExcludeProgramIds []int64            `json:"excludeProgramIds,omitempty"` // 本轮排除的节目，仅作排除、不切换检索模式
 	UnrestrictedKinds []enum.TagKind     `json:"unrestrictedKinds,omitempty"` // 本轮显式不限的标签维度
 }
 

@@ -1,6 +1,9 @@
 package vo
 
 import (
+	"slices"
+
+	"github.com/swiftbit/ticketing-platform/pkg/utils"
 	"github.com/swiftbit/ticketing-platform/services/assistant/internal/domain/model/enum"
 )
 
@@ -20,4 +23,26 @@ type WorkingMemorySpec struct {
 	DateTo            string          `json:"dateTo,omitempty"`            // YYYY-MM-DD HH:mm:ss，UTC+8
 	PriceMax          string          `json:"priceMax,omitempty"`          // 元，十进制字符串
 	UnrestrictedKinds []enum.TagKind  `json:"unrestrictedKinds,omitempty"` // 本轮显式不限的标签维度
+}
+
+// Clone 复制条件中的引用字段，避免外部改写会话快照
+func (s *WorkingMemorySpec) Clone() *WorkingMemorySpec {
+	if s == nil {
+		return nil
+	}
+	clone := *s
+	clone.Tags = utils.ClonePointers(s.Tags)
+	clone.UnrestrictedKinds = slices.Clone(s.UnrestrictedKinds)
+	return &clone
+}
+
+// Clone 复制工作记忆快照中的引用字段
+func (m *WorkingMemory) Clone() *WorkingMemory {
+	if m == nil {
+		return nil
+	}
+	clone := *m
+	clone.Spec = *m.Spec.Clone()
+	clone.SearchedProgramIds = slices.Clone(m.SearchedProgramIds)
+	return &clone
 }

@@ -12,6 +12,7 @@ type ProgramCardBase struct {
 	Description string          `json:"description"` // 节目简介，按 rune 截断至 100 字
 	City        string          `json:"city"`
 	Venue       string          `json:"venue"`
+	Genres      []string        `json:"genres"`   // 类型集合，无类型时为空数组
 	ShowTime    string          `json:"showTime"` // 演出时间，格式 YYYY-MM-DD HH:mm:ss，UTC+8
 	MinPrice    *common.Decimal `json:"minPrice"` // 最低票价，单位为元
 	MaxPrice    *common.Decimal `json:"maxPrice"` // 可见票档最高价，单位为元

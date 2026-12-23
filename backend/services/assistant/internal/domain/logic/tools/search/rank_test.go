@@ -448,7 +448,7 @@ func TestRankRepeatPenalty(t *testing.T) {
 
 		for _, tt := range []struct {
 			programId int64
-			repeat    int32
+			repeat    int
 		}{
 			{1, 0}, {2, 0}, {3, 1}, {4, 2}, {5, 0},
 		} {

@@ -292,7 +292,7 @@ func (r *Ranker) applyRepeatPenalty(entries []*rankEntry, weights *RankWeights) 
 			venueCounts[venueKey]++
 		}
 
-		entry.reason.Repeat = int32(excess)
+		entry.reason.Repeat = excess
 		entry.reason.Score = entry.baseScore.Sub(weights.Repeat.Mul(common.NewFromInt(excess)))
 		entry.score = entry.reason.Score
 	}

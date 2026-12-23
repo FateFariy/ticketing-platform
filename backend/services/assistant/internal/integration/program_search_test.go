@@ -505,6 +505,9 @@ func TestProgramSearchRoundTripFrames(t *testing.T) {
 		if want := []string{fmt.Sprintf("剧社%d", eventCard.ProgramId)}; !slices.Equal(modelCard.Artists, want) {
 			t.Fatalf("第 %d 张模型卡艺人取值不符: got %v want %v", i, modelCard.Artists, want)
 		}
+		if want := []string{"话剧"}; !slices.Equal(modelCard.Genres, want) || !slices.Equal(eventCard.Genres, want) {
+			t.Fatalf("第 %d 张卡 genres 应同源: model=%v event=%v want=%v", i, modelCard.Genres, eventCard.Genres, want)
+		}
 		if modelCard.RecommendSignals == nil {
 			t.Fatalf("第 %d 张模型卡必须下发 recommendSignals 而非缺失", i)
 		}

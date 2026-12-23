@@ -70,10 +70,10 @@ type BehaviorConf struct {
 
 // SearchConf 检索条数：初始 limit、翻倍重查上限与供给阈值，以及检索入口解析开关
 type SearchConf struct {
-	Limit            int32 `json:",default=20"`   // 初始检索条数
-	MaxLimit         int32 `json:",default=50"`   // 翻倍重查上限
-	MinResults       int32 `json:",default=3"`    // 过滤后可见节目数的供给阈值，低于该值进入翻倍与放宽
-	NormalizeEnabled bool  `json:",default=true"` // 是否在检索入口把标签与城市归一为目录规范值
+	Limit            int  `json:",default=20"`   // 初始检索条数
+	MaxLimit         int  `json:",default=50"`   // 翻倍重查上限
+	MinResults       int  `json:",default=3"`    // 过滤后可见节目数的供给阈值，低于该值进入翻倍与放宽
+	NormalizeEnabled bool `json:",default=true"` // 是否在检索入口把标签与城市归一为目录规范值
 }
 
 // RankConf 权重直接以 common.Decimal 声明

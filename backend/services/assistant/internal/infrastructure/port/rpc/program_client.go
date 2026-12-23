@@ -4,6 +4,7 @@ package rpc
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"google.golang.org/grpc"
 
@@ -44,7 +45,13 @@ func (c *ProgramClientImpl) SearchPrograms(ctx context.Context, q *vo.ProgramQue
 	if resp.GetCode() != 0 {
 		return nil, common.NewBizError(int(resp.GetCode()), resp.GetMsg())
 	}
-	return toProgramHits(resp.GetPrograms())
+	programs := resp.GetPrograms()
+	if q != nil && len(q.ExcludeProgramIds) > 0 {
+		programs = slices.DeleteFunc(programs, func(summary *pb.ProgramSummary) bool {
+			return slices.Contains(q.ExcludeProgramIds, summary.GetProgramId())
+		})
+	}
+	return toProgramHits(programs)
 }
 
 // ListProgramAttributes 按 ID 批量取回可归约的节目属性，入参去重、只含已上架，以节目 ID 为 key
@@ -161,7 +168,7 @@ func buildSearchReq(q *vo.ProgramQuery) *pb.SearchProgramsReq {
 	req.Keyword = q.Keyword
 	req.Cities = q.Cities
 	req.Page = int32(q.Page)
-	req.PageSize = q.PageSize
+	req.PageSize = int32(q.PageSize)
 	for _, tag := range q.IncludeTags {
 		if tag.Polarity != enum.TagPolarityInclude {
 			continue

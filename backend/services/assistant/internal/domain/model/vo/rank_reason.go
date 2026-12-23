@@ -14,7 +14,7 @@ type RankReason struct {
 	Preference   common.Decimal `json:"preference"`       // 抽取偏好
 	Availability common.Decimal `json:"availability"`     // 可售性
 	OnSale       common.Decimal `json:"onSale"`           // 开售时效
-	Repeat       int32          `json:"repeat"`           // 重复超出条数，未扣为 0
+	Repeat       int            `json:"repeat"`           // 重复超出条数，未扣为 0
 	Score        common.Decimal `json:"score"`            // 归一化后的最终得分
 }
 
