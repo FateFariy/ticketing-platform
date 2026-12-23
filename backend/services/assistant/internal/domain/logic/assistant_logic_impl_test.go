@@ -14,6 +14,7 @@ import (
 	"github.com/swiftbit/ticketing-platform/pkg/common"
 	"github.com/swiftbit/ticketing-platform/pkg/utils"
 	"github.com/swiftbit/ticketing-platform/services/assistant/internal/domain/adapter"
+	"github.com/swiftbit/ticketing-platform/services/assistant/internal/domain/logic/tools/memory"
 	"github.com/swiftbit/ticketing-platform/services/assistant/internal/domain/model/entity"
 	"github.com/swiftbit/ticketing-platform/services/assistant/internal/domain/model/enum"
 	"github.com/swiftbit/ticketing-platform/services/assistant/internal/domain/model/vo"
@@ -505,19 +506,31 @@ type logicFixture struct {
 	runner     *fakeRunner
 	logic      *assistantLogic
 	idSeq      int
+
+	now                func() time.Time
+	memory             memory.PreferenceReader
+	workingMemoryStore adapter.WorkingMemoryStore
+	touchInterval      time.Duration
+	injectWindow       time.Duration
+	retentionWindow    time.Duration
 }
 
 // newLogicFixture 构造测试夹具，时钟固定以便断言租约判断
 func newLogicFixture() *logicFixture {
 	f := &logicFixture{
-		conv:       newFakeConversationRepo(),
-		turns:      newFakeTurnRepo(),
-		run:        newFakeRunRepo(),
-		workingMem: &fakeWorkingMemoryStore{data: make(map[string]*vo.WorkingMemory)},
-		emitter:    &frameRecorder{},
-		runner:     &fakeRunner{},
-		registry:   NewRunRegistry(&fakeAbortSignal{}),
+		conv:            newFakeConversationRepo(),
+		turns:           newFakeTurnRepo(),
+		run:             newFakeRunRepo(),
+		workingMem:      &fakeWorkingMemoryStore{data: make(map[string]*vo.WorkingMemory)},
+		emitter:         &frameRecorder{},
+		runner:          &fakeRunner{},
+		registry:        NewRunRegistry(&fakeAbortSignal{}),
+		now:             func() time.Time { return time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC) },
+		touchInterval:   time.Minute,
+		injectWindow:    30 * time.Minute,
+		retentionWindow: 72 * time.Hour,
 	}
+	f.workingMemoryStore = f.workingMem
 	f.logic = NewAssistantLogic(
 		f.conv,
 		f.turns,
@@ -527,16 +540,60 @@ func newLogicFixture() *logicFixture {
 		nil,
 		nil,
 		time.Minute,
-		time.Minute,
+		f.touchInterval,
 		3,
-		72*time.Hour,
-		30*time.Minute,
+		f.retentionWindow,
+		f.injectWindow,
 		f.workingMem,
 		"owner-1",
-		func() time.Time { return time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC) },
+		f.now,
 		f.nextId,
 	).(*assistantLogic)
 	return f
+}
+
+// rebuildLogic 按夹具当前配置重建领域逻辑入口，用于调整配置后仍走 f.logic 的场景
+func (f *logicFixture) rebuildLogic() {
+	f.logic = NewAssistantLogic(
+		f.conv,
+		f.turns,
+		f.run,
+		f.registry,
+		f.runner,
+		f.memory,
+		f.logic.preferences,
+		time.Minute,
+		f.touchInterval,
+		3,
+		f.retentionWindow,
+		f.injectWindow,
+		f.workingMemoryStore,
+		"owner-1",
+		f.now,
+		f.nextId,
+	).(*assistantLogic)
+}
+
+// newExecutor 按夹具当前配置构造无状态执行器，供单元级测试直接驱动辅助方法
+func (f *logicFixture) newExecutor() *runExecutor {
+	return &runExecutor{
+		conversationsRepo:  f.conv,
+		turnsRepo:          f.turns,
+		runsRepo:           f.run,
+		registry:           f.registry,
+		runner:             f.runner,
+		memory:             f.memory,
+		terminal:           f.logic.terminal,
+		workingMemoryStore: f.workingMemoryStore,
+		leaseTTL:           time.Minute,
+		touchInterval:      f.touchInterval,
+		historyRounds:      3,
+		retentionWindow:    f.retentionWindow,
+		injectWindow:       f.injectWindow,
+		owner:              "owner-1",
+		now:                f.now,
+		newId:              f.nextId,
+	}
 }
 
 func (f *logicFixture) nextId() string {
@@ -749,10 +806,10 @@ func TestAssistantRunLeaseLost(t *testing.T) {
 	f.conv.leaseRowsSet = true
 	f.conv.leaseRows = 0
 	f.runner.block = true
-	f.logic.touchInterval = 2 * time.Millisecond
+	f.touchInterval = 2 * time.Millisecond
 
 	done := make(chan error, 1)
-	go func() { done <- f.logic.Run(context.Background(), f.emitter, 1001, "你好") }()
+	go func() { done <- f.newExecutor().Execute(context.Background(), f.emitter, 1001, "你好") }()
 
 	select {
 	case err := <-done:
@@ -902,7 +959,7 @@ func TestAssistantLoadHistorySkipsUnansweredTurn(t *testing.T) {
 		&entity.ConversationTurn{TurnId: "t-3", ConversationId: "conv-1", UserId: 1001, Question: "问题3", Answer: "回答3", CreatedAt: base.Add(3 * time.Second)},
 	)
 
-	pairs, err := f.logic.loadHistory(context.Background(), 1001, base.Add(-72*time.Hour))
+	pairs, err := f.newExecutor().loadHistory(context.Background(), 1001, base.Add(-72*time.Hour))
 	if err != nil {
 		t.Fatalf("查询历史失败: %v", err)
 	}
@@ -979,7 +1036,7 @@ func TestResolveConversation(t *testing.T) {
 			if tt.setup != nil {
 				tt.setup(f)
 			}
-			conv, err := f.logic.resolveConversation(context.Background(), 1001)
+			conv, err := f.newExecutor().resolveConversation(context.Background(), 1001)
 			if !errors.Is(err, tt.wantErr) {
 				t.Fatalf("期望错误 %v，实际 %v", tt.wantErr, err)
 			}
@@ -1078,7 +1135,7 @@ func TestRetentionWindowFiltering(t *testing.T) {
 				t.Fatalf("消息列表留存下界期望 %v，实际 %v", retentionCutoff, got)
 			}
 
-			pairs, err := f.logic.loadHistory(context.Background(), 1001, injectCutoff)
+			pairs, err := f.newExecutor().loadHistory(context.Background(), 1001, injectCutoff)
 			if err != nil {
 				t.Fatalf("历史注入查询失败: %v", err)
 			}
@@ -1135,8 +1192,9 @@ func TestInsertTurnSoftCleanup(t *testing.T) {
 	for _, tt := range cases {
 		t.Run(tt.name, func(t *testing.T) {
 			f := newLogicFixture()
-			f.logic.injectWindow = tt.injectWindow
-			f.logic.retentionWindow = tt.retentionWindow
+			f.injectWindow = tt.injectWindow
+			f.retentionWindow = tt.retentionWindow
+			f.rebuildLogic()
 			f.turns.deleteErr = tt.deleteErr
 			f.turns.turns = append(f.turns.turns,
 				&entity.ConversationTurn{TurnId: "t-out", UserId: 1001, Question: "窗口外", CreatedAt: now.Add(-73 * time.Hour)},
@@ -1145,7 +1203,7 @@ func TestInsertTurnSoftCleanup(t *testing.T) {
 				&entity.ConversationTurn{TurnId: "t-in", UserId: 1001, Question: "窗口内", Answer: "窗口内回答", CreatedAt: now.Add(-time.Minute)},
 			)
 
-			turn, err := f.logic.insertTurn(context.Background(), 1001, "conv-1", "本轮")
+			turn, err := f.newExecutor().insertTurn(context.Background(), 1001, "conv-1", "本轮")
 			if err != nil {
 				t.Fatalf("写入轮次失败: %v", err)
 			}
@@ -1177,7 +1235,7 @@ func TestInsertTurnSoftCleanup(t *testing.T) {
 				if !slices.Equal(visible, tt.wantVisible) {
 					t.Fatalf("留存窗口可见轮次不符: 期望 %v，实际 %v", tt.wantVisible, visible)
 				}
-				pairs, err := f.logic.loadHistory(context.Background(), 1001, now.Add(-f.logic.injectWindow))
+				pairs, err := f.newExecutor().loadHistory(context.Background(), 1001, now.Add(-f.injectWindow))
 				if err != nil {
 					t.Fatalf("历史注入查询失败: %v", err)
 				}
@@ -1198,10 +1256,10 @@ func TestInsertTurnSoftCleanup(t *testing.T) {
 func TestAssistantRunTwoWindows(t *testing.T) {
 	f := newLogicFixture()
 	f.runner.text = "回答"
-	now := f.logic.now()
-	injectCutoff := now.Add(-f.logic.injectWindow)
-	retentionCutoff := now.Add(-f.logic.retentionWindow)
-	cleanupCutoff := now.Add(-max(f.logic.injectWindow, f.logic.retentionWindow))
+	now := f.now()
+	injectCutoff := now.Add(-f.injectWindow)
+	retentionCutoff := now.Add(-f.retentionWindow)
+	cleanupCutoff := now.Add(-max(f.injectWindow, f.retentionWindow))
 	f.turns.turns = append(f.turns.turns,
 		&entity.ConversationTurn{TurnId: "t-old", UserId: 1001, Question: "清理外", Answer: "旧回答", CreatedAt: cleanupCutoff.Add(-time.Second)},
 		&entity.ConversationTurn{TurnId: "t-middle", UserId: 1001, Question: "注入窗口外", Answer: "中间回答", CreatedAt: now.Add(-time.Hour)},
@@ -1250,8 +1308,8 @@ func TestAssistantRunWorkingMemoryCommit(t *testing.T) {
 		}
 	}
 	simulateSearch := func(ctx context.Context) {
-		session, ok := adapter.WorkingMemorySessionFrom(ctx)
-		if !ok {
+		session := adapter.WorkingMemorySessionFrom(ctx)
+		if session == nil {
 			panic("本轮未注入工作记忆会话")
 		}
 		session.Record([]int64{201, 202}, &vo.WorkingMemorySpec{City: []string{"上海"}})
@@ -1294,7 +1352,8 @@ func TestAssistantRunWorkingMemoryCommit(t *testing.T) {
 		{
 			name: "存储未装配按能力关闭正常完成一轮",
 			setup: func(f *logicFixture) {
-				f.logic.workingMemoryStore = nil
+				f.workingMemoryStore = nil
+				f.rebuildLogic()
 				f.runner.text = "回答"
 			},
 			wantLoads:  0,

@@ -125,7 +125,7 @@ func (f *programSearchCityQuery) SearchPrograms(_ context.Context, q *vo.Program
 	f.queries = append(f.queries, &clone)
 	f.mu.Unlock()
 
-	if q.City != "苏州" {
+	if !slices.Contains(q.Cities, "苏州") {
 		return nil, nil
 	}
 	hit := programSearchHit(1101)
@@ -148,7 +148,7 @@ func (f *programSearchCityQuery) queriesFor(city string) []*vo.ProgramQuery {
 	defer f.mu.Unlock()
 	var result []*vo.ProgramQuery
 	for _, q := range f.queries {
-		if q.City == city {
+		if slices.Contains(q.Cities, city) {
 			result = append(result, q)
 		}
 	}
@@ -528,7 +528,7 @@ func TestProgramSearchRoundTripFrames(t *testing.T) {
 		value.Relaxation.Steps[0].Before != 2 || value.Relaxation.Steps[0].After != 2 {
 		t.Fatalf("放宽事实应只记录类型偏好一步: %+v", value.Relaxation)
 	}
-	if value.Relaxation.Threshold != 3 || value.Relaxation.Outcome != vo.RelaxOutcomeExhausted {
+	if value.Relaxation.Threshold != 3 || value.Relaxation.Outcome != search.RelaxOutcomeExhausted {
 		t.Fatalf("翻倍与放宽后仍不足 3 条应为 exhausted: %+v", value.Relaxation)
 	}
 
@@ -583,7 +583,7 @@ func TestProgramSearchNeighborCityRelaxation(t *testing.T) {
 	if !slices.Equal(value.Relaxation.Steps[1].Cities, []string{"上海", "苏州"}) {
 		t.Fatalf("热门城市步骤应记录原城市在前的城市集合，实际 %+v", value.Relaxation.Steps[1])
 	}
-	if value.Relaxation.Outcome != vo.RelaxOutcomeExhausted {
+	if value.Relaxation.Outcome != search.RelaxOutcomeExhausted {
 		t.Fatalf("放宽后仍不足阈值应为 exhausted，实际 %q", value.Relaxation.Outcome)
 	}
 	if value.WorkingMemory == nil || !slices.Equal(value.WorkingMemory.Spec.City, []string{"上海"}) {
@@ -683,7 +683,7 @@ func TestProgramSearchThresholdRelaxStops(t *testing.T) {
 		t.Fatalf("放宽后达到阈值应返回 3 张节目卡，实际 %d 张", len(value.ProgramCards))
 	}
 	relaxation := value.Relaxation
-	if relaxation == nil || relaxation.Threshold != 3 || relaxation.Outcome != vo.RelaxOutcomeMet {
+	if relaxation == nil || relaxation.Threshold != 3 || relaxation.Outcome != search.RelaxOutcomeMet {
 		t.Fatalf("放宽事实应为达到阈值: %+v", relaxation)
 	}
 	if len(relaxation.Steps) != 1 || relaxation.Steps[0].Dim != "genre_preference" ||
@@ -792,7 +792,7 @@ func TestProgramSearchFullRoundFrames(t *testing.T) {
 		value.Relaxation.Steps[0].Dim != "genre_preference" {
 		t.Fatalf("翻倍与放宽后仍不足阈值时应记录类型偏好步骤: %+v", value.Relaxation)
 	}
-	if value.Relaxation.Threshold != 3 || value.Relaxation.Outcome != vo.RelaxOutcomeExhausted {
+	if value.Relaxation.Threshold != 3 || value.Relaxation.Outcome != search.RelaxOutcomeExhausted {
 		t.Fatalf("阈值与结果状态不符: %+v", value.Relaxation)
 	}
 	if got := fixture.query.calls(); got != 3 {

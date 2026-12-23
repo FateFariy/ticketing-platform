@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -105,7 +106,7 @@ func TestProgramClientSearchProgramsRequest(t *testing.T) {
 	priceMax := common.RequireFromString("500")
 	q := &vo.ProgramQuery{
 		Keyword:  "桃花源",
-		City:     "上海",
+		Cities:   []string{"上海", "苏州"},
 		DateFrom: &from,
 		DateTo:   &to,
 		PriceMax: &priceMax,
@@ -124,7 +125,7 @@ func TestProgramClientSearchProgramsRequest(t *testing.T) {
 		t.Fatalf("检索失败: %v", err)
 	}
 	req := fake.searchReq
-	if req.GetKeyword() != "桃花源" || req.GetCity() != "上海" ||
+	if req.GetKeyword() != "桃花源" || !slices.Equal(req.GetCities(), []string{"上海", "苏州"}) ||
 		req.GetPage() != 2 || req.GetPageSize() != 20 {
 		t.Errorf("检索基础字段映射错误: %+v", req)
 	}

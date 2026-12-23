@@ -159,7 +159,7 @@ func buildSearchReq(q *vo.ProgramQuery) *pb.SearchProgramsReq {
 		return req
 	}
 	req.Keyword = q.Keyword
-	req.City = q.City
+	req.Cities = q.Cities
 	req.Page = int32(q.Page)
 	req.PageSize = q.PageSize
 	for _, tag := range q.IncludeTags {

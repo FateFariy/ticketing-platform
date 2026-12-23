@@ -154,7 +154,7 @@ func (r *Relaxer) applyRelaxHotCities(spec *SearchSpec) bool {
 	if len(r.hotCities) == 0 {
 		return false
 	}
-	cities := append(slices.Clone(spec.Cities), r.hotCities...)
+	cities := append(spec.Cities, r.hotCities...)
 	spec.Cities = utils.Limit(utils.Distinct(cities), MaxQueryCities)
 	return true
 }

@@ -74,8 +74,8 @@ func (b *bridgeTool[I, O]) InvokableRun(ctx context.Context, argumentsInJSON str
 
 // emitToolResult 从 ctx 解析本轮发射口下发 tool.result；未携带发射口时静默跳过，不影响工具结果
 func emitToolResult(ctx context.Context, toolName string, value vo.ToolResultPayload) {
-	emit, ok := adapter.EmitterFrom(ctx)
-	if !ok || emit == nil {
+	emit := adapter.EmitterFrom(ctx)
+	if emit == nil {
 		return
 	}
 	if err := emit.Emit(ctx, &vo.ToolResult{EventName: toolResultEventName, Value: value}); err != nil {

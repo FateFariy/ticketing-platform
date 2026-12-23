@@ -53,7 +53,6 @@ func TestAssistantListPreferences(t *testing.T) {
 		{PreferenceId: "p-1", UserId: 1001, Slot: enum.SlotGenrePrefer, Value: "悬疑", Polarity: enum.PreferencePolarityPrefer},
 	}}
 	// 记忆开关关闭：读取端口为 nil，查看通道不受影响
-	f.logic.memory = nil
 	f.logic.preferences = repo
 
 	list, err := f.logic.ListPreferences(context.Background(), 1001, 7)

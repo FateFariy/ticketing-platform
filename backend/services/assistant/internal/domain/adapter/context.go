@@ -15,10 +15,10 @@ func WithConversationContext(ctx context.Context, sc *ConversationContext) conte
 	return context.WithValue(ctx, conversationContextKey{}, sc)
 }
 
-// ConversationContextFrom 从 ctx 取会话上下文，未命中返回 false
-func ConversationContextFrom(ctx context.Context) (*ConversationContext, bool) {
-	sc, ok := ctx.Value(conversationContextKey{}).(*ConversationContext)
-	return sc, ok
+// ConversationContextFrom 从 ctx 取会话上下文，未命中返回 nil
+func ConversationContextFrom(ctx context.Context) *ConversationContext {
+	sc, _ := ctx.Value(conversationContextKey{}).(*ConversationContext)
+	return sc
 }
 
 type emitterContextKey struct{}
@@ -28,10 +28,10 @@ func WithEmitter(ctx context.Context, e Emitter) context.Context {
 	return context.WithValue(ctx, emitterContextKey{}, e)
 }
 
-// EmitterFrom 从 ctx 取本轮发射口
-func EmitterFrom(ctx context.Context) (Emitter, bool) {
-	e, ok := ctx.Value(emitterContextKey{}).(Emitter)
-	return e, ok
+// EmitterFrom 从 ctx 取本轮发射口，未命中返回 nil
+func EmitterFrom(ctx context.Context) Emitter {
+	e, _ := ctx.Value(emitterContextKey{}).(Emitter)
+	return e
 }
 
 type memoryBlockContextKey struct{}
@@ -54,10 +54,10 @@ func WithWorkingMemorySession(ctx context.Context, session *WorkingMemorySession
 	return context.WithValue(ctx, workingMemorySessionContextKey{}, session)
 }
 
-// WorkingMemorySessionFrom 从 ctx 取本轮工作记忆收集会话，未命中返回 false
-func WorkingMemorySessionFrom(ctx context.Context) (*WorkingMemorySession, bool) {
-	session, ok := ctx.Value(workingMemorySessionContextKey{}).(*WorkingMemorySession)
-	return session, ok
+// WorkingMemorySessionFrom 从 ctx 取本轮工作记忆收集会话，未命中返回 nil
+func WorkingMemorySessionFrom(ctx context.Context) *WorkingMemorySession {
+	session, _ := ctx.Value(workingMemorySessionContextKey{}).(*WorkingMemorySession)
+	return session
 }
 
 type workingMemoryBlockContextKey struct{}

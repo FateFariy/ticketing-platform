@@ -30,7 +30,8 @@ func TestAssistantRunInjectsMemoryBlock(t *testing.T) {
 	t.Run("开启注入", func(t *testing.T) {
 		f := newLogicFixture()
 		reader := &memoryTestReader{block: "以下为历史偏好，与本轮冲突以本轮为准"}
-		f.logic.memory = reader
+		f.memory = reader
+		f.rebuildLogic()
 		f.runner.text = "回答"
 
 		if err := f.logic.Run(context.Background(), f.emitter, 1001, "你好"); err != nil {
