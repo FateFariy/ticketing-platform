@@ -33,37 +33,41 @@ const emit = defineEmits<{ select: [showTimeId: string] }>()
 .show-time-picker {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--tk-space-2);
+  gap: 10px;
+  margin-top: 12px;
 }
 
 .show-time-picker__item {
-  display: inline-flex;
-  min-width: 120px;
-  height: 44px;
-  align-items: center;
-  justify-content: center;
-  padding: var(--tk-space-2) var(--tk-space-3);
-  color: var(--tk-color-text-secondary);
+  width: 148px;
+  height: 46px;
+  padding: 0;
+  color: var(--tk-color-ink-2);
   font: inherit;
-  font-size: var(--tk-font-sm);
+  font-size: var(--tk-font-chip);
+  font-weight: 500;
+  cursor: pointer;
   background: var(--tk-color-surface);
   border: 1px solid var(--tk-color-border);
   border-radius: var(--tk-radius-sm);
-  cursor: pointer;
+  transition:
+    border-color 0.16s,
+    background-color 0.16s,
+    color 0.16s;
 
   &:hover {
-    border-color: var(--tk-color-primary);
+    color: var(--tk-color-ink);
+    border-color: var(--tk-color-ink);
   }
 
   &:focus-visible {
-    outline: 1px solid var(--tk-color-primary);
-    outline-offset: var(--tk-space-1);
+    outline: 2px solid var(--tk-color-primary);
+    outline-offset: 2px;
   }
 
   &.is-selected {
-    color: var(--tk-color-accent);
-    background: var(--tk-color-selected-soft);
-    border-color: var(--tk-color-primary);
+    color: var(--tk-color-paper);
+    background: var(--tk-color-ink);
+    border-color: var(--tk-color-ink);
   }
 }
 </style>

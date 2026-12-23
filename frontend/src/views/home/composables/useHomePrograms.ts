@@ -113,7 +113,7 @@ export function useHomePrograms(): {
       const resp = await searchPrograms(buildRequest(nextPage))
       const existingIds = new Set(programs.value.map((item) => item.programId))
       const added = uniqueByProgramId(resp.programs).filter(
-        (item) => !existingIds.has(item.programId)
+        (item) => !existingIds.has(item.programId),
       )
       programs.value = [...programs.value, ...added]
       page.value = nextPage
@@ -129,13 +129,14 @@ export function useHomePrograms(): {
     () => {
       reset()
       void loadInitial()
-    }
+    },
   )
 
   const carouselItems: ComputedRef<ProgramSummaryItem[]> = computed(() =>
     [...programs.value]
-      .sort((left, right) => right.saleStartTime.localeCompare(left.saleStartTime))
-      .slice(0, 3)
+      .filter((item) => item.showTime)
+      .sort((left, right) => left.showTime.localeCompare(right.showTime))
+      .slice(0, 3),
   )
 
   const saleItems: ComputedRef<ProgramSummaryItem[]> = computed(() => {
@@ -144,8 +145,12 @@ export function useHomePrograms(): {
     if (todayMs === undefined) {
       return []
     }
+    const carouselIds = new Set(carouselItems.value.map((item) => item.programId))
     return programs.value
       .filter((item) => {
+        if (carouselIds.has(item.programId)) {
+          return false
+        }
         const saleDayMs = toUtcDayMs(item.saleStartTime.slice(0, 10))
         if (saleDayMs === undefined) {
           return false

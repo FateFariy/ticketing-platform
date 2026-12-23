@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { RouterLink, useRouter } from 'vue-router'
 
 import ProgramCard from '@/components/program/ProgramCard.vue'
 import { useStaggerReveal } from '@/composables/useStaggerReveal'
@@ -11,13 +11,13 @@ import QuickSearchBar from './components/QuickSearchBar.vue'
 
 interface SearchPayload {
   keyword: string
-  genres?: string
 }
 
 const router = useRouter()
 
 const {
   programs,
+  total,
   failed,
   loadInitial,
   loadMore,
@@ -72,13 +72,9 @@ function handleSelect(programId: string): void {
   void router.push(detailPath(programId))
 }
 
-/** 检索条只做导航，关键词必带，非「全部」时追加 genres */
+/** 检索条只做导航，关键词随查询串带到检索页 */
 function handleSearch(payload: SearchPayload): void {
-  const query: Record<string, string> = { keyword: payload.keyword }
-  if (payload.genres) {
-    query.genres = payload.genres
-  }
-  void router.push({ path: '/search', query })
+  void router.push({ path: '/search', query: { keyword: payload.keyword } })
 }
 
 onMounted(() => {
@@ -114,7 +110,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="home">
-    <QuickSearchBar class="home__search" @search="handleSearch" />
+    <QuickSearchBar @search="handleSearch" />
 
     <div class="home__content">
       <div class="home__layout">
@@ -125,8 +121,13 @@ onBeforeUnmount(() => {
         </aside>
       </div>
 
-      <section class="home__hot" aria-label="热门演出">
-        <h2 class="home__section-title">热门演出</h2>
+      <section class="home__hot" aria-labelledby="homeHotTitle">
+        <div class="home__hot-head">
+          <h2 id="homeHotTitle" class="home__section-title">正在热售</h2>
+          <RouterLink v-if="total > 0" class="home__hot-more" to="/search">
+            全部 {{ total }} 场 →
+          </RouterLink>
+        </div>
 
         <div v-if="hotItems.length > 0" ref="gridRef" class="home__grid">
           <ProgramCard
@@ -134,7 +135,6 @@ onBeforeUnmount(() => {
             :key="item.programId"
             :item="item"
             :to="detailPath(item.programId)"
-            :badge="item.genres[0]"
           />
         </div>
         <p v-else class="home__empty">暂无推荐的演出</p>
@@ -156,33 +156,60 @@ onBeforeUnmount(() => {
 .home {
   display: flex;
   flex-direction: column;
-  gap: var(--tk-space-6);
 }
 
 .home__content {
   display: flex;
   flex-direction: column;
   gap: var(--tk-space-8);
+  margin-top: var(--tk-space-6);
 }
 
 .home__layout {
   display: grid;
-  grid-template-columns: minmax(0, 880px) minmax(0, 376px);
-  gap: var(--tk-space-6);
-  align-items: stretch;
+  grid-template-columns: minmax(0, 1fr) 348px;
+  gap: 42px;
+  align-items: start;
+}
+
+.home__aside {
+  padding-top: 2px;
+}
+
+.home__hot-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--tk-space-4);
 }
 
 .home__section-title {
-  margin: 0 0 var(--tk-space-3);
-  font-size: var(--tk-font-lg);
-  font-weight: 700;
+  margin: 0;
   color: var(--tk-color-text);
+  font-family: var(--tk-font-serif);
+  font-size: var(--tk-font-xl);
+  font-weight: 900;
+  letter-spacing: 1px;
+}
+
+.home__hot-more {
+  padding-bottom: 2px;
+  color: var(--tk-color-text-secondary);
+  font-size: var(--tk-font-xs);
+  border-bottom: 1px solid var(--tk-color-ink);
+
+  &:hover {
+    color: var(--tk-color-primary);
+    border-color: var(--tk-color-primary);
+  }
 }
 
 .home__grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: calc(var(--tk-space-8) * 2);
+  column-gap: var(--tk-space-6);
+  row-gap: var(--tk-space-7);
+  margin-top: var(--tk-space-4);
 }
 
 .home__empty {
@@ -212,10 +239,13 @@ onBeforeUnmount(() => {
 @media (max-width: 1024px) {
   .home__layout {
     grid-template-columns: minmax(0, 1fr);
+    gap: var(--tk-space-6);
   }
+}
 
+@media (max-width: 900px) {
   .home__grid {
-    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 

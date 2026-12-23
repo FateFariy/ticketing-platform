@@ -6,7 +6,6 @@ import { listProgramTypes, searchPrograms } from '@/api/program'
 import type { ProgramSummaryItem, ProgramTypeItem, SearchProgramsReq } from '@/api/types/program'
 import CitySelector from '@/components/city/CitySelector.vue'
 import ProgramCard from '@/components/program/ProgramCard.vue'
-import { useStaggerReveal } from '@/composables/useStaggerReveal'
 import { HOT_CITIES, NATIONWIDE } from '@/constants/cities'
 
 /** 单页拉取条数 */
@@ -114,8 +113,10 @@ let requestSeq = 0
 
 const hotCityOptions = [NATIONWIDE, ...HOT_CITIES.map((city) => city.name)]
 const hasMore = computed(() => programs.value.length < total.value)
-
-useStaggerReveal(gridRef, () => programs.value.length)
+/** 当前城市是否为「更多」选择器承载的非热门城市，需由触发按钮回显 */
+const isMoreCityActive = computed(() => !hotCityOptions.includes(conditions.city))
+/** 非热门城市时交由 CitySelector 显示 modelValue，否则固定「更多」 */
+const moreTriggerLabel = computed(() => (isMoreCityActive.value ? undefined : '更多'))
 
 /** 类型树按同层顺序深度优先扁平；query 回填值始终保留，保证首页类型可回显 */
 const typeOptions = computed<string[]>(() => {
@@ -429,8 +430,7 @@ onBeforeUnmount(() => {
         placeholder="搜索演出、艺人或场馆"
         aria-label="搜索演出、艺人或场馆"
       />
-      <span class="search-bar__hint">支持标题 / 艺人 / 场馆 / 类型</span>
-      <button class="search-bar__submit" type="submit">搜索</button>
+      <button class="search-bar__submit" type="submit">搜索 →</button>
     </form>
 
     <section class="filters" aria-label="筛选条件">
@@ -450,8 +450,9 @@ onBeforeUnmount(() => {
           </button>
           <CitySelector
             class="filters__more"
+            :class="{ 'is-on': isMoreCityActive }"
             :model-value="conditions.city"
-            trigger-label="更多"
+            :trigger-label="moreTriggerLabel"
             @update:model-value="handleCityChange"
           />
         </div>
@@ -570,7 +571,12 @@ onBeforeUnmount(() => {
               :aria-pressed="conditions.sort === option.value"
               @click="handleSortChange(option.value)"
             >
-              {{ option.label }}<span v-if="option.value !== 'default'" class="result__caret" aria-hidden="true"></span>
+              {{ option.label
+              }}<span
+                v-if="option.value !== 'default'"
+                class="result__caret"
+                aria-hidden="true"
+              ></span>
             </button>
           </div>
           <span class="result__sep"></span>
@@ -585,7 +591,6 @@ onBeforeUnmount(() => {
             v-for="item in programs"
             :key="item.programId"
             :item="item"
-            :badge="item.genres[0]"
             :location-text="cardLocation(item)"
           />
         </div>
@@ -597,7 +602,6 @@ onBeforeUnmount(() => {
       </template>
       <div v-else class="result__empty">
         <p>{{ failed ? '检索失败，请调整筛选后重试' : '暂无符合条件的演出' }}</p>
-        <p>共 {{ total }} 个演出</p>
       </div>
     </section>
 
@@ -620,20 +624,8 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: var(--tk-space-3);
-  height: 52px;
-  padding: 0 var(--tk-space-2) 0 18px;
-  background: var(--tk-color-panel);
-  border: 1px solid var(--tk-color-border);
-  border-radius: 14px;
-  box-shadow: var(--tk-shadow-search);
-  transition:
-    border-color 160ms ease,
-    box-shadow 160ms ease;
-
-  &:focus-within {
-    border-color: var(--tk-color-field-focus-border);
-    box-shadow: var(--tk-shadow-search-focus);
-  }
+  height: 50px;
+  border-bottom: 1px solid var(--tk-color-ink);
 }
 
 .search-bar__icon {
@@ -641,11 +633,11 @@ onBeforeUnmount(() => {
   flex: none;
 
   svg {
-    width: 17px;
-    height: 17px;
+    width: 18px;
+    height: 18px;
     fill: none;
-    stroke: var(--tk-color-placeholder);
-    stroke-width: 1.6;
+    stroke: var(--tk-color-text-secondary);
+    stroke-width: 1.7;
   }
 }
 
@@ -654,7 +646,7 @@ onBeforeUnmount(() => {
   min-width: 0;
   height: 100%;
   font-family: inherit;
-  font-size: var(--tk-font-sm);
+  font-size: 15px;
   color: var(--tk-color-text);
   background: none;
   border: 0;
@@ -669,66 +661,57 @@ onBeforeUnmount(() => {
   }
 }
 
-.search-bar__hint {
-  flex: none;
-  font-size: var(--tk-font-xs);
-  color: var(--tk-color-placeholder);
-  letter-spacing: 0.2px;
-}
-
 .search-bar__submit {
+  display: inline-flex;
   flex: none;
-  width: 92px;
-  height: 38px;
-  font-family: inherit;
-  font-size: var(--tk-font-sm);
-  font-weight: 600;
-  letter-spacing: 1px;
+  align-items: center;
+  justify-content: center;
+  height: 36px;
+  padding: 0 22px;
   color: var(--tk-color-on-primary);
+  font-family: inherit;
+  font-size: var(--tk-font-chip);
+  font-weight: 600;
+  letter-spacing: 0.5px;
+  white-space: nowrap;
   background: var(--tk-color-primary);
   border: 0;
-  border-radius: 10px;
+  border-radius: var(--tk-radius-sm);
   cursor: pointer;
   transition: background 160ms ease;
 
   &:hover {
-    background: var(--tk-color-accent);
+    background: var(--tk-color-primary-dark);
+  }
+
+  &:focus-visible {
+    outline: 1px solid var(--tk-color-primary);
+    outline-offset: 2px;
   }
 }
 
 .filters {
-  margin-top: var(--tk-space-2);
-  padding: 12px 20px;
-  background: var(--tk-color-panel);
-  border: 1px solid var(--tk-color-border);
-  border-radius: 16px;
-  box-shadow: var(--tk-shadow-search);
+  margin-top: 10px;
 }
 
 .filters__row {
   display: flex;
   align-items: flex-start;
   gap: 14px;
+  padding: 5px 0;
+  border-bottom: 1px solid var(--tk-color-divider);
 
-  & + & {
-    background-image: linear-gradient(
-      to right,
-      var(--tk-color-filter-divider) 0,
-      var(--tk-color-filter-divider) 3px,
-      transparent 3px,
-      transparent 8px
-    );
-    background-repeat: repeat-x;
-    background-size: 8px 1px;
+  &:last-child {
+    border-bottom: 0;
   }
 }
 
 .filters__label {
   flex: none;
   width: 44px;
-  font-size: var(--tk-font-chip);
-  line-height: 32px;
   color: var(--tk-color-text-muted);
+  font-size: var(--tk-font-chip);
+  line-height: 30px;
   letter-spacing: 2px;
 }
 
@@ -738,38 +721,35 @@ onBeforeUnmount(() => {
   align-items: center;
   flex-wrap: wrap;
   gap: 2px;
-  min-height: 32px;
+  min-height: 30px;
 }
 
 .filters__opt {
-  height: 26px;
-  padding: 0 11px;
+  height: 28px;
+  padding: 0 12px;
+  color: var(--tk-color-text-secondary);
   font-family: inherit;
   font-size: var(--tk-font-chip);
-  line-height: 26px;
-  color: var(--tk-color-text-secondary);
+  line-height: 28px;
   white-space: nowrap;
   background: none;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--tk-radius-sm);
   cursor: pointer;
   transition:
     color 140ms ease,
     background 140ms ease;
 
   &:hover {
-    color: var(--tk-color-primary);
-    background: var(--tk-color-field);
+    color: var(--tk-color-text);
+    background: rgb(18 19 22 / 4.5%);
   }
 
-  &.is-on {
-    font-weight: 500;
-    color: var(--tk-color-on-primary);
-    background: var(--tk-color-primary);
-  }
-
+  &.is-on,
   &.is-on:hover {
-    background: var(--tk-color-accent);
+    color: var(--tk-color-paper);
+    font-weight: 500;
+    background: var(--tk-color-ink);
   }
 }
 
@@ -778,15 +758,15 @@ onBeforeUnmount(() => {
     display: inline-flex;
     align-items: center;
     gap: var(--tk-space-1);
-    height: 26px;
-    padding: 0 var(--tk-space-2);
+    height: 28px;
+    padding: 0 10px;
+    color: var(--tk-color-text-muted);
     font-family: inherit;
     font-size: var(--tk-font-xs);
-    line-height: 26px;
-    color: var(--tk-color-text-muted);
+    line-height: 28px;
     background: none;
     border: 0;
-    border-radius: 6px;
+    border-radius: var(--tk-radius-sm);
     cursor: pointer;
     transition:
       color 140ms ease,
@@ -794,28 +774,37 @@ onBeforeUnmount(() => {
 
     &:hover {
       color: var(--tk-color-primary);
-      background: var(--tk-color-field);
+      background: rgb(30 63 255 / 6%);
     }
   }
 
   :deep(.city-selector__arrow) {
-    font-size: 10px;
     color: inherit;
+    font-size: var(--tk-font-xs);
+  }
+
+  &.is-on {
+    :deep(.city-selector__trigger),
+    :deep(.city-selector__trigger:hover) {
+      color: var(--tk-color-paper);
+      font-weight: 500;
+      background: var(--tk-color-ink);
+    }
   }
 }
 
 .filters__cal {
   display: inline-flex;
   align-items: center;
-  gap: var(--tk-space-1);
-  height: 26px;
-  padding: 0 var(--tk-space-2);
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  color: var(--tk-color-primary);
   font-family: inherit;
   font-size: var(--tk-font-xs);
-  color: var(--tk-color-primary);
   background: none;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--tk-radius-sm);
   cursor: pointer;
   transition: background 140ms ease;
 
@@ -850,30 +839,31 @@ onBeforeUnmount(() => {
 }
 
 .result {
-  margin-top: 15px;
+  margin-top: 14px;
 }
 
 .result__bar {
   display: flex;
   align-items: center;
   gap: 12px;
-  height: 30px;
+  height: 40px;
 }
 
 .result__title {
   margin: 0;
-  font-size: var(--tk-font-lg);
-  font-weight: 600;
-  line-height: 28px;
   color: var(--tk-color-text);
-  letter-spacing: 0.2px;
+  font-family: var(--tk-font-serif);
+  font-size: 28px;
+  font-weight: 900;
+  line-height: 36px;
+  letter-spacing: 1px;
 }
 
 .result__count {
   padding-left: 12px;
-  font-size: 12.5px;
-  line-height: 16px;
   color: var(--tk-color-text-muted);
+  font-size: var(--tk-font-xs);
+  line-height: 16px;
   border-left: 1px solid var(--tk-color-border);
 }
 
@@ -887,54 +877,55 @@ onBeforeUnmount(() => {
 .result__sort {
   display: flex;
   gap: 2px;
-  padding: 4px;
-  background: var(--tk-color-divider);
-  border-radius: 8px;
 }
 
 .result__sort-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 63px;
-  height: 22px;
-  padding: 0 13px;
-  font-family: inherit;
-  font-size: 12.5px;
+  width: 76px;
+  height: 30px;
+  padding: 0;
   color: var(--tk-color-text-secondary);
+  font-family: inherit;
+  font-size: var(--tk-font-chip);
+  font-weight: 500;
   background: none;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--tk-radius-sm);
   cursor: pointer;
   transition:
     color 140ms ease,
     background 140ms ease;
 
   &:hover {
-    color: var(--tk-color-primary);
+    color: var(--tk-color-text);
+    background: rgb(18 19 22 / 4.5%);
   }
 
-  &.is-on {
-    color: var(--tk-color-accent);
-    background: var(--tk-color-panel);
-    box-shadow: var(--tk-shadow-modal);
+  &.is-on,
+  &.is-on:hover {
+    color: var(--tk-color-paper);
+    background: var(--tk-color-ink);
   }
 }
 
 .result__caret {
-  display: none;
+  display: block;
   width: 0;
   height: 0;
-  margin-left: 4px;
+  margin-left: 5px;
   border-right: 4px solid transparent;
   border-bottom: 5px solid currentColor;
   border-left: 4px solid transparent;
+  opacity: 0;
+  transition: opacity 140ms ease;
 
   .result__sort-btn.is-on & {
-    display: block;
+    opacity: 1;
   }
 
-  .result__sort-btn.is-desc & {
+  .result__sort-btn.is-on.is-desc & {
     border-top: 5px solid currentColor;
     border-bottom: 0;
   }
@@ -947,29 +938,30 @@ onBeforeUnmount(() => {
 }
 
 .result__clear {
-  padding: 0;
-  font-family: inherit;
-  font-size: 12.5px;
+  padding: 0 0 2px;
   color: var(--tk-color-text-secondary);
+  font-family: inherit;
+  font-size: var(--tk-font-xs);
   background: none;
   border: 0;
+  border-bottom: 1px solid var(--tk-color-border);
   cursor: pointer;
-  transition: color 140ms ease;
+  transition:
+    color 140ms ease,
+    border-color 140ms ease;
 
   &:hover {
     color: var(--tk-color-primary);
+    border-color: var(--tk-color-primary);
   }
 }
 
 .result__grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, 252px);
-  justify-content: center;
-  column-gap: 64px;
-  row-gap: 24px;
-  width: 100%;
-  max-width: 1200px;
-  margin: 14px auto 0;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  column-gap: var(--tk-space-6);
+  row-gap: var(--tk-space-7);
+  margin-top: 20px;
 }
 
 .result__loading,
@@ -1001,12 +993,12 @@ onBeforeUnmount(() => {
 }
 
 .search-backtop {
-  width: 48px;
-  height: 48px;
-  background: var(--tk-color-panel);
+  width: 44px;
+  height: 44px;
+  background: var(--tk-color-surface);
   border: 1px solid var(--tk-color-border);
   border-radius: 50%;
-  box-shadow: var(--tk-shadow-modal);
+  box-shadow: 0 8px 20px rgb(18 19 22 / 12%);
 
   :deep(.el-backtop__icon) {
     width: 16px;
@@ -1028,8 +1020,7 @@ onBeforeUnmount(() => {
 
 @media (max-width: 1024px) {
   .result__grid {
-    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
-    column-gap: var(--tk-space-6);
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 
@@ -1038,6 +1029,10 @@ onBeforeUnmount(() => {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     column-gap: var(--tk-space-3);
     row-gap: var(--tk-space-4);
+  }
+
+  .search-bar {
+    height: 44px;
   }
 
   .result__bar {

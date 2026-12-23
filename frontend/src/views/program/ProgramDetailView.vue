@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ArrowLeft, Star, StarFilled } from '@element-plus/icons-vue'
+import { ArrowLeft } from '@element-plus/icons-vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 
@@ -117,21 +117,28 @@ function toggleFavorite(): void {
       </div>
 
       <section class="program-detail__hero">
-        <div class="program-detail__poster">
-          <ImageWithFallback :src="program.imageUrl" :alt="program.title" />
+        <div class="program-detail__poster-wrap">
+          <figure class="program-detail__poster">
+            <ImageWithFallback :src="program.imageUrl" :alt="program.title" fit="contain" />
+          </figure>
         </div>
 
         <div class="program-detail__info">
           <h2 class="program-detail__title">{{ program.title }}</h2>
 
           <div class="program-detail__tags">
-            <span v-for="genre in program.genres" :key="genre" class="program-detail__tag">
+            <span
+              v-for="(genre, index) in program.genres"
+              :key="genre"
+              class="program-detail__tag"
+              :class="{ 'is-ink': index === 0 }"
+            >
               {{ genre }}
             </span>
             <span class="program-detail__tag">{{ program.city }}</span>
             <span
               v-if="program.limitPerUser > 0"
-              class="program-detail__tag program-detail__tag--limit"
+              class="program-detail__tag is-acid"
             >
               限购 {{ program.limitPerUser }} 张
             </span>
@@ -148,8 +155,12 @@ function toggleFavorite(): void {
             </div>
           </dl>
 
+          <div class="program-detail__rule"></div>
+
           <section class="program-detail__picker" aria-label="选择场次">
-            <h2 class="program-detail__picker-title">选择场次</h2>
+            <div class="program-detail__sec-head">
+              <h2 class="program-detail__picker-title">选择场次</h2>
+            </div>
             <p v-if="showTimes.length === 0" class="program-detail__empty">暂无场次</p>
             <ShowTimePicker
               v-else
@@ -159,8 +170,12 @@ function toggleFavorite(): void {
             />
           </section>
 
+          <div class="program-detail__rule"></div>
+
           <section class="program-detail__picker" aria-label="选择票档">
-            <h2 class="program-detail__picker-title">选择票档</h2>
+            <div class="program-detail__sec-head">
+              <h2 class="program-detail__picker-title">选择票档</h2>
+            </div>
             <p v-if="categories.length === 0" class="program-detail__empty">暂无票档</p>
             <TicketCategoryPicker
               v-else
@@ -193,27 +208,29 @@ function toggleFavorite(): void {
               :aria-pressed="favorited ? 'true' : 'false'"
               @click="toggleFavorite"
             >
-              <el-icon class="program-detail__favorite-icon">
-                <StarFilled v-if="favorited" />
-                <Star v-else />
-              </el-icon>
+              <span class="program-detail__favorite-icon" aria-hidden="true">{{
+                favorited ? '★' : '☆'
+              }}</span>
               <span>{{ favorited ? '已收藏' : '收藏' }}</span>
             </button>
           </div>
         </div>
       </section>
 
-      <section class="program-detail__section" aria-label="演出介绍">
-        <h2 class="program-detail__section-title">演出介绍</h2>
+      <section class="program-detail__intro" aria-label="演出介绍">
+        <div class="program-detail__intro-head">
+          <h2 class="program-detail__intro-title">演出介绍</h2>
+          <span class="program-detail__kicker">About</span>
+        </div>
         <p class="program-detail__description">{{ program.description }}</p>
         <div v-if="program.detailImageUrls.length > 0" class="program-detail__gallery">
-          <img
+          <figure
             v-for="(url, index) in program.detailImageUrls"
             :key="`${index}-${url}`"
-            class="program-detail__gallery-image"
-            :src="url"
-            :alt="`${program.title} 详情图 ${index + 1}`"
-          />
+            class="program-detail__shot"
+          >
+            <img :src="url" :alt="`${program.title} 详情图 ${index + 1}`" />
+          </figure>
         </div>
       </section>
     </template>
@@ -224,7 +241,6 @@ function toggleFavorite(): void {
 .program-detail {
   display: flex;
   flex-direction: column;
-  gap: var(--tk-space-6);
 }
 
 .program-detail__state {
@@ -257,6 +273,7 @@ function toggleFavorite(): void {
   display: flex;
   align-items: center;
   gap: var(--tk-space-3);
+  margin-bottom: 14px;
 }
 
 .program-detail__header-title {
@@ -285,113 +302,157 @@ function toggleFavorite(): void {
 
 .program-detail__hero {
   display: grid;
-  grid-template-columns: 400px minmax(0, 1fr);
-  gap: var(--tk-space-8);
-  align-items: stretch;
+  grid-template-columns: 340px minmax(0, 1fr);
+  gap: 42px;
+  align-items: start;
+}
+
+.program-detail__poster-wrap {
+  position: relative;
+
+  &::before {
+    position: absolute;
+    top: -14px;
+    right: -14px;
+    width: 56%;
+    height: 60%;
+    content: '';
+    background: var(--tk-color-primary);
+    border-radius: 2px;
+  }
 }
 
 .program-detail__poster {
-  width: 400px;
+  position: relative;
+  margin: 0;
   overflow: hidden;
+  aspect-ratio: 3 / 4;
+  background: var(--tk-color-ink);
+  border-radius: 2px;
 }
 
 .program-detail__info {
   display: flex;
   flex-direction: column;
-  gap: var(--tk-space-4);
   min-width: 0;
+  padding-top: 2px;
 }
 
 .program-detail__title {
   margin: 0;
-  color: var(--tk-color-text);
-  font-size: var(--tk-font-2xl);
-  font-weight: 600;
-  line-height: 1.4;
+  color: var(--tk-color-ink);
+  font-family: var(--tk-font-serif);
+  font-size: 38px;
+  font-weight: 900;
+  line-height: 1.3;
+  letter-spacing: 0.5px;
 }
 
 .program-detail__tags {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--tk-space-2);
+  gap: 7px;
+  margin-top: 14px;
 }
 
 .program-detail__tag {
-  padding: var(--tk-space-1) var(--tk-space-3);
-  color: var(--tk-color-text-secondary);
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 9px;
+  color: var(--tk-color-ink-2);
   font-size: var(--tk-font-xs);
-  background: var(--tk-color-pill-bg);
-  border-radius: 12px;
+  line-height: 1;
+  white-space: nowrap;
+  background: transparent;
+  border: 1px solid var(--tk-color-border);
+  border-radius: 2px;
 
-  &--limit {
-    color: var(--tk-color-limit-text);
-    background: var(--tk-color-limit-bg);
+  &.is-ink {
+    color: var(--tk-color-paper);
+    background: var(--tk-color-ink);
+    border-color: var(--tk-color-ink);
+  }
+
+  &.is-acid {
+    color: var(--tk-color-ink);
+    font-weight: 600;
+    background: var(--tk-color-acid);
+    border-color: var(--tk-color-acid);
   }
 }
 
 .program-detail__meta {
   display: flex;
   flex-direction: column;
-  gap: var(--tk-space-2);
-  margin: 0;
+  gap: 2px;
+  margin: 16px 0 0;
 }
 
 .program-detail__meta-row {
   display: flex;
-  gap: var(--tk-space-4);
+  gap: 6px;
+  font-size: var(--tk-font-chip);
+  line-height: 28px;
 
   dt {
-    flex: 0 0 56px;
+    flex: none;
+    width: 44px;
     color: var(--tk-color-text-muted);
-    font-size: var(--tk-font-sm);
+    letter-spacing: 1px;
   }
 
   dd {
     margin: 0;
-    color: var(--tk-color-text-secondary);
-    font-size: var(--tk-font-sm);
+    color: var(--tk-color-ink-2);
   }
 }
 
-.program-detail__picker {
+.program-detail__rule {
+  height: 1px;
+  margin: 18px 0 14px;
+  background: var(--tk-color-border);
+}
+
+.program-detail__sec-head {
   display: flex;
-  flex-direction: column;
-  gap: var(--tk-space-3);
-  padding-top: var(--tk-space-4);
-  border-top: 1px solid var(--tk-color-border);
+  gap: 10px;
+  align-items: baseline;
 }
 
 .program-detail__picker-title {
   margin: 0;
-  color: var(--tk-color-text);
+  color: var(--tk-color-ink);
   font-size: var(--tk-font-md);
   font-weight: 600;
+  line-height: 24px;
+  letter-spacing: 0.5px;
 }
 
 .program-detail__empty {
-  margin: 0;
+  margin: 12px 0 0;
   color: var(--tk-color-text-muted);
-  font-size: var(--tk-font-sm);
+  font-size: var(--tk-font-chip);
 }
 
 .program-detail__actions {
   display: flex;
-  flex-wrap: wrap;
+  gap: 16px;
   align-items: center;
-  gap: var(--tk-space-3);
-  padding-top: var(--tk-space-2);
+  margin-top: 20px;
 }
 
 .program-detail__not-on-sale {
   display: inline-flex;
-  flex: 0 1 220px;
-  min-height: 52px;
+  flex: none;
+  gap: var(--tk-space-2);
   align-items: center;
   justify-content: center;
-  gap: var(--tk-space-2);
-  padding: var(--tk-space-3) var(--tk-space-5);
-  color: var(--tk-color-text-secondary);
-  font-size: var(--tk-font-action);
+  width: 200px;
+  height: 48px;
+  padding: 0 var(--tk-space-4);
+  color: var(--tk-color-ink-2);
+  font-size: var(--tk-font-sm);
   background: var(--tk-color-pill-bg);
   border: 1px solid var(--tk-color-border);
   border-radius: var(--tk-radius-sm);
@@ -399,81 +460,114 @@ function toggleFavorite(): void {
 
 .program-detail__favorite {
   display: inline-flex;
-  min-height: 52px;
+  flex: none;
+  gap: 7px;
   align-items: center;
-  justify-content: center;
-  gap: var(--tk-space-2);
-  padding: var(--tk-space-2) var(--tk-space-5);
-  color: var(--tk-color-text-secondary);
+  height: 48px;
+  padding: 0 10px;
+  color: var(--tk-color-ink-2);
   font: inherit;
-  font-size: var(--tk-font-action);
-  background: var(--tk-color-surface);
-  border: 1px solid var(--tk-color-border);
-  border-radius: var(--tk-radius-sm);
+  font-size: var(--tk-font-sm);
+  font-weight: 500;
   cursor: pointer;
+  background: none;
+  border: none;
+  transition: color 0.16s;
 
-  &:hover {
-    border-color: var(--tk-color-primary);
+  &:hover,
+  &.is-active {
+    color: var(--tk-color-primary);
   }
 
   &:focus-visible {
-    outline: 1px solid var(--tk-color-primary);
-    outline-offset: var(--tk-space-1);
-  }
-
-  &.is-active {
-    color: var(--tk-color-primary);
-    background: var(--tk-color-selected-soft);
-    border-color: var(--tk-color-primary);
+    outline: 2px solid var(--tk-color-primary);
+    outline-offset: 2px;
   }
 }
 
 .program-detail__favorite-icon {
-  font-size: var(--tk-font-lg);
+  font-size: 19px;
+  line-height: 1;
 }
 
-.program-detail__section {
-  display: flex;
-  flex-direction: column;
-  gap: var(--tk-space-4);
-  padding-top: var(--tk-space-6);
+.program-detail__intro {
+  padding-top: 26px;
+  margin-top: 40px;
   border-top: 1px solid var(--tk-color-border);
 }
 
-.program-detail__section-title {
+.program-detail__intro-head {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  align-items: flex-start;
+}
+
+.program-detail__intro-title {
   margin: 0;
-  color: var(--tk-color-text);
-  font-size: var(--tk-font-lg);
-  font-weight: 600;
+  color: var(--tk-color-ink);
+  font-family: var(--tk-font-serif);
+  font-size: 26px;
+  font-weight: 900;
+  line-height: 34px;
+  letter-spacing: 1px;
+}
+
+.program-detail__kicker {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  color: var(--tk-color-text-muted);
+  font-family: var(--tk-font-num);
+  font-size: var(--tk-font-badge);
+  letter-spacing: 2.4px;
+  text-transform: uppercase;
+
+  &::before {
+    flex: none;
+    width: 8px;
+    height: 8px;
+    content: '';
+    background: var(--tk-color-primary);
+  }
 }
 
 .program-detail__description {
-  margin: 0;
-  color: var(--tk-color-text-secondary);
-  font-size: var(--tk-font-md);
-  line-height: 1.7;
+  max-width: 1120px;
+  margin: 12px 0 0;
+  color: var(--tk-color-ink-2);
+  font-size: var(--tk-font-action);
+  line-height: 1.95;
+  text-align: justify;
 }
 
 .program-detail__gallery {
   display: flex;
   flex-direction: column;
+  gap: var(--tk-space-4);
+  margin: 22px 0 0;
 }
 
-.program-detail__gallery-image {
-  display: block;
-  width: 100%;
-  height: auto;
+.program-detail__shot {
+  margin: 0;
+  overflow: hidden;
+  border: 1px solid var(--tk-color-border);
+  border-radius: 2px;
+
+  img {
+    display: block;
+    width: 100%;
+  }
 }
 
 @media (max-width: 1024px) {
   .program-detail__hero {
     grid-template-columns: minmax(0, 1fr);
+    gap: var(--tk-space-8);
   }
 
-  .program-detail__poster {
-    width: 100%;
-    max-width: 400px;
-    aspect-ratio: 5 / 6;
+  .program-detail__poster-wrap {
+    max-width: 340px;
   }
 }
 
@@ -484,7 +578,7 @@ function toggleFavorite(): void {
   }
 
   .program-detail__not-on-sale {
-    flex: 1 1 100%;
+    width: 100%;
   }
 }
 </style>

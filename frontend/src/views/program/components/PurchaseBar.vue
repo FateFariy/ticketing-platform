@@ -17,36 +17,40 @@ const emit = defineEmits<{ purchase: [] }>()
 
 <style scoped lang="scss">
 .purchase-bar {
-  flex: 0 1 280px;
-  min-height: 52px;
-  padding: var(--tk-space-3) var(--tk-space-5);
+  flex: none;
+  width: 200px;
+  height: 48px;
+  padding: 0;
   color: var(--tk-color-on-primary);
   font: inherit;
-  font-size: var(--tk-font-price);
-  background: var(--tk-color-primary);
-  border: 0;
-  border-radius: var(--tk-radius-sm);
+  font-size: var(--tk-font-action);
+  font-weight: 600;
+  letter-spacing: 0.5px;
   cursor: pointer;
+  background: var(--tk-color-primary);
+  border: none;
+  border-radius: var(--tk-radius-sm);
+  transition: background-color 0.16s;
 
   &:hover:not(:disabled) {
-    background: var(--tk-color-accent);
+    background: var(--tk-color-primary-dark);
   }
 
   &:focus-visible {
-    outline: 1px solid var(--tk-color-primary);
-    outline-offset: var(--tk-space-1);
+    outline: 2px solid var(--tk-color-primary);
+    outline-offset: 2px;
   }
 
   &:disabled {
     color: var(--tk-color-text-muted);
-    background: var(--tk-color-pill-bg);
     cursor: not-allowed;
+    background: var(--tk-color-pill-bg);
   }
 }
 
 @media (max-width: 640px) {
   .purchase-bar {
-    flex: 1 1 100%;
+    width: 100%;
   }
 }
 </style>

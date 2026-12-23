@@ -1,70 +1,53 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 
-/** QuickSearchPayload：快捷检索提交给父级的筛选条件 */
-export interface QuickSearchPayload {
+/** 快捷检索提交给父级的检索条件 */
+interface QuickSearchPayload {
   keyword: string
-  genres?: string
 }
 
 const emit = defineEmits<{ (e: 'search', payload: QuickSearchPayload): void }>()
 
-const GENRES = ['全部', '演唱会', '话剧', '音乐剧'] as const
-type Genre = (typeof GENRES)[number]
-
 const keyword = ref('')
-const selectedGenre = ref<Genre>('全部')
+const inputRef = ref<HTMLInputElement | null>(null)
 
-function selectGenre(genre: Genre): void {
-  selectedGenre.value = genre
+/** 清空关键词并交还焦点，避免用户重新点击输入框 */
+function clearKeyword(): void {
+  keyword.value = ''
+  inputRef.value?.focus()
 }
 
 // 表单提交统一承接按钮点击与输入框回车，保证两种触发方式生成相同的 payload
 function submitSearch(): void {
-  const payload: QuickSearchPayload = {
-    keyword: keyword.value.trim(),
-  }
-  if (selectedGenre.value !== '全部') {
-    payload.genres = selectedGenre.value
-  }
-  emit('search', payload)
+  emit('search', { keyword: keyword.value.trim() })
 }
 </script>
 
 <template>
   <form class="quick-search" role="search" @submit.prevent="submitSearch">
-    <div class="quick-search__field">
-      <svg class="quick-search__icon" viewBox="0 0 16 16" aria-hidden="true">
-        <circle cx="7" cy="7" r="5" fill="none" stroke="currentColor" stroke-width="1.5" />
-        <path d="M11 11l4 4" fill="none" stroke="currentColor" stroke-width="1.5" />
-      </svg>
-      <input
-        v-model="keyword"
-        class="quick-search__input"
-        type="search"
-        name="keyword"
-        placeholder="搜索演出、艺人或场馆"
-        aria-label="搜索关键词"
-      />
-    </div>
-
-    <span class="quick-search__divider" aria-hidden="true"></span>
-
-    <div class="quick-search__genres" role="group" aria-label="演出类型">
-      <button
-        v-for="genre in GENRES"
-        :key="genre"
-        class="quick-search__genre"
-        :class="{ 'is-selected': genre === selectedGenre }"
-        type="button"
-        :aria-pressed="genre === selectedGenre"
-        @click="selectGenre(genre)"
-      >
-        {{ genre }}
-      </button>
-    </div>
-
-    <button class="quick-search__submit" type="submit">搜索</button>
+    <svg class="quick-search__icon" viewBox="0 0 20 20" aria-hidden="true">
+      <circle cx="8.5" cy="8.5" r="5.6" />
+      <path d="m13 13 4 4" stroke-linecap="round" />
+    </svg>
+    <input
+      ref="inputRef"
+      v-model="keyword"
+      class="quick-search__input"
+      type="text"
+      name="keyword"
+      placeholder="搜索演出、艺人或场馆"
+      aria-label="搜索关键词"
+    />
+    <button
+      v-if="keyword"
+      class="quick-search__clear"
+      type="button"
+      aria-label="清空关键词"
+      @click="clearKeyword"
+    >
+      ✕
+    </button>
+    <button class="quick-search__submit" type="submit">搜索 →</button>
   </form>
 </template>
 
@@ -72,38 +55,30 @@ function submitSearch(): void {
 .quick-search {
   display: flex;
   align-items: center;
-  gap: var(--tk-space-5);
-  height: 64px;
-  padding: 0 var(--tk-space-3) 0 var(--tk-space-7);
-  background: var(--tk-color-panel);
-  border: 1px solid var(--tk-color-border);
-  border-radius: 32px;
-  box-shadow: var(--tk-shadow-search);
-}
-
-.quick-search__field {
-  display: flex;
-  flex: 1 1 auto;
-  align-items: center;
-  gap: var(--tk-space-4);
-  min-width: 0;
+  gap: 14px;
+  height: 50px;
+  margin-top: var(--tk-space-6);
+  border-bottom: 1px solid var(--tk-color-ink);
 }
 
 .quick-search__icon {
-  flex: 0 0 auto;
-  width: 16px;
-  height: 16px;
-  color: var(--tk-color-text-muted);
+  flex: none;
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: var(--tk-color-text-secondary);
+  stroke-width: 1.7;
 }
 
 .quick-search__input {
-  flex: 1 1 auto;
+  flex: 1;
   min-width: 0;
-  font-family: inherit;
-  font-size: var(--tk-font-sm);
+  padding: 0;
   color: var(--tk-color-text);
+  font-family: inherit;
+  font-size: 15px;
   background: none;
-  border: none;
+  border: 0;
   outline: none;
 
   &::placeholder {
@@ -111,78 +86,63 @@ function submitSearch(): void {
   }
 }
 
-.quick-search__divider {
-  flex: 0 0 auto;
-  width: 1px;
-  height: 30px;
-  background: var(--tk-color-border);
-}
-
-.quick-search__genres {
-  display: flex;
-  flex: 0 0 auto;
-  align-items: center;
-  gap: 10px;
-}
-
-.quick-search__genre {
-  height: 34px;
-  padding: 0 var(--tk-space-4);
-  font-family: inherit;
-  font-size: var(--tk-font-chip);
+.quick-search__clear {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
   color: var(--tk-color-text-secondary);
+  font-size: 11px;
+  line-height: 1;
   background: var(--tk-color-pill-bg);
-  border: none;
-  border-radius: 17px;
+  border: 0;
+  border-radius: 50%;
   cursor: pointer;
+  transition:
+    background 0.16s,
+    color 0.16s;
 
-  &:focus-visible {
-    outline: 1px solid var(--tk-color-primary);
+  &:hover {
+    color: var(--tk-color-paper);
+    background: var(--tk-color-ink);
   }
 }
 
 .quick-search__submit {
-  flex: 0 0 auto;
-  width: 90px;
-  height: 46px;
-  margin-left: auto;
-  font-family: inherit;
-  font-size: var(--tk-font-action);
-  font-weight: 600;
+  flex: none;
+  height: 36px;
+  padding: 0 var(--tk-space-5);
   color: var(--tk-color-on-primary);
+  font-family: inherit;
+  font-size: var(--tk-font-chip);
+  font-weight: 600;
+  white-space: nowrap;
   background: var(--tk-color-primary);
-  border: none;
-  border-radius: 23px;
+  border: 0;
+  border-radius: var(--tk-radius-sm);
   cursor: pointer;
+  transition: background 0.16s;
 
   &:hover {
-    background: var(--tk-color-accent);
+    background: var(--tk-color-primary-dark);
   }
 
   &:focus-visible {
     outline: 1px solid var(--tk-color-primary);
+    outline-offset: 2px;
   }
 }
 
 @media (max-width: 768px) {
   .quick-search {
-    flex-wrap: wrap;
-    height: auto;
-    gap: var(--tk-space-3);
-    padding: var(--tk-space-4);
-    border-radius: var(--tk-radius-lg);
+    height: 44px;
+    margin-top: var(--tk-space-3);
   }
 
-  .quick-search__field {
-    flex: 1 1 100%;
-  }
-
-  .quick-search__divider {
-    display: none;
-  }
-
-  .quick-search__submit {
-    margin-left: 0;
+  .quick-search__input {
+    font-size: var(--tk-font-sm);
   }
 }
 </style>

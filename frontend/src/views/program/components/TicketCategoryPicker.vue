@@ -3,7 +3,7 @@ import { ref } from 'vue'
 
 import type { ProgramCategoryItem } from '@/api/types/program'
 import { useStaggerReveal } from '@/composables/useStaggerReveal'
-import { formatPrice } from '@/utils/format'
+import { formatPriceInteger } from '@/utils/format'
 
 interface Props {
   items: ProgramCategoryItem[]
@@ -62,7 +62,9 @@ function isSoldOut(item: ProgramCategoryItem): boolean {
           @click="emit('select', item.ticketCategoryId)"
         >
           <span class="ticket-category-picker__name">{{ item.name }}</span>
-          <span class="ticket-category-picker__price">¥{{ formatPrice(item.price) }}</span>
+          <span class="ticket-category-picker__price"
+            >¥{{ formatPriceInteger(item.price) }}</span
+          >
         </button>
       </el-badge>
     </div>
@@ -82,45 +84,51 @@ function isSoldOut(item: ProgramCategoryItem): boolean {
 .ticket-category-picker__list {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--tk-space-3);
+  gap: 10px;
+  margin-top: 12px;
 }
 
 .ticket-category-picker__item {
   display: flex;
-  width: 191px;
-  height: 52px;
+  gap: var(--tk-space-2);
   align-items: center;
   justify-content: space-between;
-  gap: var(--tk-space-2);
+  width: 191px;
+  height: 50px;
   padding: 0 var(--tk-space-4);
-  color: var(--tk-color-text);
   font: inherit;
-  background: var(--tk-color-surface);
-  border: 1px solid var(--tk-color-field-border);
-  border-radius: var(--tk-radius-sm);
   cursor: pointer;
+  background: var(--tk-color-surface);
+  border: 1px solid var(--tk-color-border);
+  border-radius: var(--tk-radius-sm);
+  transition:
+    border-color 0.16s,
+    background-color 0.16s;
+
+  &:hover:not(:disabled) {
+    border-color: var(--tk-color-ink);
+  }
 
   &:focus-visible {
-    outline: 1px solid var(--tk-color-primary);
-    outline-offset: var(--tk-space-1);
+    outline: 2px solid var(--tk-color-primary);
+    outline-offset: 2px;
   }
 
   &.is-selected {
-    border-color: var(--tk-color-primary);
-    background: var(--tk-color-selected-soft);
+    background: var(--tk-color-ink);
+    border-color: var(--tk-color-ink);
 
     .ticket-category-picker__name,
     .ticket-category-picker__price {
-      color: var(--tk-color-accent);
+      color: var(--tk-color-paper);
     }
   }
 
   // 售罄样式置于选中之后，确保置灰优先
   &.is-sold-out {
-    padding-right: var(--tk-space-10); // 为右上角「售罄」徽章留位
-    color: var(--tk-color-text-muted);
+    padding-right: 34px; // 为右上角「售罄」徽章留位
     background: var(--tk-color-disabled-bg);
-    border-color: var(--tk-color-field-border);
+    border-color: var(--tk-color-border);
     cursor: not-allowed;
 
     .ticket-category-picker__name,
@@ -132,17 +140,24 @@ function isSoldOut(item: ProgramCategoryItem): boolean {
 
 .ticket-category-picker__name {
   overflow: hidden;
-  font-size: var(--tk-font-action);
-  font-weight: 600;
+  color: var(--tk-color-ink);
+  font-size: var(--tk-font-sm);
+  font-weight: 500;
+  line-height: 22px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .ticket-category-picker__price {
   flex: none;
-  font-size: var(--tk-font-price-lg);
-  font-weight: 600;
+  color: var(--tk-color-ink);
+  font-family: var(--tk-font-num);
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 24px;
   text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .ticket-category-picker__badge {
@@ -152,9 +167,17 @@ function isSoldOut(item: ProgramCategoryItem): boolean {
   :deep(.el-badge__content) {
     top: 0;
     right: 0;
+    height: 18px;
+    padding: 0 7px;
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 18px;
+    letter-spacing: 0.4px;
+    color: var(--tk-color-on-primary);
+    background: var(--tk-color-text-muted);
+    border: 0;
+    border-radius: 0 3px 0 4px;
     transform: none;
-    border-radius: 0 var(--tk-radius-sm) 0 var(--tk-radius-sm);
-    font-size: var(--tk-font-badge);
   }
 }
 
@@ -167,8 +190,8 @@ function isSoldOut(item: ProgramCategoryItem): boolean {
 
 .ticket-category-picker__error {
   display: flex;
-  align-items: center;
   gap: var(--tk-space-2);
+  align-items: center;
   color: var(--tk-color-danger);
   font-size: var(--tk-font-xs);
 }
@@ -178,9 +201,9 @@ function isSoldOut(item: ProgramCategoryItem): boolean {
   color: var(--tk-color-primary);
   font: inherit;
   font-size: var(--tk-font-xs);
+  cursor: pointer;
   background: var(--tk-color-surface);
   border: 1px solid var(--tk-color-primary);
   border-radius: var(--tk-radius-sm);
-  cursor: pointer;
 }
 </style>
