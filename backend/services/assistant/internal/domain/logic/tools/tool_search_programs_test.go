@@ -4,10 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"reflect"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -268,7 +266,7 @@ func TestSearchPrograms_RelaxationSteps(t *testing.T) {
 		return hit
 	}
 	query := &toolFakeQuery{respond: func(q *vo.ProgramQuery) ([]*vo.ProgramHit, error) {
-		if q.City == "苏州" {
+		if slices.Contains(q.Cities, "苏州") {
 			return nil, nil
 		}
 		if len(q.IncludeTags) > 0 {
@@ -294,7 +292,7 @@ func TestSearchPrograms_RelaxationSteps(t *testing.T) {
 		t.Fatalf("排序解释应与节目卡同序: %d vs %d", len(result.RankReasons), len(result.ProgramCards))
 	}
 	relaxation := result.Relaxation
-	if relaxation == nil || relaxation.Threshold != 3 || relaxation.Outcome != vo.RelaxOutcomeMet {
+	if relaxation == nil || relaxation.Threshold != 3 || relaxation.Outcome != search.RelaxOutcomeMet {
 		t.Fatalf("放宽事实不符: %+v", relaxation)
 	}
 	if len(relaxation.Steps) != 1 || relaxation.Steps[0].Dim != "genre_preference" ||
@@ -368,7 +366,7 @@ func TestSearchPrograms_DoublingRetry(t *testing.T) {
 	if len(result.ProgramCards) != 1 || result.ProgramCards[0].ProgramId != 1 {
 		t.Fatalf("重查命中未生效: %+v", result.ProgramCards)
 	}
-	if result.Relaxation == nil || result.Relaxation.Outcome != vo.RelaxOutcomeNoRelaxableDimension {
+	if result.Relaxation == nil || result.Relaxation.Outcome != search.RelaxOutcomeNoRelaxableDimension {
 		t.Fatalf("翻倍后仍不足且无可用维度时应记录 no_relaxable_dimension: %+v", result.Relaxation)
 	}
 }
@@ -391,7 +389,7 @@ func TestSearchPrograms_BelowThresholdDoublesAndReturns(t *testing.T) {
 	if len(result.ProgramCards) != 2 {
 		t.Fatalf("无可用放宽维度时应返回原结果: %+v", result)
 	}
-	if result.Relaxation == nil || result.Relaxation.Outcome != vo.RelaxOutcomeNoRelaxableDimension ||
+	if result.Relaxation == nil || result.Relaxation.Outcome != search.RelaxOutcomeNoRelaxableDimension ||
 		len(result.Relaxation.Steps) != 0 {
 		t.Fatalf("无可用放宽维度时应记录 no_relaxable_dimension: %+v", result.Relaxation)
 	}
@@ -419,7 +417,7 @@ func TestSearchPrograms_ViewSeparation(t *testing.T) {
 	if len(result.ProgramCards) != 5 {
 		t.Fatalf("事件侧应返回 5 张可见节目卡，实际 %d 条", len(result.ProgramCards))
 	}
-	if result.Relaxation == nil || result.Relaxation.Outcome != vo.RelaxOutcomeMet ||
+	if result.Relaxation == nil || result.Relaxation.Outcome != search.RelaxOutcomeMet ||
 		result.Relaxation.Threshold != 3 || len(result.Relaxation.Steps) != 0 {
 		t.Fatalf("初始达标应记录 met 与空步骤: %+v", result.Relaxation)
 	}
@@ -442,7 +440,7 @@ func TestSearchPrograms_ViewSeparation(t *testing.T) {
 	if len(view.ProgramCards) != 5 {
 		t.Fatalf("模型视图应含 5 张节目卡: %s", out.ModelView)
 	}
-	if view.Relaxation == nil || view.Relaxation.Outcome != vo.RelaxOutcomeMet || len(view.Relaxation.Steps) != 0 {
+	if view.Relaxation == nil || view.Relaxation.Outcome != search.RelaxOutcomeMet || len(view.Relaxation.Steps) != 0 {
 		t.Fatalf("模型视图应携带与事件同源的放宽事实: %s", out.ModelView)
 	}
 	for i, card := range view.ProgramCards {
@@ -648,7 +646,7 @@ func TestSearchPrograms_SimilarRecommend(t *testing.T) {
 	if len(query.queries) != 2 {
 		t.Fatalf("应先同艺人再同类型共两次检索，实际 %d", len(query.queries))
 	}
-	if result.Relaxation == nil || result.Relaxation.Outcome != vo.RelaxOutcomeMet ||
+	if result.Relaxation == nil || result.Relaxation.Outcome != search.RelaxOutcomeMet ||
 		len(result.Relaxation.Steps) != 0 {
 		t.Fatalf("相似推荐不参与阈值调节，放宽步骤应为空数组: %+v", result.Relaxation)
 	}
@@ -658,22 +656,14 @@ func TestSearchPrograms_SimilarRecommend(t *testing.T) {
 	}
 }
 
-// TestSearchPrograms_MultipleCities 验证城市多值：去空白、去空、去重、封顶 8，逐城下推检索，工作记忆保留原话数组
+// TestSearchPrograms_MultipleCities 验证城市多值：去空白、去空、去重、封顶 8，一次下推检索，工作记忆保留原话数组
 func TestSearchPrograms_MultipleCities(t *testing.T) {
-	var mu sync.Mutex
-	var queried []string
-	query := &toolFakeQuery{respond: func(q *vo.ProgramQuery) ([]*vo.ProgramHit, error) {
-		mu.Lock()
-		queried = append(queried, q.City)
-		mu.Unlock()
-		if q.City == "北京" {
-			return []*vo.ProgramHit{
-				toolHit(2, []string{"话剧"}, nil),
-				toolHit(3, []string{"话剧"}, nil),
-				toolHit(4, []string{"话剧"}, nil),
-			}, nil
-		}
-		return nil, nil
+	query := &toolFakeQuery{respond: func(_ *vo.ProgramQuery) ([]*vo.ProgramHit, error) {
+		return []*vo.ProgramHit{
+			toolHit(2, []string{"话剧"}, nil),
+			toolHit(3, []string{"话剧"}, nil),
+			toolHit(4, []string{"话剧"}, nil),
+		}, nil
 	}}
 	tool := newToolForTest(t, query, nil)
 	in := &SearchProgramsInput{City: []string{
@@ -688,16 +678,108 @@ func TestSearchPrograms_MultipleCities(t *testing.T) {
 		t.Fatalf("应产出工作记忆")
 	}
 	want := []string{"上海", "北京", "苏州", "南京", "杭州", "成都", "武汉", "广州"}
-	if !reflect.DeepEqual(wm.Spec.City, want) {
+	if !slices.Equal(wm.Spec.City, want) {
 		t.Fatalf("城市应清洗并封顶 8 个: got %v want %v", wm.Spec.City, want)
 	}
-	mu.Lock()
-	got := slices.Clone(queried)
-	mu.Unlock()
-	slices.Sort(got)
-	sortedWant := slices.Clone(want)
-	slices.Sort(sortedWant)
-	if !reflect.DeepEqual(got, sortedWant) {
-		t.Fatalf("应按每个城市分别下推检索: got %v want %v", got, sortedWant)
+	if len(query.queries) != 1 || !slices.Equal(query.queries[0].Cities, want) {
+		t.Fatalf("多城应一次下推检索: %+v", query.queries)
+	}
+}
+
+// TestSearchPrograms_WorkingMemorySession 表驱动验证运行期会话的并集去重、上限截断与相似推荐不改条件
+func TestSearchPrograms_WorkingMemorySession(t *testing.T) {
+	type step struct {
+		input *SearchProgramsInput
+		ids   []int64
+		city  string
+	}
+	cases := []struct {
+		name       string
+		initial    *vo.WorkingMemory
+		maxIds     int
+		steps      []step
+		wantEvents [][]int64
+		wantCity   []string
+	}{
+		{
+			name:   "单轮多次调用并集去重",
+			maxIds: adapter.DefaultWorkingMemoryMaxIds,
+			steps: []step{
+				{input: &SearchProgramsInput{}, ids: []int64{101, 102, 103}},
+				{input: &SearchProgramsInput{}, ids: []int64{103, 104, 105}},
+			},
+			wantEvents: [][]int64{
+				{101, 102, 103},
+				{101, 102, 103, 104, 105},
+			},
+			wantCity: nil,
+		},
+		{
+			name:   "超出上限丢弃最早项保留最近展示",
+			maxIds: 3,
+			initial: &vo.WorkingMemory{
+				Spec:               vo.WorkingMemorySpec{City: []string{"上海"}},
+				SearchedProgramIds: []int64{101, 102},
+			},
+			steps: []step{
+				{input: &SearchProgramsInput{City: []string{"上海"}}, ids: []int64{102, 103, 104}},
+			},
+			wantEvents: [][]int64{{102, 103, 104}},
+			wantCity:   []string{"上海"},
+		},
+		{
+			name:   "相似推荐只累计展示 ID 不改持久化条件",
+			maxIds: adapter.DefaultWorkingMemoryMaxIds,
+			initial: &vo.WorkingMemory{
+				Spec:               vo.WorkingMemorySpec{City: []string{"上海"}},
+				SearchedProgramIds: []int64{101},
+			},
+			steps: []step{
+				{input: &SearchProgramsInput{City: []string{"北京"}, ExcludeProgramIds: []int64{101}}, ids: []int64{201, 202, 203}, city: "北京"},
+			},
+			wantEvents: [][]int64{{101, 201, 202, 203}},
+			wantCity:   []string{"上海"},
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			stepIdx := 0
+			query := &toolFakeQuery{respond: func(_ *vo.ProgramQuery) ([]*vo.ProgramHit, error) {
+				current := c.steps[stepIdx]
+				stepIdx++
+				hits := make([]*vo.ProgramHit, 0, len(current.ids))
+				for _, id := range current.ids {
+					hit := toolHit(id, []string{"话剧"}, nil)
+					if current.city != "" {
+						hit.City = current.city
+					}
+					hits = append(hits, hit)
+				}
+				return hits, nil
+			}}
+			tool := newToolForTest(t, query, nil)
+			session := adapter.NewWorkingMemorySession(c.initial, c.maxIds)
+			ctx := adapter.WithWorkingMemorySession(toolTestCtx(), session)
+			for i, st := range c.steps {
+				out, err := tool.Invoke(ctx, st.input)
+				if err != nil {
+					t.Fatalf("第 %d 次检索失败: %v", i+1, err)
+				}
+				got := searchPayload(t, out).WorkingMemory.SearchedProgramIds
+				if !slices.Equal(got, c.wantEvents[i]) {
+					t.Fatalf("第 %d 次事件侧累积 ID 不符: got %v want %v", i+1, got, c.wantEvents[i])
+				}
+			}
+			candidate, ok := session.CommitCandidate(fmt.Sprintf("t-%d", len(c.steps)))
+			if !ok {
+				t.Fatal("成功收口应产出可提交的工作记忆候选")
+			}
+			if !slices.Equal(candidate.Spec.City, c.wantCity) {
+				t.Fatalf("持久化条件不符: got %v want %v", candidate.Spec.City, c.wantCity)
+			}
+			if !slices.Equal(candidate.SearchedProgramIds, c.wantEvents[len(c.wantEvents)-1]) {
+				t.Fatalf("候选累积 ID 不符: got %v want %v", candidate.SearchedProgramIds, c.wantEvents[len(c.wantEvents)-1])
+			}
+		})
 	}
 }

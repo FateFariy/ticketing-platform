@@ -70,7 +70,7 @@ func (t *SearchProgramsTool) Invoke(ctx context.Context, in *SearchProgramsInput
 		ConversationId:    conversationId,
 		UserId:            userId,
 		Query:             utils.Trim(in.Query),
-		City:              utils.Limit(utils.Distinct(utils.FilterBlank(in.City)), search.MaxQueryCities),
+		Cities:            utils.Limit(utils.Distinct(utils.FilterBlank(in.City)), search.MaxQueryCities),
 		Tags:              utils.Map(in.Tags, mapper),
 		DateFrom:          utils.Trim(in.DateFrom),
 		DateTo:            utils.Trim(in.DateTo),
@@ -82,7 +82,7 @@ func (t *SearchProgramsTool) Invoke(ctx context.Context, in *SearchProgramsInput
 	if err != nil {
 		return nil, err
 	}
-	return buildOutput(out, workingMemorySessionFrom(ctx), len(in.ExcludeProgramIds) > 0)
+	return buildOutput(out, adapter.WorkingMemorySessionFrom(ctx), len(in.ExcludeProgramIds) > 0)
 }
 
 // buildOutput 构造双视图：由同一批命中投影事件卡与模型卡，事件侧携带工作记忆与排序解释，模型侧只投影模型节目卡、放宽事实与终答转述依据；
@@ -110,4 +110,25 @@ func buildOutput(out *search.SearchOutput, session *adapter.WorkingMemorySession
 		DroppedConstraints: out.DroppedConstraints,
 	}
 	return NewToolOutputWithModel(view, result)
+}
+
+// recordWorkingMemory 在构建最终展示节目卡后记录展示 ID 与持久化条件候选；
+// 相似推荐只累计 ID，不改条件；返回会话累积列表供事件侧回传
+func recordWorkingMemory(session *adapter.WorkingMemorySession, cards []*vo.ModelProgramCard,
+	workingMemory *vo.WorkingMemory, similar bool) {
+	if session == nil {
+		return
+	}
+	var conditions *vo.WorkingMemorySpec
+	if !similar && workingMemory != nil {
+		conditions = &workingMemory.Spec
+		conditions.Tags = utils.Filter(conditions.Tags, func(tag *vo.TagCondition) bool {
+			return tag.Source != enum.TagSourceMemory && tag.Polarity != enum.TagPolarityExclude
+		})
+	}
+	displayed := utils.Map(cards, func(card *vo.ModelProgramCard) int64 { return card.ProgramId })
+	accumulated := session.Record(displayed, conditions)
+	if workingMemory != nil {
+		workingMemory.SearchedProgramIds = accumulated
+	}
 }

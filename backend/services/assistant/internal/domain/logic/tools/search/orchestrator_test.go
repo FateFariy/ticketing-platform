@@ -12,7 +12,7 @@ import (
 // runSearchTestSpec 构造只带城市与类型正向标签的规格，用于阈值供给分支
 func runSearchTestSpec() *SearchSpec {
 	return &SearchSpec{
-		City: []string{"上海"},
+		Cities: []string{"上海"},
 		Tags: []*vo.TagCondition{{
 			TagFilter: vo.TagFilter{Kind: enum.TagKindGenre, Value: "话剧", Polarity: enum.TagPolarityInclude},
 			Source:    enum.TagSourceConversation,
@@ -37,7 +37,7 @@ func TestOrchestrator_RunSearchThreshold(t *testing.T) {
 				return relaxHits(1, 2, 3, 4), nil
 			},
 			wantCalls:   1,
-			wantOutcome: vo.RelaxOutcomeMet,
+			wantOutcome: RelaxOutcomeMet,
 			wantPassed:  4,
 		},
 		{
@@ -49,7 +49,7 @@ func TestOrchestrator_RunSearchThreshold(t *testing.T) {
 				return relaxHits(1, 2), nil
 			},
 			wantCalls:   2,
-			wantOutcome: vo.RelaxOutcomeMet,
+			wantOutcome: RelaxOutcomeMet,
 			wantPassed:  4,
 		},
 		{
@@ -61,21 +61,18 @@ func TestOrchestrator_RunSearchThreshold(t *testing.T) {
 				return relaxHits(1, 2, 3), nil
 			},
 			wantCalls:   3,
-			wantOutcome: vo.RelaxOutcomeMet,
+			wantOutcome: RelaxOutcomeMet,
 			wantDims:    []string{relaxGenrePreference},
 			wantPassed:  3,
 		},
 		{
 			name:      "放宽耗尽",
 			hotCities: []string{"苏州"},
-			respond: func(q *vo.ProgramQuery) ([]*vo.ProgramHit, error) {
-				if q.City == "苏州" {
-					return nil, nil
-				}
+			respond: func(_ *vo.ProgramQuery) ([]*vo.ProgramHit, error) {
 				return relaxHits(1, 2), nil
 			},
-			wantCalls:   5,
-			wantOutcome: vo.RelaxOutcomeExhausted,
+			wantCalls:   4,
+			wantOutcome: RelaxOutcomeExhausted,
 			wantDims:    []string{relaxGenrePreference, relaxHotCities},
 			wantPassed:  2,
 		},
@@ -84,10 +81,11 @@ func TestOrchestrator_RunSearchThreshold(t *testing.T) {
 	for _, testCase := range tests {
 		t.Run(testCase.name, func(t *testing.T) {
 			query := &relaxFakeQuery{respond: testCase.respond}
+			filter := NewConstraintFilter()
 			orchestrator := &Orchestrator{
 				query:          query,
-				filter:         NewConstraintFilter(),
-				relaxer:        NewRelaxer(3, testCase.hotCities),
+				filter:         filter,
+				relaxer:        NewRelaxer(query, filter, 3, testCase.hotCities),
 				searchLimit:    20,
 				searchMaxLimit: 50,
 				minResults:     3,
@@ -113,69 +111,61 @@ func TestOrchestrator_RunSearchThreshold(t *testing.T) {
 	}
 }
 
-// TestOrchestrator_CityMatchPushdown 断言检索下推与允许城市都取城市的内部匹配值
-func TestOrchestrator_CityMatchPushdown(t *testing.T) {
+// TestOrchestrator_CityNormalizedPushdown 断言检索下推直接取归一后的城市规范值
+func TestOrchestrator_CityNormalizedPushdown(t *testing.T) {
 	query := &relaxFakeQuery{respond: func(_ *vo.ProgramQuery) ([]*vo.ProgramHit, error) {
 		return relaxHits(1, 2, 3), nil
 	}}
+	filter := NewConstraintFilter()
 	orchestrator := &Orchestrator{
 		query:          query,
-		filter:         NewConstraintFilter(),
-		relaxer:        NewRelaxer(0, nil),
+		filter:         filter,
+		relaxer:        NewRelaxer(query, filter, 0, nil),
 		searchLimit:    20,
 		searchMaxLimit: 50,
 		minResults:     3,
 	}
-	spec := &SearchSpec{City: []string{"上海市"}, CityMatch: []string{"上海"}}
+	spec := &SearchSpec{Cities: []string{"上海"}}
 
 	passed, _, err := orchestrator.runSearch(context.Background(), spec, relaxTestNow, 3)
 	if err != nil {
 		t.Fatalf("检索失败: %v", err)
 	}
 	calls := query.calls()
-	if len(calls) != 1 || calls[0].City != "上海" {
+	if len(calls) != 1 || !slices.Equal(calls[0].Cities, []string{"上海"}) {
 		t.Fatalf("检索入参应使用城市规范值: %+v", calls)
 	}
 	// 允许城市同样取规范值，命中城市为「上海」的节目应保留
 	if len(passed) != 3 {
-		t.Fatalf("城市匹配值未用于本地过滤: got %d", len(passed))
+		t.Fatalf("城市规范值未用于本地过滤: got %d", len(passed))
 	}
 }
 
-// TestOrchestrator_MultipleCitiesPushdown 断言多城分别下推检索、按节目 ID 去重合并，本地允许城市包含全部用户城市
+// TestOrchestrator_MultipleCitiesPushdown 断言多城一次下推检索，本地允许城市包含全部用户城市
 func TestOrchestrator_MultipleCitiesPushdown(t *testing.T) {
-	query := &relaxFakeQuery{respond: func(q *vo.ProgramQuery) ([]*vo.ProgramHit, error) {
-		if q.City == "上海" {
-			return relaxHits(1, 2), nil
-		}
-		hits := relaxHits(2, 3)
-		for _, hit := range hits {
-			hit.City = "北京"
-		}
+	query := &relaxFakeQuery{respond: func(_ *vo.ProgramQuery) ([]*vo.ProgramHit, error) {
+		hits := relaxHits(1, 2, 3)
+		hits[2].City = "北京"
 		return hits, nil
 	}}
+	filter := NewConstraintFilter()
 	orchestrator := &Orchestrator{
 		query:          query,
-		filter:         NewConstraintFilter(),
-		relaxer:        NewRelaxer(0, nil),
+		filter:         filter,
+		relaxer:        NewRelaxer(query, filter, 0, nil),
 		searchLimit:    20,
 		searchMaxLimit: 50,
 	}
-	spec := &SearchSpec{City: []string{"上海", "北京"}}
+	spec := &SearchSpec{Cities: []string{"上海", "北京"}}
 	passed, _, err := orchestrator.runSearch(context.Background(), spec, relaxTestNow, 0)
 	if err != nil {
 		t.Fatalf("检索失败: %v", err)
 	}
 	calls := query.calls()
-	queried := make([]string, 0, len(calls))
-	for _, call := range calls {
-		queried = append(queried, call.City)
-	}
-	slices.Sort(queried)
-	if !slices.Equal(queried, []string{"上海", "北京"}) {
-		t.Fatalf("应按每个城市分别下推检索: %v", queried)
+	if len(calls) != 1 || !slices.Equal(calls[0].Cities, []string{"上海", "北京"}) {
+		t.Fatalf("多城应一次下推检索: %+v", calls)
 	}
 	if len(passed) != 3 {
-		t.Fatalf("多城结果应去重合并并通过本地城市过滤: got %d", len(passed))
+		t.Fatalf("多城结果应通过本地城市过滤: got %d", len(passed))
 	}
 }

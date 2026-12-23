@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/swiftbit/ticketing-platform/services/assistant/internal/domain/logic/tools/search"
 	"github.com/swiftbit/ticketing-platform/services/assistant/internal/domain/model/vo"
 )
 
@@ -30,7 +31,7 @@ func TestNewToolOutputWithModel_Separation(t *testing.T) {
 		ProgramCards:  []*vo.ProgramCard{{ProgramCardBase: &vo.ProgramCardBase{ProgramId: 1, Title: "节目"}}},
 		WorkingMemory: &vo.WorkingMemory{Spec: vo.WorkingMemorySpec{City: []string{"上海"}}},
 		RankReasons:   []*vo.RankReason{{ProgramId: 1}},
-		Relaxation: &vo.Relaxation{Threshold: 3, Outcome: vo.RelaxOutcomeMet, Steps: []*vo.RelaxStep{{
+		Relaxation: &vo.Relaxation{Threshold: 3, Outcome: search.RelaxOutcomeMet, Steps: []*vo.RelaxStep{{
 			Dim: "hot_cities", Before: 2, After: 4, Cities: []string{"上海", "苏州"},
 		}}},
 	}

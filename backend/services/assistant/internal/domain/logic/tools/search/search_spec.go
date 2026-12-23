@@ -13,8 +13,7 @@ import (
 // SearchSpec 检索规格：工具内部使用的强类型条件，时间与金额为领域类型
 type SearchSpec struct {
 	Query             string             `json:"query,omitempty"`             // 自由文本检索词
-	City              []string           `json:"city,omitempty"`              // 城市原话，可多个，任一命中即可
-	CityMatch         []string           `json:"-"`                           // 城市内部匹配值，与 City 逐位对应；归一失败时保留原值
+	Cities            []string           `json:"cities,omitempty"`            // 城市规范值（归一后），可多个，任一命中即可；归一失败位保留用户原值
 	Tags              []*vo.TagCondition `json:"tags"`                        // nil 未指定，[] 明确不限
 	DateFrom          *time.Time         `json:"dateFrom,omitempty"`          // nil 表示未指定
 	DateTo            *time.Time         `json:"dateTo,omitempty"`            // nil 表示未指定
@@ -23,22 +22,7 @@ type SearchSpec struct {
 	UnrestrictedKinds []enum.TagKind     `json:"unrestrictedKinds,omitempty"` // 本轮显式不限的标签维度
 }
 
-// QueryCities 返回逐位优先内部匹配值、缺失位回退原话的检索城市集合
-func (s *SearchSpec) QueryCities() []string {
-	if s == nil || len(s.City) == 0 {
-		return nil
-	}
-	cities := make([]string, len(s.City))
-	for i, city := range s.City {
-		cities[i] = city
-		if i < len(s.CityMatch) && s.CityMatch[i] != "" {
-			cities[i] = s.CityMatch[i]
-		}
-	}
-	return cities
-}
-
-// ToWorkingMemory 事件侧投影：本轮生效条件的边界表示，保留原话、记忆来源与排除标签；
+// ToWorkingMemory 事件侧投影：本轮生效条件的边界表示，城市以归一后的规范值下发；
 // UpdatedAt 取注入时钟，时间与金额按领域格式输出
 func (s *SearchSpec) ToWorkingMemory(now time.Time) *vo.WorkingMemory {
 	if s == nil {
@@ -46,7 +30,7 @@ func (s *SearchSpec) ToWorkingMemory(now time.Time) *vo.WorkingMemory {
 	}
 	memory := &vo.WorkingMemorySpec{
 		Query:             s.Query,
-		City:              slices.Clone(s.City),
+		City:              slices.Clone(s.Cities),
 		Tags:              utils.ClonePointers(s.Tags),
 		UnrestrictedKinds: slices.Clone(s.UnrestrictedKinds),
 	}
@@ -72,8 +56,7 @@ func (s *SearchSpec) Clone() *SearchSpec {
 		return nil
 	}
 	clone := *s
-	clone.City = slices.Clone(s.City)
-	clone.CityMatch = slices.Clone(s.CityMatch)
+	clone.Cities = slices.Clone(s.Cities)
 	clone.Tags = utils.ClonePointers(s.Tags)
 	clone.ExcludeProgramIds = slices.Clone(s.ExcludeProgramIds)
 	clone.DateFrom = utils.ClonePointer(s.DateFrom)
@@ -86,8 +69,7 @@ func (s *SearchSpec) Clone() *SearchSpec {
 // selectTags 按维度与极性筛选标签；艺人的记忆偏好只参与排序，不作为相似推荐阶段条件
 func (s *SearchSpec) selectTags(kind enum.TagKind, polarity enum.TagPolarity) []*vo.TagCondition {
 	return utils.Filter(s.Tags, func(tag *vo.TagCondition) bool {
-		return tag.Kind == kind && tag.Polarity == polarity &&
-			!(kind == enum.TagKindArtist && tag.Source == enum.TagSourceMemory)
+		return tag.Kind == kind && tag.Polarity == polarity && !tag.IsMemoryArtist()
 	})
 }
 
@@ -100,4 +82,18 @@ func (s *SearchSpec) similarPhase(tags []*vo.TagCondition) *SearchSpec {
 	})
 	phase.Tags = append(kept, tags...)
 	return phase
+}
+
+// hasIncludeKind 判断标签集合中是否存在指定维度的正向标签
+func hasIncludeKind(tags []*vo.TagCondition, kind enum.TagKind) bool {
+	return slices.ContainsFunc(tags, func(tag *vo.TagCondition) bool {
+		return tag.Kind == kind && tag.Polarity == enum.TagPolarityInclude
+	})
+}
+
+// includeTags 过滤出正向标签，排除标签只在本地过滤；艺人的记忆偏好只参与排序，不下推为检索条件
+func includeTags(tags []*vo.TagCondition) []*vo.TagCondition {
+	return utils.Filter(tags, func(tag *vo.TagCondition) bool {
+		return tag.Polarity == enum.TagPolarityInclude && !tag.IsMemoryArtist()
+	})
 }

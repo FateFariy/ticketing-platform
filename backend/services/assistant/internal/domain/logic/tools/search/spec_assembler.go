@@ -45,7 +45,6 @@ func (a *SpecAssembler) Build(ctx context.Context, in *SearchInput, now time.Tim
 	var dropped []enum.Slot
 	spec := &SearchSpec{
 		Query: in.Query,
-		City:  in.City,
 	}
 	// 本轮给出任一时间边界即整段使用本轮解析结果
 	if in.DateFrom != "" || in.DateTo != "" {
@@ -64,10 +63,12 @@ func (a *SpecAssembler) Build(ctx context.Context, in *SearchInput, now time.Tim
 	}
 	// 排除节目只对当轮相似推荐生效，不进入工作记忆条件
 	spec.ExcludeProgramIds = slices.Clone(in.ExcludeProgramIds)
-	matches, cityMatches := a.normalizeMatches(ctx, in.Tags, spec.City)
+	matches, cities := a.normalizeMatches(ctx, in.Tags, in.Cities)
+	if cities != nil {
+		spec.Cities = cities
+	}
 	spec.UnrestrictedKinds = effectiveUnrestrictedKinds(in.UnrestrictedKinds, in.Tags)
 	spec.Tags = mergeSpecTags(in.Tags, memoryTags, matches, spec.UnrestrictedKinds)
-	spec.CityMatch = cityMatches
 	return &SpecBuildResult{Spec: spec, Dropped: dropped}, nil
 }
 
@@ -77,8 +78,7 @@ func effectiveUnrestrictedKinds(declared []enum.TagKind, inTags []*vo.TagFilter)
 	return utils.Filter(declared, func(kind enum.TagKind) bool { return !explicit[kind] })
 }
 
-// normalizeMatches 一次请求归一本轮标签与城市，返回「维度 + 原话」到规范值的映射及逐位对应的城市规范值；
-// 某组失败只跳过该组；城市零候选或无规范值时保留原值，由调用方回退原话
+// normalizeMatches 一次请求归一本轮标签与城市，返回「维度 + 原话」到规范值的映射，以及归一后的城市取值，城市无规范值时该位保留原值
 func (a *SpecAssembler) normalizeMatches(ctx context.Context, inTags []*vo.TagFilter, cities []string) (map[string]string, []string) {
 	if a.normalizer == nil {
 		return nil, nil
@@ -190,7 +190,7 @@ func mergeSpecTags(inTags []*vo.TagFilter, memoryTags []*vo.TagCondition,
 			(tag.Kind != enum.TagKindGenre && tag.Kind != enum.TagKindVenue) {
 			continue
 		}
-		if specHasIncludeKind(merged, tag.Kind) {
+		if hasIncludeKind(merged, tag.Kind) {
 			continue
 		}
 		appendMemory(tag)
@@ -208,11 +208,4 @@ func mergeSpecTags(inTags []*vo.TagFilter, memoryTags []*vo.TagCondition,
 		}
 	}
 	return merged
-}
-
-// specHasIncludeKind 判断标签列表中是否已有该维度的包含型标签
-func specHasIncludeKind(tags []*vo.TagCondition, kind enum.TagKind) bool {
-	return slices.ContainsFunc(tags, func(tag *vo.TagCondition) bool {
-		return tag.Kind == kind && tag.Polarity == enum.TagPolarityInclude
-	})
 }

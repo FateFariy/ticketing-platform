@@ -26,7 +26,7 @@ type SearchInput struct {
 	ConversationId    string          // 会话 ID，保留供收口阶段提交工作记忆
 	UserId            int64           // 用户 ID，用于加载行为信号与记忆偏好
 	Query             string          // 演出名或检索词等自由文本
-	City              []string        // 城市名，可多个，任一命中即可
+	Cities            []string        // 城市名，可多个，任一命中即可
 	Tags              []*vo.TagFilter // 标签条件
 	DateFrom          string          // 起始时间，支持绝对与相对表述
 	DateTo            string          // 截止时间，支持绝对与相对表述
@@ -91,6 +91,7 @@ func NewOrchestrator(query adapter.ProgramQueryClient, signals *SignalLoader,
 	if threshold <= 0 {
 		threshold = defaultSearchMinResults
 	}
+	filter := NewConstraintFilter()
 	return &Orchestrator{
 		query:          query,
 		signals:        signals,
@@ -102,9 +103,9 @@ func NewOrchestrator(query adapter.ProgramQueryClient, signals *SignalLoader,
 		searchMaxLimit: maxLimit,
 		minResults:     threshold,
 		now:            now,
-		filter:         NewConstraintFilter(),
+		filter:         filter,
 		ranker:         NewRanker(weights, now),
-		relaxer:        NewRelaxer(dateWidenDays, hotCities),
+		relaxer:        NewRelaxer(query, filter, dateWidenDays, hotCities),
 	}
 }
 
@@ -144,11 +145,11 @@ func (m *Orchestrator) Search(ctx context.Context, in *SearchInput) (*SearchOutp
 // finalizeRanking 排序后处理：热门城市放宽时按本城优先稳定分组，再截断到本轮检索条数上界
 func (m *Orchestrator) finalizeRanking(hits []*vo.ProgramHit, reasons []*vo.RankReason,
 	spec *SearchSpec, relaxation *vo.Relaxation) ([]*vo.ProgramHit, []*vo.RankReason) {
-	// 热门城市放宽时本城优先分组依据内部匹配值，未解析时回退原话
+	// 热门城市放宽时本城优先分组依据归一后的城市名，未解析时回退原话
 	if slices.ContainsFunc(relaxation.Steps, func(step *vo.RelaxStep) bool {
 		return step.Dim == relaxHotCities
 	}) {
-		hits, reasons = groupMainCityFirst(hits, reasons, utils.Map(spec.QueryCities(), normalizeCity))
+		hits, reasons = groupMainCityFirst(hits, reasons, utils.Map(spec.Cities, normalizeCity))
 	}
 	return utils.Limit(hits, m.searchLimit), utils.Limit(reasons, m.searchLimit)
 }
@@ -216,31 +217,29 @@ func (m *Orchestrator) similar(ctx context.Context, build *SpecBuildResult,
 // minResults 为 0 表示不参与阈值调节（相似推荐），只按原条件检索一次
 func (m *Orchestrator) runSearch(ctx context.Context, spec *SearchSpec, now time.Time,
 	minResults int32) ([]*vo.ProgramHit, *vo.Relaxation, error) {
-	plan := &SearchPlan{Spec: spec, QueryCities: spec.QueryCities(), PageSize: m.searchLimit}
-	allowed := plan.allowedCities()
-	hits, _, err := queryCities(ctx, m.query, spec, plan.QueryCities, m.searchLimit)
+	hits, err := m.query.SearchPrograms(ctx, buildProgramQuery(spec, m.searchLimit))
 	if err != nil {
 		return nil, nil, fmt.Errorf("检索节目: %w", err)
 	}
-	passed := m.filter.Filter(excludeHits(hits, spec.ExcludeProgramIds), spec, allowed, now)
+	passed := m.filter.Filter(excludeHits(hits, spec.ExcludeProgramIds), spec, now)
 
 	if minResults <= 0 || int32(len(passed)) >= minResults {
 		return passed, metRelaxation(minResults), nil
 	}
 	doubled := min(m.searchLimit*2, m.searchMaxLimit)
 	if doubled > m.searchLimit {
-		retry, _, retryErr := queryCities(ctx, m.query, spec, plan.QueryCities, doubled)
+		retry, retryErr := m.query.SearchPrograms(ctx, buildProgramQuery(spec, doubled))
 		if retryErr != nil {
 			logx.Errorf("assistant 翻倍重查失败，按首次结果继续: %v", retryErr)
 		} else {
-			passed = m.filter.Filter(excludeHits(retry, spec.ExcludeProgramIds), spec, allowed, now)
+			passed = m.filter.Filter(excludeHits(retry, spec.ExcludeProgramIds), spec, now)
 		}
 		if int32(len(passed)) >= minResults {
 			return passed, metRelaxation(minResults), nil
 		}
 	}
 
-	result := m.relaxer.Apply(ctx, plan, m.query, m.filter, now, int(minResults), len(passed))
+	result := m.relaxer.Apply(ctx, spec, m.searchLimit, now, int(minResults), len(passed))
 	relaxation := &vo.Relaxation{Threshold: int(minResults), Outcome: result.Outcome, Steps: result.Steps}
 	if len(result.Passed) > 0 {
 		return result.Passed, relaxation, nil
@@ -250,7 +249,7 @@ func (m *Orchestrator) runSearch(ctx context.Context, spec *SearchSpec, now time
 
 // metRelaxation 返回未发生放宽时的供给事实：达到阈值且步骤为空数组
 func metRelaxation(threshold int32) *vo.Relaxation {
-	return &vo.Relaxation{Threshold: int(threshold), Outcome: vo.RelaxOutcomeMet, Steps: []*vo.RelaxStep{}}
+	return &vo.Relaxation{Threshold: int(threshold), Outcome: RelaxOutcomeMet, Steps: []*vo.RelaxStep{}}
 }
 
 func newOutput(hits []*vo.ProgramHit, reasons []*vo.RankReason,

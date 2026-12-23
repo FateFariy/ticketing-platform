@@ -31,44 +31,20 @@ func (f *cityNormalizerFake) NormalizeTags(_ context.Context, items []*vo.TagNor
 	return results, nil
 }
 
-// TestSearchSpec_QueryCities 覆盖多城取值的逐位优先与回退
-func TestSearchSpec_QueryCities(t *testing.T) {
-	tests := []struct {
-		name string
-		spec *SearchSpec
-		want []string
-	}{
-		{"规范值全部命中", &SearchSpec{City: []string{"上海市", "北京市"}, CityMatch: []string{"上海", "北京"}}, []string{"上海", "北京"}},
-		{"部分城市无规范值", &SearchSpec{City: []string{"上海市", "北京市"}, CityMatch: []string{"上海"}}, []string{"上海", "北京市"}},
-		{"无规范值回退原话", &SearchSpec{City: []string{"上海市"}}, []string{"上海市"}},
-		{"未指定城市", &SearchSpec{}, nil},
-	}
-	for _, testCase := range tests {
-		t.Run(testCase.name, func(t *testing.T) {
-			if got := testCase.spec.QueryCities(); !slices.Equal(got, testCase.want) {
-				t.Fatalf("检索城市不符: got %v want %v", got, testCase.want)
-			}
-		})
-	}
-}
-
-// TestSpecAssembler_MultipleCitiesNormalization 验证多城归一逐位对应、无候选保留原值且工作记忆保留原话数组
+// TestSpecAssembler_MultipleCitiesNormalization 验证多城归一逐位对应、无候选保留原值且工作记忆下发规范值
 func TestSpecAssembler_MultipleCitiesNormalization(t *testing.T) {
 	normalizer := &cityNormalizerFake{candidates: map[string][]string{
 		"上海市": {"上海"},
 		"北京市": {"北京"},
 	}}
 	raw := []string{"上海市", "北京市", "未知市"}
-	result, err := NewSpecAssembler(nil, normalizer).Build(context.Background(), &SearchInput{City: raw}, relaxTestNow)
+	result, err := NewSpecAssembler(nil, normalizer).Build(context.Background(), &SearchInput{Cities: raw}, relaxTestNow)
 	if err != nil {
 		t.Fatalf("合成规格失败: %v", err)
 	}
 	wantQuery := []string{"上海", "北京", "未知市"}
-	if !slices.Equal(result.Spec.City, raw) || !slices.Equal(result.Spec.CityMatch, wantQuery) {
-		t.Fatalf("多城归一或原话保留不符: city=%v cityMatch=%v", result.Spec.City, result.Spec.CityMatch)
-	}
-	if got := result.Spec.QueryCities(); !slices.Equal(got, wantQuery) {
-		t.Fatalf("检索城市不符: got %v want %v", got, wantQuery)
+	if !slices.Equal(result.Spec.Cities, wantQuery) {
+		t.Fatalf("spec 城市应为归一后的规范值: got %v want %v", result.Spec.Cities, wantQuery)
 	}
 	if len(normalizer.requests) != 1 || len(normalizer.requests[0]) != 1 {
 		t.Fatalf("多城应并入同一次归一请求: %+v", normalizer.requests)
@@ -78,7 +54,7 @@ func TestSpecAssembler_MultipleCitiesNormalization(t *testing.T) {
 		t.Fatalf("城市归一入参不符: %+v", item)
 	}
 	memory := result.Spec.ToWorkingMemory(relaxTestNow)
-	if !slices.Equal(memory.Spec.City, raw) {
-		t.Fatalf("工作记忆应保留原话数组: got %v want %v", memory.Spec.City, raw)
+	if !slices.Equal(memory.Spec.City, wantQuery) {
+		t.Fatalf("工作记忆应下发归一后的规范值数组: got %v want %v", memory.Spec.City, wantQuery)
 	}
 }

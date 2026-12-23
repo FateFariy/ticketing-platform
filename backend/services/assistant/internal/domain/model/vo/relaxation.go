@@ -1,12 +1,5 @@
 package vo
 
-// 放宽结果状态取值
-const (
-	RelaxOutcomeMet                  = "met"                    // 达到阈值
-	RelaxOutcomeExhausted            = "exhausted"              // 可用步骤执行完仍不足
-	RelaxOutcomeNoRelaxableDimension = "no_relaxable_dimension" // 低于阈值但没有可用维度
-)
-
 // RelaxStep 单个放宽步骤：记录维度、前后通过数与放宽后的实际取值
 type RelaxStep struct {
 	Dim      string   `json:"dim"`                // date_window | genre_preference | hot_cities

@@ -623,7 +623,7 @@ func TestFinalizeRankingMainCityFirstAndTruncate(t *testing.T) {
 		hits = append(hits, &vo.ProgramHit{ProgramId: programId, City: city})
 		reasons = append(reasons, &vo.RankReason{ProgramId: programId})
 	}
-	spec := &SearchSpec{City: []string{"上海"}}
+	spec := &SearchSpec{Cities: []string{"上海"}}
 	relaxation := &vo.Relaxation{Steps: []*vo.RelaxStep{{Dim: relaxHotCities}}}
 
 	m := &Orchestrator{searchLimit: 6}
@@ -659,7 +659,7 @@ func TestFinalizeRankingMultipleMainCities(t *testing.T) {
 		hits = append(hits, &vo.ProgramHit{ProgramId: programId, City: city})
 		reasons = append(reasons, &vo.RankReason{ProgramId: programId})
 	}
-	spec := &SearchSpec{City: []string{"上海", "北京"}, CityMatch: []string{"上海", "北京"}}
+	spec := &SearchSpec{Cities: []string{"上海", "北京"}}
 	relaxation := &vo.Relaxation{Steps: []*vo.RelaxStep{{Dim: relaxHotCities}}}
 	m := &Orchestrator{searchLimit: 20}
 	grouped, groupedReasons := m.finalizeRanking(hits, reasons, spec, relaxation)

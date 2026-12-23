@@ -50,8 +50,8 @@ func NewToolOutputWithModel(modelView any, result vo.ToolResultPayload) (*ToolOu
 
 // conversationIdentity 从上下文取会话与用户标识，未注入时返回零值（仍可检索）
 func conversationIdentity(ctx context.Context) (conversationId string, userId int64) {
-	sc, ok := adapter.ConversationContextFrom(ctx)
-	if !ok || sc == nil {
+	sc := adapter.ConversationContextFrom(ctx)
+	if sc == nil {
 		return "", 0
 	}
 	return sc.ConversationId, sc.UserId

@@ -38,6 +38,11 @@ func (t TagCondition) Key() string {
 	return string(t.Kind) + "\x00" + strings.ToLower(t.Match())
 }
 
+// IsMemoryArtist 判断标签是否为艺人维度的记忆偏好
+func (t TagCondition) IsMemoryArtist() bool {
+	return t.Kind == enum.TagKindArtist && t.Source == enum.TagSourceMemory
+}
+
 // TagNormalizeItem 单维度待归一取值
 type TagNormalizeItem struct {
 	Kind   enum.TagKind // 标签维度
