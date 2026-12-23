@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ArrowLeft, Check, Close, WarningFilled } from '@element-plus/icons-vue'
+import { Check, Close, WarningFilled } from '@element-plus/icons-vue'
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 
@@ -54,6 +54,10 @@ const toastKind = ref<ToastKind>('error')
 const toastMessage = ref('')
 let flowHideTimer: ReturnType<typeof setTimeout> | undefined
 let toastHideTimer: ReturnType<typeof setTimeout> | undefined
+
+const programMeta = computed<string>(() => {
+  return [formatShowTime(showTime.value), venue.value].filter(Boolean).join(' · ')
+})
 
 function flowStepClass(state: StepState | undefined): string {
   return `is-${state ?? 'pending'}`
@@ -149,37 +153,52 @@ void load()
 
     <template v-else>
       <div class="order-confirm__heading">
-        <el-button class="order-confirm__back" circle aria-label="返回演出详情" @click="goBack">
-          <el-icon><ArrowLeft /></el-icon>
-        </el-button>
-        <h1 class="order-confirm__title">确认订单</h1>
+        <button type="button" class="order-confirm__back" aria-label="返回演出详情" @click="goBack">
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M19 12H5" />
+            <path d="m12 19-7-7 7-7" />
+          </svg>
+        </button>
+        <div class="order-confirm__heading-text">
+          <h1 class="order-confirm__title">确认订单</h1>
+          <div class="order-confirm__kicker">Checkout</div>
+        </div>
       </div>
 
       <div class="order-confirm__columns">
-        <el-card class="order-confirm__card" shadow="never">
+        <section class="order-confirm__card" aria-label="订单信息">
           <div class="order-confirm__program">
             <div class="order-confirm__poster">
               <ImageWithFallback :src="imageUrl" fallback-icon-size="18px" />
             </div>
             <div class="order-confirm__program-info">
               <p class="order-confirm__program-title">{{ title }}</p>
-              <p class="order-confirm__program-meta">
-                {{ formatShowTime(showTime) }} · {{ venue }}
-              </p>
+              <p class="order-confirm__program-meta">{{ programMeta }}</p>
             </div>
-            <p class="order-confirm__unit-price">¥{{ formatPriceInteger(price) }} / 张</p>
+            <p class="order-confirm__unit-price">
+              ¥{{ formatPriceInteger(price) }}<small>/ 张</small>
+            </p>
           </div>
 
-          <div class="order-confirm__row">
+          <div class="order-confirm__hairline"></div>
+
+          <div class="order-confirm__kv">
             <span class="order-confirm__label">场次</span>
             <span class="order-confirm__value">{{ formatShowTime(showTime) }}</span>
           </div>
-          <div class="order-confirm__row">
+          <div class="order-confirm__kv">
             <span class="order-confirm__label">票档</span>
             <span class="order-confirm__value">{{ categoryName }}</span>
           </div>
-
-          <div class="order-confirm__row">
+          <div class="order-confirm__kv">
             <span class="order-confirm__label">购买数量</span>
             <div class="order-confirm__quantity">
               <div class="order-confirm__stepper">
@@ -187,15 +206,17 @@ void load()
                 <span class="order-confirm__stepper-value">1</span>
                 <el-button disabled aria-label="增加数量">+</el-button>
               </div>
-              <span v-if="limitPerUser > 0" class="order-confirm__hint">
+              <span v-if="limitPerUser > 0" class="order-confirm__limit">
                 每位用户限购 {{ limitPerUser }} 张
               </span>
             </div>
           </div>
 
-          <div class="order-confirm__row">
+          <div class="order-confirm__hairline"></div>
+
+          <div class="order-confirm__kv">
             <span class="order-confirm__label">购票人</span>
-            <div class="order-confirm__picker">
+            <div class="order-confirm__picks">
               <el-checkbox-group
                 :model-value="selectedTicketUserIds"
                 class="order-confirm__ticket-users"
@@ -205,7 +226,7 @@ void load()
                   v-for="item in ticketUsers"
                   :key="item.id"
                   :value="item.id"
-                  class="order-confirm__pill"
+                  class="order-confirm__pick"
                 >
                   {{ item.relName }}
                 </el-checkbox>
@@ -220,7 +241,9 @@ void load()
             </div>
           </div>
 
-          <div class="order-confirm__row">
+          <div class="order-confirm__hairline"></div>
+
+          <div class="order-confirm__kv">
             <span class="order-confirm__label">支付方式</span>
             <el-radio-group
               :model-value="channel"
@@ -236,50 +259,51 @@ void load()
               </el-radio-button>
             </el-radio-group>
           </div>
-        </el-card>
+        </section>
 
-        <el-card class="order-confirm__card order-confirm__summary" shadow="never">
-          <h2 class="order-confirm__summary-title">金额明细</h2>
-          <div class="order-confirm__row">
-            <span class="order-confirm__value">票价 × 1</span>
-            <span class="order-confirm__amount">¥{{ formatPrice(price) }}</span>
+        <aside class="order-confirm__card order-confirm__summary" aria-label="金额明细">
+          <div class="order-confirm__sum-head">
+            <h2 class="order-confirm__summary-title">金额明细</h2>
+            <span class="order-confirm__summary-en">SUMMARY</span>
           </div>
-          <div class="order-confirm__row">
-            <span class="order-confirm__value">服务费</span>
-            <span class="order-confirm__amount">¥0.00</span>
+          <div class="order-confirm__sum-row">
+            <span>票价 × 1</span>
+            <span class="order-confirm__sum-money">¥{{ formatPrice(price) }}</span>
           </div>
-          <div class="order-confirm__row">
-            <span class="order-confirm__value">优惠</span>
-            <span class="order-confirm__amount order-confirm__amount--discount">−¥0.00</span>
+          <div class="order-confirm__sum-row">
+            <span>服务费</span>
+            <span class="order-confirm__sum-money">¥0.00</span>
           </div>
-          <div class="order-confirm__divider"></div>
-          <div class="order-confirm__row">
+          <div class="order-confirm__sum-row">
+            <span>优惠</span>
+            <span class="order-confirm__sum-money is-discount">−¥0.00</span>
+          </div>
+          <div class="order-confirm__hairline order-confirm__hairline--tight"></div>
+          <div class="order-confirm__sum-total">
             <span class="order-confirm__payable-label">应付金额</span>
             <span class="order-confirm__payable">¥{{ formatPriceInteger(price) }}</span>
           </div>
 
-          <div class="order-confirm__flow-slot">
-            <div v-if="flowVisible" class="order-confirm__flow" aria-label="提交进度">
-              <ol class="order-confirm__flow-steps">
-                <li
-                  v-for="(label, index) in STEP_LABELS"
-                  :key="label"
-                  class="order-confirm__flow-step"
-                  :class="flowStepClass(steps[index])"
-                >
-                  <span class="order-confirm__flow-badge" aria-hidden="true">
-                    <span v-if="steps[index] === 'active'" class="order-confirm__flow-spin"></span>
-                    <el-icon v-else-if="steps[index] === 'done'"><Check /></el-icon>
-                    <el-icon v-else-if="steps[index] === 'failed'"><Close /></el-icon>
-                    <span v-else>{{ index + 1 }}</span>
-                  </span>
-                  <span class="order-confirm__flow-label">{{ label }}</span>
-                  <span class="order-confirm__flow-state">
-                    {{ FLOW_STATE_LABELS[steps[index] ?? 'pending'] }}
-                  </span>
-                </li>
-              </ol>
-            </div>
+          <div v-if="flowVisible" class="order-confirm__flow" aria-label="提交进度">
+            <ol class="order-confirm__flow-steps">
+              <li
+                v-for="(label, index) in STEP_LABELS"
+                :key="label"
+                class="order-confirm__flow-step"
+                :class="flowStepClass(steps[index])"
+              >
+                <span class="order-confirm__flow-badge" aria-hidden="true">
+                  <span v-if="steps[index] === 'active'" class="order-confirm__flow-spin"></span>
+                  <el-icon v-else-if="steps[index] === 'done'"><Check /></el-icon>
+                  <el-icon v-else-if="steps[index] === 'failed'"><Close /></el-icon>
+                  <span v-else>{{ index + 1 }}</span>
+                </span>
+                <span class="order-confirm__flow-label">{{ label }}</span>
+                <span class="order-confirm__flow-state">
+                  {{ FLOW_STATE_LABELS[steps[index] ?? 'pending'] }}
+                </span>
+              </li>
+            </ol>
           </div>
 
           <el-button
@@ -290,15 +314,21 @@ void load()
           >
             {{ submitLabel }}
           </el-button>
-          <p class="order-confirm__submit-hint">
+          <p class="order-confirm__submit-note">
             {{
               remain > 0 ? '提交后创建订单并跳转至支付页面，请按提示完成支付' : '当前票档暂无余量'
             }}
           </p>
-        </el-card>
+        </aside>
       </div>
 
-      <p class="order-confirm__agreement">提交订单即表示同意《购票须知》与《退换政策》</p>
+      <p class="order-confirm__terms">
+        提交订单即表示同意<a class="order-confirm__terms-link" href="#">《购票须知》</a>与<a
+          class="order-confirm__terms-link"
+          href="#"
+          >《退换政策》</a
+        >
+      </p>
     </template>
 
     <Teleport to="body">
@@ -309,11 +339,7 @@ void load()
         role="alert"
         aria-live="assertive"
       >
-        <span
-          class="tk-confirm-toast__icon"
-          :class="{ 'tk-confirm-toast__icon--plain': toastKind === 'error' }"
-          aria-hidden="true"
-        >
+        <span class="tk-confirm-toast__icon" aria-hidden="true">
           <el-icon><WarningFilled /></el-icon>
         </span>
         <div v-if="toastKind === 'soldout'" class="tk-confirm-toast__body">
@@ -330,7 +356,6 @@ void load()
 .order-confirm {
   display: flex;
   flex-direction: column;
-  gap: var(--tk-space-6);
 }
 
 .order-confirm__state {
@@ -342,61 +367,102 @@ void load()
 
 .order-confirm__heading {
   display: flex;
-  align-items: center;
   gap: var(--tk-space-4);
+  align-items: center;
 }
 
 .order-confirm__back {
+  display: grid;
   flex: none;
-  width: 24px;
-  height: 24px;
+  width: 34px;
+  height: 34px;
   padding: 0;
   color: var(--tk-color-text-secondary);
-  font-size: var(--tk-font-sm);
-  background: var(--tk-color-panel);
+  background: var(--tk-color-surface);
   border: 1px solid var(--tk-color-border);
+  border-radius: 50%;
+  place-items: center;
+  cursor: pointer;
   transition:
-    background-color 160ms ease,
-    border-color 160ms ease,
-    color 160ms ease;
+    background 0.16s,
+    border-color 0.16s,
+    color 0.16s;
+
+  svg {
+    width: 14px;
+    height: 14px;
+  }
 
   &:hover {
-    color: var(--tk-color-accent);
-    background: var(--tk-color-selected-soft);
-    border-color: var(--tk-color-border);
+    color: var(--tk-color-paper);
+    background: var(--tk-color-ink);
+    border-color: var(--tk-color-ink);
   }
+
+  &:focus-visible {
+    outline: 1px solid var(--tk-color-primary);
+    outline-offset: 2px;
+  }
+}
+
+.order-confirm__heading-text {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  align-items: flex-start;
 }
 
 .order-confirm__title {
   margin: 0;
   color: var(--tk-color-text);
-  font-size: var(--tk-font-page-title);
-  font-weight: 600;
-  line-height: 1.4;
+  font-family: var(--tk-font-serif);
+  font-size: var(--tk-font-detail-title);
+  font-weight: 900;
+  letter-spacing: 1px;
+  line-height: 1.25;
+}
+
+.order-confirm__kicker {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  color: var(--tk-color-text-muted);
+  font-family: var(--tk-font-num);
+  font-size: var(--tk-font-badge);
+  letter-spacing: 2.4px;
+  text-transform: uppercase;
+
+  &::before {
+    width: 8px;
+    height: 8px;
+    content: '';
+    background: var(--tk-color-primary);
+    flex: none;
+  }
 }
 
 .order-confirm__columns {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 360px;
+  grid-template-columns: minmax(0, 1fr) 400px;
   gap: var(--tk-space-10);
   align-items: stretch;
+  margin-top: 22px;
 }
 
 .order-confirm__card {
-  border: 0;
-  border-radius: var(--tk-radius-card);
+  background: var(--tk-color-surface);
+  border: 1px solid var(--tk-color-border);
+  border-radius: var(--tk-radius-sm);
 
   :deep(.el-card__body) {
-    padding: var(--tk-space-6);
+    padding: 24px 24px 22px;
   }
 }
 
 .order-confirm__program {
   display: flex;
-  align-items: center;
   gap: var(--tk-space-4);
-  padding-bottom: var(--tk-space-6);
-  border-bottom: 1px solid var(--tk-color-border);
+  align-items: center;
 }
 
 .order-confirm__poster {
@@ -404,6 +470,8 @@ void load()
   width: 72px;
   height: 96px;
   overflow: hidden;
+  background: var(--tk-color-ink);
+  border-radius: var(--tk-radius-tag);
 }
 
 .order-confirm__program-info {
@@ -412,63 +480,88 @@ void load()
 }
 
 .order-confirm__program-title {
-  margin: 0 0 var(--tk-space-2);
+  overflow: hidden;
+  margin: 0;
   color: var(--tk-color-text);
-  font-size: var(--tk-font-md);
+  font-size: var(--tk-font-card-title-lg);
   font-weight: 600;
+  line-height: 26px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .order-confirm__program-meta {
-  margin: 0;
+  overflow: hidden;
+  margin: 4px 0 0;
   color: var(--tk-color-text-secondary);
   font-size: var(--tk-font-chip);
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .order-confirm__unit-price {
   flex: none;
   margin: 0;
-  color: var(--tk-color-primary);
-  font-size: var(--tk-font-md);
-  font-weight: 700;
+  color: var(--tk-color-text);
+  font-family: var(--tk-font-num);
+  font-size: var(--tk-font-price-lg);
   font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  white-space: nowrap;
+
+  small {
+    margin-left: 2px;
+    color: var(--tk-color-text-muted);
+    font-family: var(--tk-font-sans);
+    font-size: var(--tk-font-xs);
+    font-weight: 400;
+  }
 }
 
-.order-confirm__row {
+.order-confirm__hairline {
+  height: 1px;
+  margin: 18px 0;
+  background: var(--tk-color-border);
+
+  &--tight {
+    margin: 18px 0 14px;
+  }
+}
+
+.order-confirm__kv {
   display: flex;
+  gap: 0;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--tk-space-4);
-  padding: var(--tk-space-3) 0;
+  min-height: 28px;
+
+  & + & {
+    margin-top: 10px;
+  }
 }
 
 .order-confirm__label {
   flex: none;
-  width: 100px;
+  width: 92px;
   color: var(--tk-color-text-muted);
   font-size: var(--tk-font-chip);
+  letter-spacing: 0.5px;
 }
 
 .order-confirm__value {
-  flex: 1;
   min-width: 0;
   color: var(--tk-color-text);
   font-size: var(--tk-font-sm);
   font-weight: 500;
 }
 
-.order-confirm__hint {
-  margin: 0;
-  color: var(--tk-color-text-muted);
-  font-size: var(--tk-font-xs);
-}
-
 .order-confirm__quantity,
-.order-confirm__picker {
+.order-confirm__picks {
   display: flex;
   flex: 1;
   flex-wrap: wrap;
+  gap: 10px;
   align-items: center;
-  gap: var(--tk-space-3);
   min-width: 0;
 }
 
@@ -479,20 +572,22 @@ void load()
   width: 132px;
   height: 36px;
   overflow: hidden;
-  background: var(--tk-color-pill-bg);
-  border-radius: 18px;
+  background: var(--tk-color-field);
+  border: 1px solid var(--tk-color-border);
+  border-radius: var(--tk-radius-sm);
 
   :deep(.el-button) {
     flex: none;
     width: 32px;
-    height: 36px;
+    height: 100%;
     padding: 0;
-    color: var(--tk-color-text);
+    color: var(--tk-color-text-secondary);
     font-size: var(--tk-font-md);
     background: transparent;
     border: 0;
 
     &.is-disabled {
+      color: var(--tk-color-text-secondary);
       opacity: 1;
     }
   }
@@ -501,36 +596,57 @@ void load()
 .order-confirm__stepper-value {
   flex: 1;
   color: var(--tk-color-text);
-  font-size: var(--tk-font-sm);
+  font-family: var(--tk-font-num);
+  font-size: var(--tk-font-action);
+  font-variant-numeric: tabular-nums;
   font-weight: 600;
   text-align: center;
+}
+
+.order-confirm__limit {
+  margin-left: 6px;
+  color: var(--tk-color-text-muted);
+  font-size: var(--tk-font-xs);
+}
+
+.order-confirm__hint {
+  margin: 0;
+  color: var(--tk-color-text-muted);
+  font-size: var(--tk-font-xs);
 }
 
 .order-confirm__ticket-users {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--tk-space-2);
+  gap: 10px;
 }
 
-.order-confirm__pill {
-  height: 32px;
+.order-confirm__pick {
+  height: 34px;
   margin: 0;
-  background: var(--tk-color-pill-bg);
-  border: 0;
-  border-radius: 16px;
   color: var(--tk-color-text-secondary);
+  background: var(--tk-color-surface);
+  border: 1px solid var(--tk-color-border);
+  border-radius: var(--tk-radius-sm);
   transition:
-    background-color 160ms ease,
-    color 160ms ease;
+    background-color 0.16s ease,
+    border-color 0.16s ease,
+    color 0.16s ease;
+
+  &:hover {
+    color: var(--tk-color-text);
+  }
 
   &:focus-within {
-    outline: 2px solid var(--tk-color-primary);
+    outline: 1px solid var(--tk-color-primary);
     outline-offset: 2px;
   }
 
   &.is-checked {
-    background: var(--tk-color-selected-soft);
-    color: var(--tk-color-accent);
+    color: var(--tk-color-paper);
+    background: var(--tk-color-ink);
+    border-color: var(--tk-color-ink);
+    font-weight: 500;
   }
 
   :deep(.el-checkbox__input) {
@@ -542,83 +658,122 @@ void load()
   }
 
   :deep(.el-checkbox__label) {
-    padding: 0 var(--tk-space-5);
+    padding: 0 var(--tk-space-4);
     color: inherit;
     font-size: var(--tk-font-chip);
-    line-height: 30px;
+    line-height: 32px;
   }
 }
 
 .order-confirm__add-user {
   height: 32px;
-  padding: 0;
+  padding: 0 4px;
   color: var(--tk-color-primary);
   font-size: var(--tk-font-chip);
+  font-weight: 500;
+  border-bottom: 1px solid transparent;
+
+  &:hover {
+    color: var(--tk-color-primary);
+    border-color: var(--tk-color-primary);
+  }
 }
 
 .order-confirm__channels {
   display: flex;
   flex: 1;
   flex-wrap: wrap;
-  gap: var(--tk-space-2);
+  gap: 10px;
   min-width: 0;
 
   :deep(.el-radio-button__inner) {
-    min-width: 146px;
-    height: 32px;
+    min-width: 0;
+    height: 34px;
     padding: 0 var(--tk-space-4);
     color: var(--tk-color-text-secondary);
     font-size: var(--tk-font-chip);
-    line-height: 30px;
-    background: var(--tk-color-pill-bg);
-    border: 0;
-    border-radius: 16px;
+    line-height: 32px;
+    background: var(--tk-color-surface);
+    border: 1px solid var(--tk-color-border);
+    border-radius: var(--tk-radius-sm);
     box-shadow: none;
     transition:
-      background-color 160ms ease,
-      color 160ms ease;
+      background-color 0.16s ease,
+      border-color 0.16s ease,
+      color 0.16s ease;
   }
 
-  :deep(.el-radio-button:first-child .el-radio-button__inner),
-  :deep(.el-radio-button:last-child .el-radio-button__inner) {
-    border-radius: 16px;
+  :deep(.el-radio-button:not(:first-child) .el-radio-button__inner) {
+    border-left: 1px solid var(--tk-color-border);
+    border-radius: var(--tk-radius-sm);
   }
 
   :deep(.el-radio-button.is-active .el-radio-button__inner) {
-    color: var(--tk-color-accent);
-    background: var(--tk-color-selected-soft);
+    color: var(--tk-color-paper);
+    font-weight: 500;
+    background: var(--tk-color-ink);
+    border-color: var(--tk-color-ink);
   }
 }
 
-.order-confirm__summary .order-confirm__row {
-  padding: var(--tk-space-2) 0;
+.order-confirm__summary {
+  display: flex;
+  flex-direction: column;
+
+  :deep(.el-card__body) {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+  }
+}
+
+.order-confirm__sum-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
 }
 
 .order-confirm__summary-title {
-  margin: 0 0 var(--tk-space-2);
+  margin: 0;
   color: var(--tk-color-text);
   font-size: var(--tk-font-md);
   font-weight: 600;
+  letter-spacing: 0.5px;
 }
 
-.order-confirm__amount {
-  flex: none;
-  padding-left: var(--tk-space-4);
+.order-confirm__summary-en {
+  color: var(--tk-color-text-muted);
+  font-family: var(--tk-font-num);
+  font-size: var(--tk-font-overline);
+  letter-spacing: 1.8px;
+}
+
+.order-confirm__sum-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-top: 14px;
+  color: var(--tk-color-text-secondary);
+  font-size: var(--tk-font-chip);
+}
+
+.order-confirm__sum-money {
   color: var(--tk-color-text);
   font-size: var(--tk-font-sm);
   font-variant-numeric: tabular-nums;
-  text-align: right;
+  font-weight: 500;
   white-space: nowrap;
+
+  &.is-discount {
+    color: var(--tk-color-success);
+  }
 }
 
-.order-confirm__amount--discount {
-  color: var(--tk-color-success);
-}
-
-.order-confirm__divider {
-  height: 1px;
-  margin: var(--tk-space-4) 0;
-  background: var(--tk-color-border);
+.order-confirm__sum-total {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 4px;
 }
 
 .order-confirm__payable-label {
@@ -628,23 +783,21 @@ void load()
 }
 
 .order-confirm__payable {
-  color: var(--tk-color-primary);
-  font-size: var(--tk-font-xl);
-  font-weight: 700;
+  color: var(--tk-color-text);
+  font-family: var(--tk-font-num);
+  font-size: var(--tk-font-amount);
   font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  letter-spacing: -0.5px;
   white-space: nowrap;
 }
 
-.order-confirm__flow-slot {
-  height: 64px;
-  margin-top: var(--tk-space-2);
-}
-
 .order-confirm__flow {
-  padding: var(--tk-space-2) var(--tk-space-3);
-  background: var(--tk-color-field);
-  border: 1px solid var(--tk-color-field-border);
-  border-radius: var(--tk-radius-md);
+  margin-top: var(--tk-space-4);
+  padding: 9px var(--tk-space-3);
+  background: var(--tk-color-paper);
+  border: 1px solid var(--tk-color-border);
+  border-radius: var(--tk-radius-sm);
   animation: order-confirm-flow-in 200ms ease backwards;
 }
 
@@ -661,7 +814,7 @@ void load()
   flex: 1;
   flex-direction: column;
   align-items: center;
-  gap: var(--tk-space-1);
+  gap: 2px;
   color: var(--tk-color-text-muted);
   transition: color 180ms ease;
 
@@ -681,7 +834,7 @@ void load()
 
     .order-confirm__flow-badge {
       color: var(--tk-color-primary);
-      background: var(--tk-color-selected-soft);
+      background: var(--tk-color-confirming-bg);
       border-color: var(--tk-color-primary);
     }
 
@@ -700,7 +853,7 @@ void load()
     }
 
     + .order-confirm__flow-step::before {
-      background: var(--tk-color-success);
+      background: var(--tk-color-ok-border);
     }
   }
 
@@ -723,10 +876,11 @@ void load()
   width: 18px;
   height: 18px;
   color: var(--tk-color-text-muted);
+  font-family: var(--tk-font-num);
   font-size: var(--tk-font-badge);
   font-weight: 600;
   line-height: 1;
-  background: var(--tk-color-panel);
+  background: var(--tk-color-surface);
   border: 1px solid var(--tk-color-border);
   border-radius: 999px;
   transition:
@@ -740,8 +894,8 @@ void load()
 }
 
 .order-confirm__flow-label {
-  font-size: var(--tk-font-xs);
-  line-height: 18px;
+  font-size: var(--tk-font-badge);
+  line-height: 17px;
   white-space: nowrap;
 }
 
@@ -759,8 +913,8 @@ void load()
 
 .order-confirm__flow-spin {
   display: none;
-  width: 12px;
-  height: 12px;
+  width: 11px;
+  height: 11px;
   border: 2px solid var(--tk-color-primary-light);
   border-top-color: var(--tk-color-primary);
   border-radius: 999px;
@@ -783,21 +937,22 @@ void load()
 .order-confirm__submit.el-button--primary {
   width: 100%;
   height: 48px;
-  margin-top: var(--tk-space-4);
+  margin-top: auto;
   color: var(--tk-color-on-primary);
   font-size: var(--tk-font-action);
-  font-weight: 500;
+  font-weight: 600;
+  letter-spacing: 0.5px;
   background: var(--tk-color-primary);
   border: 0;
   border-radius: var(--tk-radius-sm);
   transition:
-    background-color 160ms ease,
-    color 160ms ease;
+    background-color 0.16s,
+    color 0.16s;
 
   &:hover,
   &:focus {
     color: var(--tk-color-on-primary);
-    background: var(--tk-color-accent);
+    background: var(--tk-color-primary-dark);
   }
 
   &.is-disabled,
@@ -806,24 +961,34 @@ void load()
     color: var(--tk-color-text-muted);
     background: var(--tk-color-disabled-bg);
     border-color: var(--tk-color-disabled-bg);
+    cursor: default;
     opacity: 1;
   }
 }
 
-.order-confirm__submit-hint {
-  margin: var(--tk-space-2) 0 0;
+.order-confirm__submit-note {
+  margin: var(--tk-space-3) 0 0;
   color: var(--tk-color-text-muted);
   font-size: var(--tk-font-xs);
-  line-height: 18px;
+  line-height: 1.6;
   text-align: center;
 }
 
-.order-confirm__agreement {
-  margin: calc(50px - var(--tk-space-5)) 0 0;
+.order-confirm__terms {
+  margin: 18px 0 0;
   color: var(--tk-color-text-muted);
   font-size: var(--tk-font-xs);
-  line-height: 18px;
   text-align: center;
+}
+
+.order-confirm__terms-link {
+  color: var(--tk-color-text-secondary);
+  border-bottom: 1px solid var(--tk-color-border);
+
+  &:hover {
+    color: var(--tk-color-primary);
+    border-color: var(--tk-color-primary);
+  }
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -849,6 +1014,10 @@ void load()
   .order-confirm__columns {
     grid-template-columns: minmax(0, 1fr);
   }
+
+  .order-confirm__submit.el-button--primary {
+    margin-top: var(--tk-space-5);
+  }
 }
 </style>
 
@@ -863,10 +1032,10 @@ void load()
   gap: 10px;
   width: 420px;
   padding: 12px 14px;
-  background: var(--tk-color-toast-bg);
-  border: 1px solid var(--tk-color-toast-border);
-  border-radius: var(--tk-radius-md);
-  box-shadow: 0 12px 32px rgb(23 18 14 / 14%);
+  background: var(--tk-color-danger-toast-bg);
+  border: 1px solid var(--tk-color-danger);
+  border-radius: var(--tk-radius-sm);
+  box-shadow: var(--tk-shadow-panel);
   transform: translateX(-50%);
 
   &--compact {
@@ -887,11 +1056,6 @@ void load()
   font-size: 16px;
   background: var(--tk-color-danger-soft);
   border-radius: 999px;
-
-  &--plain {
-    color: var(--tk-color-text);
-    background: transparent;
-  }
 }
 
 .tk-confirm-toast__body {

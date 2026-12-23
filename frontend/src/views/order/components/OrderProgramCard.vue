@@ -18,84 +18,99 @@ const unitPrice = computed<string>(() => {
 })
 
 const location = computed<string>(() => {
-  return [props.order.venue, props.order.city].filter(Boolean).join(' · ')
+  const text = [props.order.venue, props.order.city].filter(Boolean).join(' · ')
+  return text || '—'
 })
 </script>
 
 <template>
-  <section class="order-program-card">
-    <div class="order-program-card__poster">
-      <ImageWithFallback
-        :src="order.imageUrl"
-        :alt="order.title"
-        fallback-icon-size="18px"
-      />
+  <section class="order-program">
+    <div class="order-program__poster">
+      <ImageWithFallback :src="order.imageUrl" :alt="order.title" fallback-icon-size="18px" />
     </div>
-    <div class="order-program-card__info">
-      <h2 class="order-program-card__title">{{ order.title }}</h2>
-      <p class="order-program-card__location">{{ location }}</p>
+    <div class="order-program__info">
+      <h2 class="order-program__title">{{ order.title }}</h2>
+      <p class="order-program__location">{{ location }}</p>
     </div>
-    <p class="order-program-card__price">¥{{ unitPrice }} / 张</p>
+    <p class="order-program__unit">¥{{ unitPrice }}<small>/ 张</small></p>
   </section>
 </template>
 
 <style scoped lang="scss">
-.order-program-card {
+.order-program {
   display: grid;
   grid-template-columns: 72px minmax(0, 1fr) auto;
-  gap: var(--tk-space-5);
+  gap: 22px;
   align-items: center;
+  padding-bottom: 18px;
+  border-bottom: 1px solid var(--tk-color-divider);
 }
 
-.order-program-card__poster {
+.order-program__poster {
   width: 72px;
   height: 96px;
   overflow: hidden;
+  background: var(--tk-color-ink);
+  border-radius: var(--tk-radius-tag);
 }
 
-.order-program-card__info {
+.order-program__info {
   display: flex;
   min-width: 0;
   flex-direction: column;
-  gap: var(--tk-space-2);
+  gap: 6px;
 }
 
-.order-program-card__title {
+.order-program__title {
   overflow: hidden;
   margin: 0;
   color: var(--tk-color-text);
-  font-size: var(--tk-font-md);
-  font-weight: 600;
+  font-family: var(--tk-font-serif);
+  font-size: var(--tk-font-show-title);
+  font-weight: 900;
+  letter-spacing: 0.5px;
+  line-height: 28px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.order-program-card__location {
+.order-program__location {
   margin: 0;
   color: var(--tk-color-text-secondary);
-  font-size: var(--tk-font-sm);
+  font-size: var(--tk-font-chip);
 }
 
-.order-program-card__price {
+.order-program__unit {
   margin: 0;
-  color: var(--tk-color-primary);
-  font-size: var(--tk-font-md);
-  font-weight: 700;
+  color: var(--tk-color-text);
+  font-family: var(--tk-font-num);
+  font-size: var(--tk-font-unit);
   font-variant-numeric: tabular-nums;
+  font-weight: 700;
   text-align: right;
+  white-space: nowrap;
+
+  small {
+    margin-left: 2px;
+    color: var(--tk-color-text-muted);
+    font-family: var(--tk-font-sans);
+    font-size: var(--tk-font-xs);
+    font-weight: 400;
+  }
 }
 
 @media (max-width: 768px) {
-  .order-program-card {
+  .order-program {
     grid-template-columns: 56px minmax(0, 1fr);
+    gap: var(--tk-space-4);
   }
 
-  .order-program-card__poster {
+  .order-program__poster {
     width: 56px;
     height: 76px;
   }
 
-  .order-program-card__price {
+  .order-program__unit {
     grid-column: 2;
     text-align: left;
   }

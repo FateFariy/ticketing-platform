@@ -23,6 +23,8 @@ const emit = defineEmits<{
   open: [orderNo: string]
 }>()
 
+const PLACEHOLDER = '—'
+
 /** 状态徽章文案，未知状态不展示徽章 */
 function statusLabel(status: number): string {
   switch (status) {
@@ -47,10 +49,23 @@ function statusClass(status: number): string {
     case 1:
       return 'order-table__badge--paid'
     case 2:
+      return 'order-table__badge--canceled'
     case 3:
-      return 'order-table__badge--closed'
+      return 'order-table__badge--refunded'
     default:
       return ''
+  }
+}
+
+/** 金额标签按订单状态区分口径 */
+function amountLabel(status: number): string {
+  switch (status) {
+    case 0:
+      return '应付'
+    case 1:
+      return '实付'
+    default:
+      return '订单金额'
   }
 }
 </script>
@@ -64,22 +79,32 @@ function statusClass(status: number): string {
       @click="emit('open', item.orderNo)"
     >
       <div class="order-table__poster">
-        <ImageWithFallback
-          :src="item.imageUrl"
-          :alt="item.title"
-          fallback-icon-size="18px"
-        />
+        <ImageWithFallback :src="item.imageUrl" :alt="item.title" fallback-icon-size="18px" />
       </div>
 
       <div class="order-table__info">
-        <p class="order-table__title">{{ item.title }}</p>
-        <p class="order-table__order-no">{{ item.orderNo }}</p>
-        <p class="order-table__created-at">{{ item.createdAt }}</p>
+        <h3 class="order-table__title">{{ item.title }}</h3>
+        <p class="order-table__where">{{ PLACEHOLDER }} · {{ PLACEHOLDER }}</p>
+        <div class="order-table__foot">
+          <div class="order-table__chips">
+            <span class="order-table__chip">票档 {{ PLACEHOLDER }}</span>
+            <span class="order-table__chip">{{ PLACEHOLDER }} 张</span>
+          </div>
+          <span class="order-table__meta">下单 {{ item.createdAt }}</span>
+        </div>
       </div>
 
-      <div class="order-table__meta">
+      <div class="order-table__amount">
+        <small class="order-table__amount-label">{{ amountLabel(item.status) }}</small>
         <span class="order-table__price">¥{{ formatPrice(item.orderPrice) }}</span>
-        <span v-if="statusLabel(item.status)" class="order-table__badge" :class="statusClass(item.status)">
+      </div>
+
+      <div class="order-table__status">
+        <span
+          v-if="statusLabel(item.status)"
+          class="order-table__badge"
+          :class="statusClass(item.status)"
+        >
           {{ statusLabel(item.status) }}
         </span>
       </div>
@@ -93,14 +118,18 @@ function statusClass(status: number): string {
           >
             去支付
           </button>
-          <button type="button" class="order-table__action" @click.stop="emit('cancel', item.orderNo)">
+          <button
+            type="button"
+            class="order-table__action is-ghost"
+            @click.stop="emit('cancel', item.orderNo)"
+          >
             取消
           </button>
         </template>
         <button
           v-else-if="item.status === 1"
           type="button"
-          class="order-table__action"
+          class="order-table__action is-ghost"
           @click.stop="emit('refund', item.orderNo)"
         >
           退款
@@ -114,93 +143,162 @@ function statusClass(status: number): string {
 .order-table {
   display: flex;
   flex-direction: column;
-  overflow: hidden;
-  background: var(--tk-color-panel);
-  border: 1px solid var(--tk-color-border);
-  border-radius: var(--tk-radius-md);
 }
 
 .order-table__row {
   display: grid;
-  grid-template-columns: 72px minmax(0, 1fr) auto auto;
-  gap: var(--tk-space-5);
+  grid-template-columns: 64px minmax(0, 1fr) 124px 84px 148px;
+  gap: var(--tk-space-4);
   align-items: center;
-  padding: var(--tk-space-4);
+  padding: 14px var(--tk-space-6);
+  border-bottom: 1px solid var(--tk-color-divider);
   cursor: pointer;
+  transition: background 0.16s;
 
-  &:not(:last-child) {
-    border-bottom: 1px solid var(--tk-color-divider);
+  &:hover {
+    background: var(--tk-color-row-hover);
+
+    .order-table__title {
+      color: var(--tk-color-primary);
+    }
+  }
+
+  &:last-child {
+    border-bottom: 0;
   }
 }
 
 .order-table__poster {
-  width: 72px;
-  height: 96px;
+  width: 64px;
+  height: 86px;
   overflow: hidden;
+  background: var(--tk-color-ink);
+  border-radius: var(--tk-radius-tag);
 }
 
 .order-table__info {
-  display: flex;
   min-width: 0;
-  flex-direction: column;
-  gap: var(--tk-space-2);
 }
 
 .order-table__title {
   overflow: hidden;
   margin: 0;
   color: var(--tk-color-text);
-  font-size: var(--tk-font-sm);
+  font-size: var(--tk-font-card-title);
   font-weight: 600;
+  line-height: 22px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition: color 0.16s;
+}
+
+.order-table__where {
+  overflow: hidden;
+  margin: 3px 0 0;
+  color: var(--tk-color-text-secondary);
+  font-size: var(--tk-font-xs);
+  line-height: 18px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.order-table__order-no {
-  margin: 0;
-  color: var(--tk-color-text-muted);
-  font-size: var(--tk-font-xs);
+.order-table__foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: center;
+  margin-top: var(--tk-space-2);
 }
 
-.order-table__created-at {
-  margin: 0;
-  color: var(--tk-color-text-muted);
-  font-size: var(--tk-font-xs);
+.order-table__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.order-table__chip {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 var(--tk-space-2);
+  color: var(--tk-color-text-secondary);
+  font-size: var(--tk-font-badge);
+  line-height: 1;
+  white-space: nowrap;
+  background: var(--tk-color-surface);
+  border: 1px solid var(--tk-color-divider);
+  border-radius: var(--tk-radius-tag);
 }
 
 .order-table__meta {
+  color: var(--tk-color-text-muted);
+  font-family: var(--tk-font-num);
+  font-size: var(--tk-font-badge);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.3px;
+  line-height: 17px;
+  white-space: nowrap;
+}
+
+.order-table__amount {
   display: flex;
-  flex-direction: row;
-  gap: var(--tk-space-2);
-  align-items: center;
+  gap: 6px;
+  align-items: baseline;
+  justify-content: flex-end;
+  white-space: nowrap;
+}
+
+.order-table__amount-label {
+  color: var(--tk-color-text-muted);
+  font-size: var(--tk-font-badge);
+  letter-spacing: 0.3px;
+  line-height: 15px;
 }
 
 .order-table__price {
   color: var(--tk-color-text);
-  font-size: var(--tk-font-sm);
-  font-weight: 600;
+  font-family: var(--tk-font-num);
+  font-size: var(--tk-font-md);
   font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.order-table__status {
+  display: flex;
+  justify-content: center;
 }
 
 .order-table__badge {
-  padding: var(--tk-space-1) var(--tk-space-3);
-  font-size: var(--tk-font-badge);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 26px;
+  padding: 0 10px;
+  font-size: var(--tk-font-xs);
   font-weight: 500;
-  border-radius: var(--tk-radius-banner);
+  white-space: nowrap;
+  border-radius: var(--tk-radius-tag);
 
   &--pending {
-    color: var(--tk-color-limit-text);
-    background: var(--tk-color-selected-soft);
+    color: var(--tk-color-warn-text);
+    background: var(--tk-color-warn-bg);
   }
 
   &--paid {
     color: var(--tk-color-success);
-    background: var(--tk-color-limit-bg);
+    background: var(--tk-color-ok-bg);
   }
 
-  &--closed {
-    color: var(--tk-color-text-muted);
-    background: var(--tk-color-divider);
+  &--canceled {
+    color: var(--tk-color-canceled-text);
+    background: var(--tk-color-canceled-bg);
+  }
+
+  &--refunded {
+    color: var(--tk-color-danger);
+    background: var(--tk-color-danger-soft);
   }
 }
 
@@ -208,38 +306,49 @@ function statusClass(status: number): string {
   display: flex;
   gap: var(--tk-space-2);
   justify-content: flex-end;
-  // 固定为两枚按钮的宽度，保证仅有一枚或没有按钮时右端仍与主操作列对齐
-  min-width: calc(64px * 2 + var(--tk-space-2));
 }
 
 .order-table__action {
-  min-width: 64px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   height: 30px;
-  padding: 0 var(--tk-space-3);
-  color: var(--tk-color-text-secondary);
+  padding: 0 13px;
   font-family: inherit;
   font-size: var(--tk-font-xs);
-  background: var(--tk-color-pill-bg);
-  border: none;
+  font-weight: 500;
+  white-space: nowrap;
+  border: 1px solid transparent;
   border-radius: var(--tk-radius-sm);
   cursor: pointer;
-
-  &:hover {
-    color: var(--tk-color-text);
-  }
+  transition:
+    background 0.16s,
+    border-color 0.16s,
+    color 0.16s;
 
   &.is-primary {
     color: var(--tk-color-on-primary);
     background: var(--tk-color-primary);
 
     &:hover {
-      background: var(--tk-color-accent);
+      background: var(--tk-color-primary-dark);
+    }
+  }
+
+  &.is-ghost {
+    color: var(--tk-color-text-secondary);
+    background: transparent;
+    border-color: var(--tk-color-border);
+
+    &:hover {
+      color: var(--tk-color-text);
+      border-color: var(--tk-color-ink);
     }
   }
 
   &:focus-visible {
     outline: 1px solid var(--tk-color-primary);
-    outline-offset: var(--tk-space-1);
+    outline-offset: 2px;
   }
 }
 
@@ -247,6 +356,7 @@ function statusClass(status: number): string {
   .order-table__row {
     grid-template-columns: 56px minmax(0, 1fr);
     gap: var(--tk-space-3);
+    padding: var(--tk-space-4);
   }
 
   .order-table__poster {
@@ -254,12 +364,16 @@ function statusClass(status: number): string {
     height: 76px;
   }
 
-  .order-table__meta,
+  .order-table__amount,
+  .order-table__status,
   .order-table__actions {
     grid-column: 2;
-    align-items: flex-start;
-    flex-direction: row;
-    flex-wrap: wrap;
+  }
+
+  .order-table__amount,
+  .order-table__status,
+  .order-table__actions {
+    justify-content: flex-start;
   }
 }
 </style>

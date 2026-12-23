@@ -58,14 +58,17 @@ function nextPage(): void {
 <style scoped lang="scss">
 .order-pagination {
   display: flex;
+  gap: var(--tk-space-3);
   align-items: center;
   justify-content: flex-end;
-  gap: var(--tk-space-5);
+  padding: 14px var(--tk-space-6);
 }
 
 .order-pagination__info {
+  margin-right: 6px;
   color: var(--tk-color-text-muted);
   font-size: var(--tk-font-xs);
+  font-variant-numeric: tabular-nums;
 }
 
 .order-pagination__actions {
@@ -74,29 +77,37 @@ function nextPage(): void {
 }
 
 .order-pagination__button {
-  min-width: 64px;
-  height: 32px;
-  padding: 0 var(--tk-space-3);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 30px;
+  padding: 0 13px;
   color: var(--tk-color-text-secondary);
   font-family: inherit;
   font-size: var(--tk-font-xs);
-  background: var(--tk-color-pill-bg);
-  border: none;
+  background: var(--tk-color-surface);
+  border: 1px solid var(--tk-color-border);
   border-radius: var(--tk-radius-sm);
   cursor: pointer;
+  transition:
+    border-color 0.16s,
+    color 0.16s;
 
   &:hover:not(:disabled) {
     color: var(--tk-color-text);
+    border-color: var(--tk-color-ink);
   }
 
   &:disabled {
     color: var(--tk-color-text-muted);
-    cursor: not-allowed;
+    cursor: default;
+    background: var(--tk-color-pill-bg);
+    border-color: transparent;
   }
 
   &:focus-visible:not(:disabled) {
     outline: 1px solid var(--tk-color-primary);
-    outline-offset: var(--tk-space-1);
+    outline-offset: 2px;
   }
 }
 </style>

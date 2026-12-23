@@ -33,7 +33,7 @@ const TABS: StatusTab[] = [
       :aria-current="props.status === tab.value ? 'true' : undefined"
       @click="emit('change', tab.value)"
     >
-      {{ tab.label }}
+      <span>{{ tab.label }}</span>
     </button>
   </nav>
 </template>
@@ -42,34 +42,46 @@ const TABS: StatusTab[] = [
 .order-status-tabs {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--tk-space-2);
+  gap: var(--tk-space-1);
+  margin-top: var(--tk-space-4);
 }
 
 .order-status-tabs__tab {
-  min-width: 72px;
-  height: 32px;
-  padding: 0 var(--tk-space-4);
+  display: inline-flex;
+  align-items: center;
+  height: 30px;
+  padding: 0 var(--tk-space-3);
   color: var(--tk-color-text-secondary);
   font-family: inherit;
-  font-size: var(--tk-font-xs);
-  background: var(--tk-color-pill-bg);
-  border: none;
-  border-radius: var(--tk-radius-banner);
+  font-size: var(--tk-font-chip);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--tk-radius-sm);
   cursor: pointer;
+  white-space: nowrap;
+  transition:
+    color 0.14s,
+    background 0.14s;
 
   &:hover {
     color: var(--tk-color-text);
+    background: var(--tk-color-hover-veil);
   }
 
   &.is-active {
-    color: var(--tk-color-on-primary);
-    background: var(--tk-color-primary);
+    color: var(--tk-color-paper);
     font-weight: 500;
+    background: var(--tk-color-ink);
+
+    &:hover {
+      color: var(--tk-color-paper);
+      background: var(--tk-color-ink);
+    }
   }
 
   &:focus-visible {
     outline: 1px solid var(--tk-color-primary);
-    outline-offset: var(--tk-space-1);
+    outline-offset: 2px;
   }
 }
 </style>
