@@ -269,17 +269,22 @@ onBeforeUnmount(() => {
 .city-selector__trigger {
   display: inline-flex;
   align-items: center;
-  gap: var(--tk-space-1);
-  padding: 0;
+  gap: 5px;
+  padding: 6px 9px;
   font-family: inherit;
   font-size: var(--tk-font-sm);
   color: var(--tk-color-text-secondary);
-  background: none;
+  background: transparent;
   border: none;
+  border-radius: var(--tk-radius-sm);
   cursor: pointer;
+  transition:
+    color 0.16s,
+    background 0.16s;
 
   &:hover {
     color: var(--tk-color-primary);
+    background: rgb(18 19 22 / 4%);
   }
 
   &:focus-visible {
@@ -314,7 +319,7 @@ onBeforeUnmount(() => {
   padding: var(--tk-space-3) 14px;
   background: var(--tk-color-panel);
   border: 1px solid var(--tk-color-border);
-  border-radius: 14px;
+  border-radius: var(--tk-radius-md);
   box-shadow: var(--tk-shadow-panel);
 }
 
@@ -355,7 +360,7 @@ onBeforeUnmount(() => {
   color: var(--tk-color-text);
   background: var(--tk-color-panel);
   border: 1px solid var(--tk-color-field-border);
-  border-radius: 9px;
+  border-radius: var(--tk-radius-sm);
   outline: none;
   transition: border-color 160ms ease;
 

@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 
 import { logout } from '@/api/user'
+import UserAvatar from '@/components/UserAvatar.vue'
 import { useAuthStore } from '@/stores/auth'
 import ChangePasswordDialog from '@/views/profile/components/ChangePasswordDialog.vue'
 import { maskMobile } from '@/views/profile/utils/profileFormat'
@@ -11,14 +12,19 @@ const auth = useAuthStore()
 const route = useRoute()
 const router = useRouter()
 
-/** 身份区名称：昵称优先，缺失时回落到用户标识 */
-const displayName = computed(() => auth.profile?.name || auth.userId || '')
+/** 身份区名称：资料昵称 → 登录昵称 → 用户标识 */
+const displayName = computed(() => auth.profile?.name || auth.name || auth.userId || '')
 
-/** 昵称可用时才展示脱敏手机号，避免资料缺失时拼出无效号码 */
-const maskedMobile = computed(() => (auth.profile?.name ? maskMobile(auth.profile.mobile) : ''))
+/** 有资料手机号才展示脱敏号 */
+const maskedMobile = computed(() => (auth.profile?.mobile ? maskMobile(auth.profile.mobile) : ''))
 
-/** 头像取名称首字，名称为空时用品牌字占位 */
-const avatarText = computed(() => displayName.value.slice(0, 1) || '票')
+/** 头像地址：资料头像 → 登录头像 */
+const avatarUrl = computed(() => auth.profile?.avatarUrl || auth.avatarUrl || '')
+
+/** 首字兜底：真实姓名首字 → 显示名首字 → 品牌字 */
+const avatarText = computed(
+  () => auth.profile?.relName?.slice(0, 1) || displayName.value.slice(0, 1) || '票',
+)
 
 /** 个人中心三项导航 */
 const navItems = [
@@ -44,7 +50,7 @@ async function handleLogout(): Promise<void> {
 <template>
   <aside class="me-sidebar" aria-label="个人中心">
     <div class="me-sidebar__identity">
-      <span class="me-sidebar__avatar" aria-hidden="true">{{ avatarText }}</span>
+      <UserAvatar class="me-sidebar__avatar" :src="avatarUrl" :text="avatarText" />
       <div class="me-sidebar__user">
         <span class="me-sidebar__name">{{ displayName }}</span>
         <span v-if="maskedMobile" class="me-sidebar__mobile">{{ maskedMobile }}</span>
@@ -80,120 +86,132 @@ async function handleLogout(): Promise<void> {
 .me-sidebar {
   display: flex;
   flex-direction: column;
-  gap: var(--tk-space-6);
   min-height: calc(100vh - var(--tk-header-height));
-  padding: var(--tk-space-6) var(--tk-space-4);
-  background: var(--tk-color-panel);
+  padding: 30px var(--tk-space-6) 78px;
+  background: var(--tk-color-bg);
   border-right: 1px solid var(--tk-color-border);
 }
 
 .me-sidebar__identity {
   display: flex;
   flex-direction: column;
+  gap: 7px;
   align-items: center;
-  gap: var(--tk-space-2);
-  padding-bottom: var(--tk-space-6);
+  padding-bottom: 22px;
   border-bottom: 1px solid var(--tk-color-border);
 }
 
 .me-sidebar__avatar {
-  display: grid;
-  place-items: center;
   width: 64px;
   height: 64px;
-  color: var(--tk-color-primary);
-  font-size: var(--tk-font-xl);
-  font-weight: 600;
-  background: var(--tk-color-selected-soft);
-  border-radius: 50%;
+  font-family: var(--tk-font-serif);
+  font-size: var(--tk-font-modal-title);
+  font-weight: 900;
 }
 
 .me-sidebar__user {
   display: flex;
   flex-direction: column;
+  gap: 0;
   align-items: center;
-  gap: var(--tk-space-1);
   max-width: 100%;
 }
 
 .me-sidebar__name {
   max-width: 100%;
+  margin-top: 4px;
   overflow: hidden;
   color: var(--tk-color-text);
-  font-size: var(--tk-font-md);
+  font-size: var(--tk-font-card-title);
   font-weight: 600;
+  line-height: 22px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .me-sidebar__mobile {
   color: var(--tk-color-text-muted);
+  font-family: var(--tk-font-num);
   font-size: var(--tk-font-xs);
   font-variant-numeric: tabular-nums;
+  letter-spacing: 0.5px;
 }
 
 .me-sidebar__nav {
   display: flex;
   flex-direction: column;
-  gap: var(--tk-space-1);
+  gap: 2px;
+  padding-top: 18px;
 }
 
 .me-sidebar__link {
   display: flex;
   align-items: center;
   height: 40px;
-  padding: 0 var(--tk-space-4);
+  padding: 0 14px;
   color: var(--tk-color-text-secondary);
-  font-size: var(--tk-font-sm);
+  font-size: var(--tk-font-chip);
   font-weight: 500;
   text-decoration: none;
   border-radius: var(--tk-radius-sm);
   transition:
-    background-color 160ms ease,
-    color 160ms ease;
+    background-color 0.16s ease,
+    color 0.16s ease;
 
   &:hover {
-    color: var(--tk-color-primary);
-    background: var(--tk-color-bg);
+    color: var(--tk-color-text);
+    background: var(--tk-color-hover-veil);
   }
 
   &.is-active {
-    color: var(--tk-color-primary);
-    font-weight: 600;
-    background: var(--tk-color-selected-soft);
+    color: var(--tk-color-paper);
+    font-weight: 500;
+    background: var(--tk-color-ink);
+
+    &:hover {
+      color: var(--tk-color-paper);
+      background: var(--tk-color-ink);
+    }
   }
 }
 
 .me-sidebar__footer {
   display: flex;
   flex-direction: column;
-  gap: var(--tk-space-1);
+  gap: 2px;
   margin-top: auto;
-  padding-top: var(--tk-space-4);
+  padding-top: 14px;
   border-top: 1px solid var(--tk-color-border);
 }
 
 .me-sidebar__action {
-  height: 32px;
-  padding: 0 var(--tk-space-4);
+  display: flex;
+  align-items: center;
+  height: 36px;
+  padding: 0 14px;
   color: var(--tk-color-text-secondary);
   font-family: inherit;
-  font-size: var(--tk-font-sm);
+  font-size: var(--tk-font-chip);
+  font-weight: 500;
   text-align: left;
   background: none;
   border: 0;
   border-radius: var(--tk-radius-sm);
   cursor: pointer;
+  transition:
+    background-color 0.16s ease,
+    color 0.16s ease;
 
   &:hover {
-    color: var(--tk-color-primary);
-    background: var(--tk-color-bg);
+    color: var(--tk-color-text);
+    background: var(--tk-color-hover-veil);
   }
 
   &.is-danger {
     color: var(--tk-color-danger);
 
     &:hover {
+      color: var(--tk-color-danger);
       background: var(--tk-color-danger-soft);
     }
   }
@@ -202,8 +220,8 @@ async function handleLogout(): Promise<void> {
 @media (max-width: 900px) {
   .me-sidebar {
     flex-direction: row;
-    align-items: center;
     gap: var(--tk-space-4);
+    align-items: center;
     min-height: 0;
     padding: var(--tk-space-2) var(--tk-space-4);
     border-right: 0;
@@ -218,6 +236,7 @@ async function handleLogout(): Promise<void> {
     flex-direction: row;
     flex-wrap: wrap;
     gap: var(--tk-space-1);
+    padding-top: 0;
   }
 
   .me-sidebar__link {
@@ -234,10 +253,8 @@ async function handleLogout(): Promise<void> {
   }
 
   .me-sidebar__action {
-    width: auto;
     height: 32px;
     padding: 0 var(--tk-space-3);
-    text-align: center;
   }
 }
 </style>

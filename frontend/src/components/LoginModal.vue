@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, ref, watch } from 'vue'
+import { ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 
 import { BizError } from '@/api/http'
@@ -9,62 +9,53 @@ import { close, loginModalState } from '@/stores/loginModal'
 
 type AuthView = 'login' | 'register'
 
+const DEMO_MOBILE = '13800006688'
+const DEMO_PASSWORD = '123456'
+
 const router = useRouter()
 const auth = useAuthStore()
 
 const view = ref<AuthView>('login')
 const submitting = ref(false)
-const mobileInput = ref<HTMLInputElement | null>(null)
 
-const mobile = ref('')
-const password = ref('')
-const mobileError = ref('')
-const passwordError = ref('')
+const loginHeading = ref<HTMLHeadingElement | null>(null)
+const registerHeading = ref<HTMLHeadingElement | null>(null)
+const mobileInput = ref<HTMLInputElement | null>(null)
+const passwordInput = ref<HTMLInputElement | null>(null)
+const regNameInput = ref<HTMLInputElement | null>(null)
+const regMobileInput = ref<HTMLInputElement | null>(null)
+const regPasswordInput = ref<HTMLInputElement | null>(null)
+const regConfirmInput = ref<HTMLInputElement | null>(null)
+
+const mobile = ref(DEMO_MOBILE)
+const password = ref(DEMO_PASSWORD)
 const loginError = ref('')
 
-const regMobile = ref('')
 const regName = ref('')
+const regMobile = ref('')
 const regPassword = ref('')
 const regConfirmPassword = ref('')
-const regMobileError = ref('')
-const regNameError = ref('')
-const regPasswordError = ref('')
-const regConfirmError = ref('')
 const regError = ref('')
 
-/** 切换视图只清提示，不改动已填内容 */
+/** 切换视图只清提示、聚焦当前标题，不改动已填内容 */
 function switchView(next: AuthView): void {
   view.value = next
-  resetErrors()
-  resetRegErrors()
+  loginError.value = ''
+  regError.value = ''
+  const heading = next === 'login' ? loginHeading.value : registerHeading.value
+  heading?.focus({ preventScroll: true })
 }
 
-/** 关闭弹窗后复位视图并清空两态表单与提示 */
+/** 关闭弹窗后复位视图、演示预填与两态提示 */
 function resetModal(): void {
   view.value = 'login'
-  mobile.value = ''
-  password.value = ''
-  regMobile.value = ''
+  mobile.value = DEMO_MOBILE
+  password.value = DEMO_PASSWORD
   regName.value = ''
+  regMobile.value = ''
   regPassword.value = ''
   regConfirmPassword.value = ''
-  resetErrors()
-  resetRegErrors()
-}
-
-/** 清空登录态提示 */
-function resetErrors(): void {
-  mobileError.value = ''
-  passwordError.value = ''
   loginError.value = ''
-}
-
-/** 清空注册态提示 */
-function resetRegErrors(): void {
-  regMobileError.value = ''
-  regNameError.value = ''
-  regPasswordError.value = ''
-  regConfirmError.value = ''
   regError.value = ''
 }
 
@@ -77,44 +68,18 @@ watch(
   },
 )
 
-/** 手机号须为 11 位数字，密码长度须在 6 至 20 位之间 */
-function validateLogin(): boolean {
-  resetErrors()
-  if (!/^\d{11}$/.test(mobile.value.trim())) {
-    mobileError.value = '请输入 11 位手机号'
-  }
-  if (password.value.length < 6 || password.value.length > 20) {
-    passwordError.value = '密码长度需为 6 至 20 位'
-  }
-  return mobileError.value === '' && passwordError.value === ''
-}
-
-/** 手机号 11 位、昵称非空、密码 6 至 20 位且两次一致；验证码不参与校验 */
-function validateRegister(): boolean {
-  resetRegErrors()
-  if (!/^\d{11}$/.test(regMobile.value.trim())) {
-    regMobileError.value = '请输入 11 位手机号'
-  }
-  if (regName.value.trim() === '') {
-    regNameError.value = '请输入昵称'
-  }
-  if (regPassword.value.length < 6 || regPassword.value.length > 20) {
-    regPasswordError.value = '密码长度需为 6 至 20 位'
-  }
-  if (regConfirmPassword.value !== regPassword.value) {
-    regConfirmError.value = '两次输入的密码不一致'
-  }
-  return (
-    regMobileError.value === '' &&
-    regNameError.value === '' &&
-    regPasswordError.value === '' &&
-    regConfirmError.value === ''
-  )
-}
-
-/** 登录成功后写入双令牌、关闭弹窗并按记录路径回跳；失败只展示服务端文案 */
+/** 登录提交：单错误框展示首个校验失败项，服务端错误原样展示并清空密码 */
 async function handleLoginSubmit(): Promise<void> {
-  if (submitting.value || !validateLogin()) {
+  if (submitting.value) {
+    return
+  }
+  loginError.value = ''
+  const mobileInvalid = !/^\d{11}$/.test(mobile.value.trim())
+  const passwordInvalid = password.value.length < 6 || password.value.length > 20
+  if (mobileInvalid || passwordInvalid) {
+    loginError.value = mobileInvalid ? '请输入 11 位手机号' : '密码长度需为 6 至 20 位'
+    const target = mobileInvalid ? mobileInput.value : passwordInput.value
+    target?.focus()
     return
   }
   submitting.value = true
@@ -129,16 +94,36 @@ async function handleLoginSubmit(): Promise<void> {
   } catch (err) {
     loginError.value = err instanceof BizError ? err.message : '登录失败，请稍后重试'
     password.value = ''
-    await nextTick()
     mobileInput.value?.focus()
   } finally {
     submitting.value = false
   }
 }
 
-/** 先注册再以同一手机号与密码登录；失败保留手机号与昵称，清空密码与确认密码 */
+/** 注册提交：先校验再注册并自动登录；失败保留手机号与昵称，清空密码与确认密码 */
 async function handleRegisterSubmit(): Promise<void> {
-  if (submitting.value || !validateRegister()) {
+  if (submitting.value) {
+    return
+  }
+  regError.value = ''
+  const nameEmpty = regName.value.trim() === ''
+  const mobileInvalid = !/^\d{11}$/.test(regMobile.value.trim())
+  const passwordInvalid = regPassword.value.length < 6 || regPassword.value.length > 20
+  const confirmInvalid = regConfirmPassword.value !== regPassword.value
+  if (nameEmpty || mobileInvalid || passwordInvalid || confirmInvalid) {
+    if (nameEmpty) {
+      regError.value = '请输入昵称'
+      regNameInput.value?.focus()
+    } else if (mobileInvalid) {
+      regError.value = '请输入 11 位手机号'
+      regMobileInput.value?.focus()
+    } else if (passwordInvalid) {
+      regError.value = '密码长度需为 6 至 20 位'
+      regPasswordInput.value?.focus()
+    } else {
+      regError.value = '两次输入的密码不一致'
+      regConfirmInput.value?.focus()
+    }
     return
   }
   submitting.value = true
@@ -158,8 +143,7 @@ async function handleRegisterSubmit(): Promise<void> {
     regError.value = err instanceof BizError ? err.message : '注册失败，请稍后重试'
     regPassword.value = ''
     regConfirmPassword.value = ''
-    await nextTick()
-    mobileInput.value?.focus()
+    regMobileInput.value?.focus()
   } finally {
     submitting.value = false
   }
@@ -177,28 +161,38 @@ async function handleRegisterSubmit(): Promise<void> {
     >
       <div class="login-modal__scrim"></div>
       <section class="login-modal__panel">
-        <div class="login-modal__brand">
-          <p class="login-modal__brand-name">聚票</p>
-          <h2 class="login-modal__brand-title">好演出，不用抢</h2>
-          <p class="login-modal__brand-subtitle">一站选座 · 安心入场</p>
-          <p class="login-modal__brand-desc">实时余票 · 电子票核验 · 15 分钟占座</p>
-          <div class="login-modal__stats">
-            <span>10 万+ 场演出</span>
-            <span>30 秒完成下单</span>
+        <div class="login-modal__art">
+          <div class="login-modal__art-brand">
+            <b>聚票</b>
+            <span>Performing Arts</span>
           </div>
-          <p class="login-modal__copyright">© 2026 聚票 · 演出票务平台</p>
+          <h2 class="login-modal__art-headline">好演出，<br />不用抢</h2>
+          <p class="login-modal__art-sub">一站选座 · 安心入场</p>
+          <p class="login-modal__art-desc">实时余票 · 电子票核验 · 15 分钟占座</p>
+          <div class="login-modal__art-rule" aria-hidden="true"></div>
+          <div class="login-modal__art-stats">
+            <div>
+              <strong>10 万+</strong>
+              <span>场演出</span>
+            </div>
+            <div>
+              <strong>30 秒</strong>
+              <span>完成下单</span>
+            </div>
+          </div>
+          <p class="login-modal__art-copy">© 2026 聚票 · 演出票务平台</p>
         </div>
 
-        <button class="login-modal__close" type="button" aria-label="关闭" @click="close">×</button>
+        <div class="login-modal__panel-body">
+          <button class="login-modal__close" type="button" aria-label="关闭" @click="close">×</button>
 
-        <form
-          v-if="view === 'login'"
-          class="login-modal__form login-modal__form--login"
-          @submit.prevent="handleLoginSubmit"
-        >
-          <h2 class="login-modal__title">欢迎回来</h2>
+          <form
+            v-if="view === 'login'"
+            class="login-modal__form"
+            @submit.prevent="handleLoginSubmit"
+          >
+            <h2 ref="loginHeading" class="login-modal__title" tabindex="-1">欢迎回来</h2>
 
-          <label class="login-modal__field login-modal__field--mobile">
             <input
               ref="mobileInput"
               v-model="mobile"
@@ -207,128 +201,110 @@ async function handleRegisterSubmit(): Promise<void> {
               inputmode="numeric"
               maxlength="11"
               placeholder="请输入 11 位手机号"
+              aria-label="手机号"
             />
-            <span v-if="mobileError" class="login-modal__error">{{ mobileError }}</span>
-          </label>
-
-          <label class="login-modal__field login-modal__field--password">
             <input
+              ref="passwordInput"
               v-model="password"
               class="login-modal__input"
               type="password"
               maxlength="20"
               placeholder="请输入密码（6-20 位）"
+              aria-label="密码"
             />
-            <span v-if="passwordError" class="login-modal__error">{{ passwordError }}</span>
-          </label>
+            <p v-if="loginError" class="login-modal__error" role="alert">{{ loginError }}</p>
 
-          <p v-if="loginError" class="login-modal__server-error">{{ loginError }}</p>
+            <button class="login-modal__submit" type="submit" :disabled="submitting">登录</button>
 
-          <button class="login-modal__submit" type="submit" :disabled="submitting">登录</button>
-
-          <div class="login-modal__actions">
-            <p class="login-modal__signup">
-              还没有账号？<button
-                class="login-modal__link"
-                type="button"
-                @click="switchView('register')"
+            <div class="login-modal__foot">
+              <span
+                >还没有账号？<button
+                  class="login-modal__link"
+                  type="button"
+                  @click="switchView('register')"
+                >
+                  立即注册
+                </button></span
               >
-                立即注册
-              </button>
-            </p>
-            <button class="login-modal__forgot" type="button">忘记密码？</button>
-          </div>
-        </form>
+              <button class="login-modal__forgot" type="button">忘记密码？</button>
+            </div>
+          </form>
 
-        <form
-          v-else
-          class="login-modal__form login-modal__form--register"
-          @submit.prevent="handleRegisterSubmit"
-        >
-          <h2 class="login-modal__title">注册账号</h2>
+          <form v-else class="login-modal__form" @submit.prevent="handleRegisterSubmit">
+            <h2 ref="registerHeading" class="login-modal__title" tabindex="-1">注册账号</h2>
 
-          <label class="login-modal__field login-modal__field--name">
             <input
+              ref="regNameInput"
               v-model="regName"
               class="login-modal__input"
               type="text"
               maxlength="20"
               placeholder="请输入昵称（2-20 位）"
+              aria-label="昵称"
             />
-            <span v-if="regNameError" class="login-modal__error">{{ regNameError }}</span>
-          </label>
-
-          <label class="login-modal__field login-modal__field--mobile">
             <input
-              ref="mobileInput"
+              ref="regMobileInput"
               v-model="regMobile"
               class="login-modal__input"
               type="tel"
               inputmode="numeric"
               maxlength="11"
               placeholder="请输入 11 位手机号"
+              aria-label="手机号"
             />
-            <span v-if="regMobileError" class="login-modal__error">{{ regMobileError }}</span>
-          </label>
-
-          <div class="login-modal__field login-modal__field--captcha">
-            <div class="login-modal__captcha-row">
+            <div class="login-modal__code-row">
               <input
                 class="login-modal__input"
                 type="text"
                 inputmode="numeric"
                 maxlength="6"
                 placeholder="请输入验证码"
+                aria-label="验证码"
               />
-              <button class="login-modal__code-button" type="button">获取验证码</button>
+              <button class="login-modal__code-btn" type="button">获取验证码</button>
             </div>
-          </div>
-
-          <label class="login-modal__field login-modal__field--password">
             <input
+              ref="regPasswordInput"
               v-model="regPassword"
               class="login-modal__input"
               type="password"
               maxlength="20"
               placeholder="6-20 位密码，需包含字母与数字"
+              aria-label="密码"
             />
-            <span v-if="regPasswordError" class="login-modal__error">{{ regPasswordError }}</span>
-          </label>
-
-          <label class="login-modal__field login-modal__field--confirm">
             <input
+              ref="regConfirmInput"
               v-model="regConfirmPassword"
               class="login-modal__input"
               type="password"
               maxlength="20"
               placeholder="请再次输入密码"
+              aria-label="确认密码"
             />
-            <span v-if="regConfirmError" class="login-modal__error">{{ regConfirmError }}</span>
-          </label>
+            <p v-if="regError" class="login-modal__error" role="alert">{{ regError }}</p>
 
-          <p class="login-modal__agreement">
-            注册即表示同意<span class="login-modal__agreement-link">《用户协议》</span>与<span
-              class="login-modal__agreement-link"
-              >《隐私政策》</span
-            >
-          </p>
-
-          <p v-if="regError" class="login-modal__server-error">{{ regError }}</p>
-
-          <button class="login-modal__submit" type="submit" :disabled="submitting">注册</button>
-
-          <div class="login-modal__actions">
-            <p class="login-modal__signup">
-              已有账号？<button
-                class="login-modal__link"
-                type="button"
-                @click="switchView('login')"
+            <p class="login-modal__terms">
+              注册即表示同意<span class="login-modal__terms-link">《用户协议》</span>与<span
+                class="login-modal__terms-link"
+                >《隐私政策》</span
               >
-                返回登录
-              </button>
             </p>
-          </div>
-        </form>
+
+            <button class="login-modal__submit" type="submit" :disabled="submitting">注册</button>
+
+            <div class="login-modal__foot">
+              <span
+                >已有账号？<button
+                  class="login-modal__link"
+                  type="button"
+                  @click="switchView('login')"
+                >
+                  返回登录
+                </button></span
+              >
+            </div>
+          </form>
+        </div>
       </section>
     </div>
   </Teleport>
@@ -354,218 +330,227 @@ async function handleRegisterSubmit(): Promise<void> {
 .login-modal__panel {
   position: relative;
   display: grid;
-  grid-template-columns: 416px 448px;
+  grid-template-columns: 416px minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
   width: min(864px, 100%);
   height: 512px;
   overflow: hidden;
   background: var(--tk-color-surface);
   border-radius: var(--tk-radius-md);
-  box-shadow: var(--tk-shadow-modal);
+  box-shadow: var(--tk-shadow-auth);
 }
 
-.login-modal__brand {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  padding: var(--tk-space-8);
-  background: var(--tk-gradient-brand);
-  color: var(--tk-color-on-brand);
-}
-
-.login-modal__brand-name {
-  margin: 0;
-  font-size: var(--tk-font-xl);
-  font-weight: 700;
-}
-
-.login-modal__brand-title {
-  margin: var(--tk-space-6) 0 0;
-  font-size: 32px;
-  font-weight: 700;
-}
-
-.login-modal__brand-subtitle {
-  margin: var(--tk-space-4) 0 0;
-  font-size: var(--tk-font-lg);
-  color: var(--tk-color-on-brand-secondary);
-}
-
-.login-modal__brand-desc {
-  margin: var(--tk-space-2) 0 0;
-  font-size: var(--tk-font-sm);
-  color: var(--tk-color-on-brand-muted);
-}
-
-.login-modal__stats {
-  display: flex;
-  gap: var(--tk-space-6);
-  margin-top: auto;
-
-  span {
-    font-size: var(--tk-font-md);
-    font-weight: 600;
-    color: var(--tk-color-on-brand);
-  }
-}
-
-.login-modal__copyright {
-  margin: var(--tk-space-4) 0 0;
-  font-size: var(--tk-font-xs);
-  color: var(--tk-color-on-brand-faint);
-}
-
-.login-modal__form {
+.login-modal__art {
   position: relative;
   display: flex;
   flex-direction: column;
   min-height: 0;
-  padding: 58px var(--tk-space-8) var(--tk-space-8);
+  overflow: hidden;
+  padding: var(--tk-space-8);
+  color: var(--tk-color-on-night);
+  background: var(--tk-gradient-night);
+}
+
+.login-modal__art-brand {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+
+  b {
+    font-family: var(--tk-font-serif);
+    font-size: var(--tk-font-modal-title);
+    font-weight: 900;
+    line-height: 1;
+    letter-spacing: 3px;
+  }
+
+  span {
+    color: var(--tk-color-on-night-brand);
+    font-family: var(--tk-font-num);
+    font-size: 9px;
+    letter-spacing: 2px;
+  }
+}
+
+.login-modal__art-headline {
+  margin: 24px 0 0;
+  font-family: var(--tk-font-serif);
+  font-size: var(--tk-font-art-title);
+  font-weight: 900;
+  line-height: 44px;
+  letter-spacing: 1.5px;
+}
+
+.login-modal__art-sub {
+  margin: 8px 0 0;
+  color: var(--tk-color-on-night-secondary);
+  font-size: var(--tk-font-art-sub);
+  font-weight: 500;
+  line-height: 26px;
+  letter-spacing: 0.5px;
+}
+
+.login-modal__art-desc {
+  margin: 8px 0 0;
+  color: var(--tk-color-on-night-muted);
+  font-size: var(--tk-font-xs);
+  line-height: 19px;
+}
+
+.login-modal__art-rule {
+  width: 34px;
+  height: 2px;
+  margin-top: 22px;
+  background: var(--tk-color-acid);
+}
+
+.login-modal__art-stats {
+  display: flex;
+  gap: 26px;
+  margin-top: 18px;
+
+  div {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  strong {
+    color: var(--tk-color-acid);
+    font-family: var(--tk-font-num);
+    font-size: var(--tk-font-unit);
+    font-weight: 700;
+    letter-spacing: 0.3px;
+  }
+
+  span {
+    color: var(--tk-color-on-night-secondary);
+    font-size: var(--tk-font-xs);
+  }
+}
+
+.login-modal__art-copy {
+  margin: auto 0 0;
+  color: var(--tk-color-on-night-faint);
+  font-size: var(--tk-font-badge);
+  letter-spacing: 0.3px;
+}
+
+.login-modal__panel-body {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  padding: 44px var(--tk-space-8) 26px;
 }
 
 .login-modal__close {
   position: absolute;
-  z-index: 1;
-  top: var(--tk-space-4);
-  right: var(--tk-space-2);
-  width: 22px;
-  height: 22px;
+  top: 14px;
+  right: 16px;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
   padding: 0;
-  font-size: var(--tk-font-lg);
+  color: var(--tk-color-text-muted);
+  font-size: 20px;
   line-height: 1;
-  color: var(--tk-color-text-secondary);
   background: none;
-  border: none;
+  border: 0;
+  border-radius: var(--tk-radius-sm);
   cursor: pointer;
+  transition:
+    background 0.16s,
+    color 0.16s;
+
+  &:hover {
+    color: var(--tk-color-text);
+    background: var(--tk-color-bg);
+  }
+}
+
+.login-modal__form {
+  display: flex;
+  flex-direction: column;
 }
 
 .login-modal__title {
-  height: 28px;
-  margin: 0;
-  font-size: 22px;
-  line-height: 33px;
-  font-weight: 600;
+  margin: 0 0 20px;
   color: var(--tk-color-text);
-}
-
-.login-modal__field {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  margin-bottom: var(--tk-space-4);
-}
-
-.login-modal__form--login .login-modal__field--mobile {
-  margin-top: var(--tk-space-6);
-}
-
-.login-modal__form--login .login-modal__field--password {
-  margin-bottom: var(--tk-space-4);
-}
-
-.login-modal__form--register .login-modal__title {
-  height: 32px;
-}
-
-.login-modal__form--register .login-modal__field--name {
-  margin-top: 20px;
-}
-
-.login-modal__form--register .login-modal__field--confirm {
-  margin-bottom: var(--tk-space-4);
-}
-
-.login-modal__form--register .login-modal__input,
-.login-modal__form--register .login-modal__code-button {
-  height: 34px;
+  font-family: var(--tk-font-serif);
+  font-size: var(--tk-font-modal-title);
+  font-weight: 900;
+  line-height: 34px;
+  letter-spacing: 1px;
+  outline: none;
 }
 
 .login-modal__input {
-  height: 36px;
-  padding: 0 var(--tk-space-4);
-  font-size: var(--tk-font-sm);
+  width: 100%;
+  height: 40px;
+  padding: 0 14px;
   color: var(--tk-color-text);
+  font-family: inherit;
+  font-size: var(--tk-font-chip);
   background: var(--tk-color-field);
   border: 1px solid var(--tk-color-border);
   border-radius: var(--tk-radius-sm);
+  outline: none;
+  transition:
+    border-color 0.16s,
+    background 0.16s,
+    box-shadow 0.16s;
 
   &::placeholder {
     color: var(--tk-color-text-muted);
   }
 
   &:focus {
-    outline: 1px solid var(--tk-color-primary);
+    background: var(--tk-color-surface-raised);
+    border-color: var(--tk-color-primary);
   }
 }
 
-.login-modal__captcha-row {
-  display: flex;
-  gap: 14px;
-
-  .login-modal__input {
-    flex: 1;
-    min-width: 0;
-  }
-}
-
-.login-modal__code-button {
-  flex: none;
-  width: 130px;
-  height: 36px;
-  padding: 0;
-  font-size: var(--tk-font-chip);
-  font-weight: 500;
-  color: var(--tk-color-primary);
-  background: var(--tk-color-selected-soft);
-  border: none;
-  border-radius: var(--tk-radius-sm);
-  cursor: pointer;
+.login-modal__input + .login-modal__input,
+.login-modal__input + .login-modal__code-row,
+.login-modal__code-row + .login-modal__input {
+  margin-top: 10px;
 }
 
 .login-modal__error {
-  position: absolute;
-  top: 100%;
-  left: 0;
-  margin-top: 2px;
-  font-size: var(--tk-font-badge);
-  line-height: 14px;
+  min-height: 32px;
+  margin: 10px 0 0;
+  padding: 7px 12px;
   color: var(--tk-color-danger);
-  white-space: nowrap;
-}
-
-.login-modal__agreement {
-  margin: 0 0 var(--tk-space-3);
-  font-size: var(--tk-font-badge);
-  line-height: 16px;
-  color: var(--tk-color-text-muted);
-}
-
-.login-modal__agreement-link {
-  color: var(--tk-color-primary);
-}
-
-.login-modal__server-error {
-  display: flex;
-  align-items: center;
-  height: 30px;
-  margin: 0 0 var(--tk-space-2);
-  padding: 0 var(--tk-space-3);
   font-size: var(--tk-font-xs);
-  color: var(--tk-color-danger);
+  line-height: 18px;
   background: var(--tk-color-danger-soft);
   border-radius: var(--tk-radius-sm);
 }
 
 .login-modal__submit {
-  height: 38px;
-  margin: 0 0 18px;
-  font-size: var(--tk-font-md);
-  font-weight: 500;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 42px;
+  margin-top: 12px;
   color: var(--tk-color-on-primary);
+  font-family: inherit;
+  font-size: var(--tk-font-action);
+  font-weight: 600;
+  letter-spacing: 1px;
   background: var(--tk-color-primary);
-  border: none;
+  border: 0;
   border-radius: var(--tk-radius-sm);
   cursor: pointer;
+  transition: background 0.16s;
+
+  &:hover {
+    background: var(--tk-color-primary-dark);
+  }
 
   &:disabled {
     cursor: wait;
@@ -573,43 +558,101 @@ async function handleRegisterSubmit(): Promise<void> {
   }
 }
 
-.login-modal__form--register .login-modal__submit {
-  margin-bottom: var(--tk-space-3);
-}
-
-.login-modal__actions {
+.login-modal__foot {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: var(--tk-space-2);
-  margin-top: 0;
-}
-
-.login-modal__signup {
-  margin: 0;
+  gap: var(--tk-space-3);
+  margin-top: 12px;
+  color: var(--tk-color-ink-3);
   font-size: var(--tk-font-xs);
-  color: var(--tk-color-text-secondary);
+  line-height: 18px;
 }
 
 .login-modal__link,
 .login-modal__forgot {
   padding: 0;
-  font-size: var(--tk-font-xs);
-  color: var(--tk-color-primary);
+  color: inherit;
+  font-family: inherit;
+  font-size: inherit;
+  line-height: inherit;
   background: none;
-  border: none;
+  border: 0;
   cursor: pointer;
+  transition: color 0.16s;
+}
+
+.login-modal__link {
+  color: var(--tk-color-primary);
+  font-weight: 500;
+
+  &:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+}
+
+.login-modal__forgot:hover {
+  color: var(--tk-color-primary);
+}
+
+.login-modal__code-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 124px;
+  gap: 10px;
+}
+
+.login-modal__code-btn {
+  height: 40px;
+  padding: 0;
+  color: var(--tk-color-primary);
+  font-family: inherit;
+  font-size: var(--tk-font-xs);
+  font-weight: 500;
+  background: var(--tk-color-bg);
+  border: 1px solid var(--tk-color-border);
+  border-radius: var(--tk-radius-sm);
+  cursor: pointer;
+  transition:
+    border-color 0.16s,
+    background 0.16s;
+
+  &:hover {
+    background: var(--tk-color-selected-soft);
+    border-color: var(--tk-color-primary);
+  }
+}
+
+.login-modal__terms {
+  margin: 12px 0 0;
+  color: var(--tk-color-text-muted);
+  font-size: var(--tk-font-badge);
+  line-height: 17px;
+}
+
+.login-modal__terms-link {
+  color: var(--tk-color-primary);
+
+  &:hover {
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
 }
 
 @media (max-width: 720px) {
   .login-modal__panel {
     grid-template-columns: 1fr;
-    width: 100%;
+    height: auto;
+    max-height: calc(100vh - 48px);
+    overflow-y: auto;
   }
 
-  .login-modal__brand {
+  .login-modal__art {
     display: none;
+  }
+
+  .login-modal__panel-body {
+    padding: var(--tk-space-7) var(--tk-space-6) var(--tk-space-6);
   }
 }
 </style>

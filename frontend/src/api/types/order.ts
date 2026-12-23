@@ -66,6 +66,8 @@ export interface OrderResp {
   createdAt: string
   /** 支付截止时间，UTC+8 字符串 */
   payDeadline: string
+  /** 支付渠道，未发起过支付为空串 */
+  payChannel: string
   /** 节目标题 */
   title: string
   /** 节目海报地址*/

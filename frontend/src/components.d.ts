@@ -15,7 +15,6 @@ declare module 'vue' {
     ElBacktop: typeof import('element-plus/es')['ElBacktop']
     ElBadge: typeof import('element-plus/es')['ElBadge']
     ElButton: typeof import('element-plus/es')['ElButton']
-    ElCard: typeof import('element-plus/es')['ElCard']
     ElCheckbox: typeof import('element-plus/es')['ElCheckbox']
     ElCheckboxGroup: typeof import('element-plus/es')['ElCheckboxGroup']
     ElCountdown: typeof import('element-plus/es')['ElCountdown']
@@ -26,11 +25,9 @@ declare module 'vue' {
     ElDropdownMenu: typeof import('element-plus/es')['ElDropdownMenu']
     ElIcon: typeof import('element-plus/es')['ElIcon']
     ElImage: typeof import('element-plus/es')['ElImage']
-    ElPopconfirm: typeof import('element-plus/es')['ElPopconfirm']
     ElRadioButton: typeof import('element-plus/es')['ElRadioButton']
     ElRadioGroup: typeof import('element-plus/es')['ElRadioGroup']
     ElResult: typeof import('element-plus/es')['ElResult']
-    ElTag: typeof import('element-plus/es')['ElTag']
     HeaderUserMenu: typeof import('./components/HeaderUserMenu.vue')['default']
     ImageWithFallback: typeof import('./components/ImageWithFallback.vue')['default']
     LoginModal: typeof import('./components/LoginModal.vue')['default']
@@ -38,5 +35,7 @@ declare module 'vue' {
     ProgramCard: typeof import('./components/program/ProgramCard.vue')['default']
     RouterLink: typeof import('vue-router')['RouterLink']
     RouterView: typeof import('vue-router')['RouterView']
+    SiteFooter: typeof import('./components/SiteFooter.vue')['default']
+    UserAvatar: typeof import('./components/UserAvatar.vue')['default']
   }
 }

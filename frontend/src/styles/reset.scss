@@ -7,13 +7,7 @@
 
 body {
   margin: 0;
-  font-family:
-    system-ui,
-    -apple-system,
-    'Segoe UI',
-    'PingFang SC',
-    'Microsoft YaHei',
-    sans-serif;
+  font-family: var(--tk-font-sans);
   font-size: var(--tk-font-sm);
   line-height: 1.5;
   background: var(--tk-color-bg);

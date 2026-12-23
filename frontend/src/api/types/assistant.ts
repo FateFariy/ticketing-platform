@@ -1,7 +1,6 @@
 /** 轮次快照响应，finishedAt 未结束为空字符串 */
 export interface RunResp {
   runId: string
-  conversationId: string
   status: string
   finalText: string
   finishedAt: string
@@ -15,7 +14,7 @@ export interface MessagePairItem {
   createdAt: string
 }
 
-/** 会话轮次列表查询；conversationId 由路径参数传入 */
+/** 会话轮次列表查询；会话由服务端按身份上下文解析，无路径参数 */
 export interface MessagesReq {
   limit?: number
 }
@@ -54,21 +53,4 @@ export interface DeletePreferencesReq {
 /** 偏好删除响应，deleted 为实际删除行数，0 表示目标均已不存在 */
 export interface DeletePreferencesResp {
   deleted: number
-}
-
-/** 会话列表条目，标题与最近活跃时间均由服务端生成 */
-export interface ConversationItem {
-  conversationId: string
-  title: string
-  lastMessageAt: string
-}
-
-/** 会话列表查询，limit 缺省由后端取默认值 */
-export interface ConversationsReq {
-  limit?: number
-}
-
-/** 会话列表响应，无数据时返回空数组 */
-export interface ConversationsResp {
-  conversations: ConversationItem[]
 }

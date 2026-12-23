@@ -1,70 +1,141 @@
 // 设计 token 唯一来源：业务样式一律引用这里的 CSS 变量，不写裸值
 :root {
   // 颜色
-  --tk-color-primary: #c2410c;
-  --tk-color-primary-light: #ffc9a8;
-  --tk-color-text: #17120e;
-  --tk-color-text-secondary: #4a423b;
-  --tk-color-text-muted: #8a8177;
-  --tk-color-border: #e6ded2;
-  --tk-color-bg: #f5f1e9;
-  --tk-color-surface: #fffcf7;
-  --tk-color-success: #15803d;
+  --tk-color-ink: #121316; // 墨黑：标题、正文强调、主按钮
+  --tk-color-ink-2: #4e4f54; // 次级正文
+  --tk-color-ink-3: #6b6c71; // 三级正文
+  --tk-color-paper: #f3f2ed; // 瓷白纸面底色
+  --tk-color-primary: #1e3fff; // 钴蓝：主操作与链接
+  --tk-color-primary-dark: #152fd6; // 钴蓝按下态
+  --tk-color-primary-light: #c3ccff; // 钴蓝浅色描边与滚动条
+  --tk-color-acid: #d8ff3e; // 酸橙：票根与主推标记
+  --tk-color-text: #121316;
+  --tk-color-text-secondary: #4e4f54;
+  --tk-color-text-muted: #8b8c90;
+  --tk-color-border: #d9d8d1;
+  --tk-color-bg: #f3f2ed;
+  --tk-color-surface: #fcfbf8;
+  --tk-color-success: #0e7a45;
   --tk-color-danger: #b3261e;
+  --tk-color-danger-dark: #8e1d17; // 危险按钮按下态
   --tk-color-on-primary: #ffffff; // 主色背景上的反色文案
-  --tk-color-panel: #ffffff; // 下拉面板与检索框底色
-  --tk-color-placeholder: #a79c8d; // 占位文案与搜索图标
-  --tk-color-field-border: #efe7db; // 检索框描边
-  --tk-color-field-focus-border: #e0b49a; // 检索框聚焦描边
-  --tk-color-filter-divider: #d6c7b0; // 筛选行点状分隔线
-  --tk-color-accent: #9a3412; // 开售日期与角标强调色
-  --tk-color-pill-bg: #f4efe6; // 检索类型标签底色
-  --tk-color-divider: #f1ebe1; // 列表分隔线
-  --tk-color-selected-soft: #fbeae0; // 详情页选中态浅橙底色
-  --tk-color-limit-bg: #faf0dc; // 限购标签底色
-  --tk-color-limit-text: #b45309; // 限购标签文字色
+  // 订单状态语义色：背景、描边与文字
+  --tk-color-warn-text: #9a5a00; // 待支付状态文字
+  --tk-color-warn-bg: #fff0d2; // 待支付状态底色
+  --tk-color-warn-border: #ecd6ae; // 待支付状态描边
+  --tk-color-ok-bg: #e3f3ea; // 已支付状态底色
+  --tk-color-ok-border: #b9dfc9; // 已支付状态描边
+  --tk-color-confirming-bg: #e9edff; // 支付确认中底色
+  --tk-color-confirming-border: #c9d2ff; // 支付确认中描边
+  --tk-color-canceled-bg: #ecebe5; // 已取消状态底色
+  --tk-color-canceled-text: #6e6d66; // 已取消状态文字
+  --tk-color-danger-border: #f1c8c3; // 已退款状态描边
+  --tk-color-danger-toast-bg: #fff9f7; // 售罄提示底色
+  --tk-color-row-hover: #faf9f4; // 订单行悬停底色
+  --tk-color-panel: #fcfbf8; // 下拉面板与检索框底色
+  --tk-color-placeholder: #a5a5a9; // 占位文案与搜索图标
+  --tk-color-field-border: #d9d8d1; // 检索框描边
+  --tk-color-field-focus-border: #1e3fff; // 检索框聚焦描边
+  --tk-color-filter-divider: #d9d8d1; // 筛选行点状分隔线
+  --tk-color-accent: #121316; // 日期与角标强调色
+  --tk-color-pill-bg: #efeee8; // 检索类型标签底色
+  --tk-color-divider: #e7e6e0; // 列表分隔线
+  --tk-color-selected-soft: #e9edff; // 钴蓝浅底选中态
+  --tk-color-selected-soft-hover: #dce3ff; // 钴蓝浅底悬停态
+  --tk-color-limit-bg: #fff0d2; // 限购标签底色
+  --tk-color-limit-text: #9a5a00; // 限购标签文字色
   --tk-color-play-overlay: rgb(255 255 255 / 12%); // 海报播放钮半透明白底
   --tk-gradient-card: linear-gradient(
     to top,
-    rgb(23 18 14 / 94%) 0%,
-    rgb(23 18 14 / 62%) 58%,
-    rgb(23 18 14 / 0%) 100%
-  ); // 海报卡片底部遮罩
+    rgb(18 19 22 / 94%) 0%,
+    rgb(18 19 22 / 62%) 58%,
+    rgb(18 19 22 / 0%) 100%
+  ); // 底部压暗遮罩
   --tk-gradient-banner: linear-gradient(
     to right,
-    rgb(23 18 14 / 88%) 0%,
-    rgb(23 18 14 / 55%) 55%,
-    rgb(23 18 14 / 10%) 100%
-  ); // 轮播横幅左侧遮罩
+    rgb(18 19 22 / 88%) 0%,
+    rgb(18 19 22 / 55%) 55%,
+    rgb(18 19 22 / 10%) 100%
+  ); // 横幅左侧压暗
 
-  // 登录弹窗品牌视觉区（派生视觉，不复用语义色位）
-  --tk-gradient-brand: linear-gradient(155deg, #17120e 0%, #7c2d12 55%, #c2410c 100%);
+  // 品牌视觉区（登录弹窗等大色块，派生视觉不复用语义色位）
+  --tk-gradient-brand: linear-gradient(155deg, #121316 0%, #16225c 55%, #1e3fff 100%);
   --tk-color-on-brand: #ffffff; // 渐变上的主文案
-  --tk-color-on-brand-secondary: #d9cfc2; // 渐变上的次级文案
-  --tk-color-on-brand-muted: #c9bfb2; // 渐变上的弱化文案
-  --tk-color-on-brand-faint: #a79c8d; // 渐变上的页脚文案
-  --tk-color-on-brand-accent: #f5dccb; // 轮播角标文字
-  --tk-color-on-card-secondary: #e8ded2; // 海报卡地点文字
-  --tk-color-on-card-muted: #d8cdbe; // 海报卡场次文字
-  --tk-color-field: #faf6ee; // 表单输入项底色
-  --tk-color-danger-soft: #fbebe6; // 校验提示底色
-  --tk-color-toast-bg: #fff7f3; // 售罄提示与内联提示底色
-  --tk-color-toast-border: #f0cfc6; // 售罄提示描边
-  --tk-color-disabled-bg: #e9e2d7; // 禁用态按钮底色
-  --tk-color-scrim: rgb(0 0 0 / 40%); // 弹窗遮罩
-  --tk-shadow-modal: 0 6px 20px 0 rgb(60 40 25 / 7%); // 弹窗投影
-  --tk-shadow-panel: 0 18px 44px rgb(60 40 25 / 16%), 0 2px 8px rgb(60 40 25 / 6%); // 下拉面板投影
-  --tk-shadow-search: 0 2px 10px rgb(60 40 25 / 5%); // 首页检索条投影
-  --tk-shadow-search-focus: 0 2px 16px rgb(194 65 12 / 12%); // 检索框聚焦投影
+  --tk-color-on-brand-secondary: #d6d9e4; // 渐变上的次级文案
+  --tk-color-on-brand-muted: #b9bcc9; // 渐变上的弱化文案
+  --tk-color-on-brand-faint: #9a9dad; // 渐变上的页脚文案
+  --tk-color-on-brand-accent: #e9edff; // 轮播角标文字
+  --tk-color-night: #191814; // 深墨底色
+  --tk-gradient-night: linear-gradient(
+    180deg,
+    #191814 0%,
+    #14130f 52%,
+    #0a0a09 100%
+  ); // 登录左栏深墨渐变
+  --tk-color-on-night: #ffffff; // 深墨底主文案
+  --tk-color-on-night-secondary: rgb(255 255 255 / 86%); // 深墨底副标题
+  --tk-color-on-night-meta: rgb(255 255 255 / 78%); // 深墨底次要信息
+  --tk-color-on-night-muted: rgb(255 255 255 / 64%); // 深墨底说明与价格单位
+  --tk-color-on-night-faint: rgb(255 255 255 / 50%); // 深墨底版权文案
+  --tk-color-on-night-brand: rgb(255 255 255 / 60%); // 深墨底品牌英文
+  --tk-color-on-night-badge: rgb(252 251 248 / 94%); // 海报卡角标底色
+  --tk-color-acid-underline: rgb(216 255 62 / 55%); // 深墨底酸橙链接下划线
+  --tk-gradient-poster: linear-gradient(
+    to top,
+    rgb(16 15 13 / 95%) 0%,
+    rgb(16 15 13 / 60%) 58%,
+    rgb(16 15 13 / 0%) 100%
+  ); // 收藏卡底部压暗
+  --tk-color-on-card-secondary: #e7e6e0; // 海报遮罩卡地点文字
+  --tk-color-on-card-muted: #d9d8d1; // 海报遮罩卡场次文字
+  --tk-color-field: #f7f6f1; // 表单输入项底色
+  --tk-color-surface-raised: #ffffff; // 悬停与确认层提亮底色
+  --tk-color-on-acid: #34352f; // 酸橙底上的正文
+  --tk-color-scrollbar: #d5d4cc; // 弹层滚动条滑块
+  --tk-color-scrollbar-hover: #b9b8af; // 弹层滚动条滑块悬停
+  --tk-color-danger-soft: #fbe9e7; // 校验提示底色
+  --tk-color-field-error-bg: #fef3f1; // 校验失败输入框底色
+  --tk-color-hover-veil: rgb(18 19 22 / 4.5%); // 透明底控件悬停蒙层
+  --tk-color-toast-bg: #f2f5ff; // 售罄提示与内联提示底色
+  --tk-color-toast-border: #c9d2ff; // 售罄提示描边
+  --tk-color-disabled-bg: #e9e8e2; // 禁用态按钮底色
+  --tk-color-scrim: rgb(18 19 22 / 48%); // 弹窗遮罩
+  --tk-shadow-modal: 0 24px 64px rgb(18 19 22 / 16%); // 弹窗投影
+  --tk-shadow-dialog: 0 30px 80px rgb(18 19 22 / 28%); // 表单弹窗投影
+  --tk-shadow-auth: 0 30px 80px rgb(0 0 0 / 32%); // 登录弹窗投影
+  --tk-shadow-panel: 0 18px 40px rgb(18 19 22 / 14%), 0 2px 8px rgb(18 19 22 / 6%); // 下拉面板投影
+  --tk-shadow-search: 0 2px 10px rgb(18 19 22 / 5%); // 检索条投影
+  --tk-shadow-search-focus: 0 2px 16px rgb(30 63 255 / 12%); // 检索框聚焦投影
 
-  // 圆角
-  --tk-radius-sm: 8px;
-  --tk-radius-md: 12px;
-  --tk-radius-card: 16px; // 内容卡片圆角
-  --tk-radius-lg: 20px;
-  --tk-radius-banner: 18px; // 轮播与海报卡圆角
-  --tk-radius-poster: 16px; // 详情页海报圆角
-  --tk-radius-purchase-bar: 14px; // 详情页底部购买条圆角
+  // AI 助手作用域（Claude 暖色编辑层，与主站冷色纸面彼此隔离，见 DESIGN.md §3）
+  --tk-assistant-canvas: #faf9f5; // 助手画布
+  --tk-assistant-surface: #f5f0e8; // 助手卡面
+  --tk-assistant-surface-card: #efe9de; // 助手消息卡
+  --tk-assistant-accent: #cc785c; // 助手点缀
+  --tk-assistant-accent-active: #a9583e; // 助手点缀按下态
+  --tk-assistant-on-accent: #ffffff; // 助手点缀上的反色文案
+  --tk-assistant-hairline: #e6dfd8; // 助手描边
+  --tk-assistant-ink: #141413; // 助手正文
+  --tk-assistant-muted: #6c6a64; // 助手弱化文案
+  --tk-assistant-success: #5db872; // 助手成功态
+
+  // 金额数字（Stripe 等宽数字层，配合 formatPrice 两位小数，见 DESIGN.md §4）
+  --tk-money-font-variant: tabular-nums;
+
+  // 字体族：标题走宋体，数字走窄体，正文按系统无衬线回落
+  --tk-font-sans: 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+  --tk-font-serif: 'Source Han Serif SC', 'Noto Serif SC', 'Songti SC', 'SimSun', serif;
+  --tk-font-num: 'Bahnschrift', 'DIN Alternate', 'Arial Narrow', 'Helvetica Neue', sans-serif;
+
+  // 圆角：v2 整体收成近乎方角的印刷感
+  --tk-radius-tag: 2px; // 状态徽章与信息标签
+  --tk-radius-sm: 4px;
+  --tk-radius-md: 6px;
+  --tk-radius-card: 6px; // 内容卡片圆角
+  --tk-radius-lg: 6px;
+  --tk-radius-banner: 6px; // 轮播与海报卡圆角
+  --tk-radius-poster: 6px; // 详情页海报圆角
+  --tk-radius-purchase-bar: 6px; // 详情页底部购买条圆角
 
   // 间距（4 的倍数）
   --tk-space-1: 4px;
@@ -79,25 +150,38 @@
 
   // 字号
   --tk-font-xs: 12px;
-  --tk-font-page-title: 26px; // 页面主标题
+  --tk-font-page-title: 34px; // 页面主标题
   --tk-font-badge: 11px; // 卡片角标
   --tk-font-week: 11px; // 开售面板星期
   --tk-font-chip: 13px; // 检索标签与城市条目
-  --tk-font-sale: 13px; // 开售日期
+  --tk-font-sale: 20px; // 开售日期
   --tk-font-weekday: 13px; // 轮播星期
   --tk-font-sm: 14px;
   --tk-font-action: 15px; // 主操作按钮
   --tk-font-card-title: 15px; // 海报卡标题
-  --tk-font-panel-title: 15px; // 开售面板标题
-  --tk-font-price: 17px; // 海报卡起价
+  --tk-font-panel-title: 24px; // 侧栏面板标题
+  --tk-font-price: 20px; // 海报卡起价
   --tk-font-price-lg: 18px; // 轮播起价
   --tk-font-md: 16px;
   --tk-font-lg: 20px;
   --tk-font-xl: 24px;
+  --tk-font-detail-title: 32px; // 订单详情页主标题
   --tk-font-2xl: 34px; // 轮播标题
   --tk-font-3xl: 56px; // 轮播日期数字
+  --tk-font-status: 26px; // 订单状态大字
+  --tk-font-show-title: 21px; // 订单详情演出标题
+  --tk-font-total: 22px; // 订单合计金额
+  --tk-font-dialog-title: 22px; // 确认弹窗标题
+  --tk-font-unit: 17px; // 订单单价
+  --tk-font-card-title-lg: 17px; // 确认订单节目名
+  --tk-font-amount: 30px; // 金额明细合计
+  --tk-font-overline: 10px; // 英文摘要标注
+  --tk-font-art-title: 32px; // 登录左栏主标题
+  --tk-font-art-sub: 17px; // 登录左栏副标题
+  --tk-font-modal-title: 26px; // 登录与表单弹窗标题
+  --tk-font-account-name: 18px; // 账号资料昵称
 
   // 布局
-  --tk-content-max-width: 1280px;
+  --tk-content-max-width: 1360px; // 含左右 40px 内边距，内容区净宽 1280px
   --tk-header-height: 72px;
 }

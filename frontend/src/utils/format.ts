@@ -93,6 +93,17 @@ export function formatShowTime(value: string): string {
 }
 
 /**
+ * formatShowDateTime 将演出时间字符串格式化为 `MM-DD HH:mm`，用于收藏卡等窄位场景。
+ * 输入为空或无法解析时返回空串。
+ */
+export function formatShowDateTime(value: string): string {
+  const parts = parseDateTime(value)
+  if (!parts) return ''
+
+  return `${parts.month}-${parts.day} ${parts.hour}:${parts.minute}`
+}
+
+/**
  * formatSaleStartTime 将开售时间字符串格式化为 `MM-DD 周X`。
  * 输入为空或无法解析时返回空串。
  */
@@ -201,14 +212,9 @@ export function formatCountdown(deadline: string, now: number): string {
 
 /**
  * formatRelativeTime 按 UTC+8 把时间字符串格式化为相对时间。
- * mode 为 conversation 时较早日期显示「M 月 D 日」，否则显示天/周/月相对文案。
  * now 为毫秒时间戳；输入非法返回空串。
  */
-export function formatRelativeTime(
-  value: string,
-  now: number,
-  mode: 'relative' | 'conversation' = 'relative',
-): string {
+export function formatRelativeTime(value: string, now: number): string {
   const matched = DATE_TIME_PATTERN.exec(value)
   if (!matched || Number.isNaN(now)) return ''
 
@@ -240,7 +246,6 @@ export function formatRelativeTime(
 
   if (targetDateKey === yesterdayKey) return '昨天'
   if (diffMinutes < 24 * 60) return `${Math.floor(diffMinutes / 60)} 小时前`
-  if (mode === 'conversation') return monthDay
 
   const todayMs = Date.parse(`${todayKey}T00:00:00+08:00`)
   const targetDayMs = Date.parse(`${targetDateKey}T00:00:00+08:00`)

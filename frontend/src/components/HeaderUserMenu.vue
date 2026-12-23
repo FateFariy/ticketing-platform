@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 
 import { logout } from '@/api/user'
+import UserAvatar from '@/components/UserAvatar.vue'
 import { useAuthStore } from '@/stores/auth'
 import ChangePasswordDialog from '@/views/profile/components/ChangePasswordDialog.vue'
 
@@ -23,9 +24,6 @@ const router = useRouter()
 /** 修改密码弹窗显隐，由本组件自持 */
 const passwordDialogVisible = ref(false)
 
-/** 头像图片加载失败时切换为首字兜底 */
-const avatarFailed = ref(false)
-
 /** 展示名称：资料昵称 → 登录昵称 → 用户标识 */
 const displayName = computed(() => auth.profile?.name || auth.name || auth.userId || '')
 
@@ -34,11 +32,6 @@ const avatarUrl = computed(() => auth.profile?.avatarUrl || auth.avatarUrl || ''
 
 /** 首字兜底：名称首字 → 用户标识首字 → 品牌字 */
 const avatarText = computed(() => displayName.value.slice(0, 1) || '票')
-
-/** 头像地址变化时重置加载失败标记，避免换头像后仍停留在首字 */
-watch(avatarUrl, () => {
-  avatarFailed.value = false
-})
 
 /** 修改密码在当前页面唤起弹窗，不改路由 */
 async function handleCommand(command: MenuCommand): Promise<void> {
@@ -64,19 +57,15 @@ async function handleCommand(command: MenuCommand): Promise<void> {
 </script>
 
 <template>
-  <el-dropdown trigger="click" placement="bottom-end" popper-class="tk-user-menu-popper" @command="handleCommand">
+  <el-dropdown
+    trigger="click"
+    placement="bottom-end"
+    popper-class="tk-user-menu-popper"
+    @command="handleCommand"
+  >
     <button class="tk-user-menu__trigger" type="button" aria-label="用户菜单">
-      <span class="tk-user-menu__avatar" aria-hidden="true">
-        <img
-          v-if="avatarUrl && !avatarFailed"
-          class="tk-user-menu__avatar-img"
-          :src="avatarUrl"
-          alt=""
-          @error="avatarFailed = true"
-        />
-        <template v-else>{{ avatarText }}</template>
-      </span>
       <span class="tk-user-menu__name">{{ displayName }}</span>
+      <UserAvatar class="tk-user-menu__avatar" :src="avatarUrl" :text="avatarText" />
       <span class="tk-user-menu__caret" aria-hidden="true">▾</span>
     </button>
 
@@ -101,37 +90,26 @@ async function handleCommand(command: MenuCommand): Promise<void> {
 .tk-user-menu__trigger {
   display: flex;
   align-items: center;
-  gap: var(--tk-space-2);
-  padding: var(--tk-space-1) var(--tk-space-2);
+  gap: 10px;
+  padding: var(--tk-space-1) var(--tk-space-1) var(--tk-space-1) var(--tk-space-3);
   font-family: inherit;
   cursor: pointer;
   background: none;
   border: 0;
-  border-radius: var(--tk-radius-sm);
+  border-radius: 999px;
+  transition: background 0.16s;
 
   &:hover,
   &:focus-visible {
-    background: var(--tk-color-bg);
+    background: rgb(18 19 22 / 4%);
   }
 }
 
 .tk-user-menu__avatar {
-  display: grid;
-  place-items: center;
   width: 32px;
   height: 32px;
-  overflow: hidden;
-  color: var(--tk-color-accent);
-  font-size: var(--tk-font-sm);
-  font-weight: 700;
-  background: var(--tk-color-selected-soft);
-  border-radius: 50%;
-}
-
-.tk-user-menu__avatar-img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
+  font-size: var(--tk-font-chip);
+  font-weight: 600;
 }
 
 .tk-user-menu__name {
@@ -139,12 +117,14 @@ async function handleCommand(command: MenuCommand): Promise<void> {
   overflow: hidden;
   color: var(--tk-color-text);
   font-size: var(--tk-font-sm);
+  font-weight: 500;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .tk-user-menu__caret {
-  color: var(--tk-color-text-secondary);
+  margin-right: var(--tk-space-1);
+  color: var(--tk-color-text-muted);
   font-size: 10px;
 }
 </style>
