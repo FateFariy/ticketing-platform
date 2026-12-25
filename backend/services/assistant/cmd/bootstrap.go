@@ -75,18 +75,10 @@ func Build(c *config.Config) (*infra.Server, error) {
 	}
 	logx.Infof("[assistant] 对话模型已就绪，工具集: %s", strings.Join(agentToolNames(searchTool, detailTool, ports), ", "))
 
-	registry := logic.NewRunRegistry(storage.NewRedisAbortSignal(rdb))
-	// 订阅跨实例中止信号；订阅失败只记录日志，不阻断启动
-	go func() {
-		if err := registry.Subscribe(context.Background()); err != nil {
-			logx.Errorf("[assistant] 订阅中止信号失败: %v", err)
-		}
-	}()
-
 	workingMemoryStore := storage.NewWorkingMemoryStore(rdb, c.Conversation.WorkingMemoryTTL, c.Conversation.WorkingMemoryMaxIds)
-	assistantLogic := logic.NewAssistantLogic(conversations, turns, runs, registry, runner,
+	assistantLogic := logic.NewAssistantLogic(conversations, turns, runs, runner,
 		ports.Reader, preferences, c.Conversation.LeaseTTL, c.Conversation.TouchInterval,
-		c.History.HistoryRounds, c.Conversation.RetentionWindow, c.History.InjectWindow, workingMemoryStore,
+		c.History.Turns, c.Conversation.RetentionWindow, c.History.InjectWindow, workingMemoryStore,
 		utils.GenerateUUIDWithoutHyphen(), time.Now, utils.GenerateUUIDWithoutHyphen,
 	)
 

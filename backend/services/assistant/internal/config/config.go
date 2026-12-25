@@ -19,7 +19,7 @@ type Config struct {
 	Behavior             BehaviorConf     // 行为信号拉取配置
 	Search               SearchConf       // 节目检索条数配置
 	Rank                 RankConf         // 排序权重配置
-	Relax                RelaxConf        // 条件放宽配置
+	Relax                RelaxConf        // 条件供给调节配置
 }
 
 // LLMConf 对话模型配置
@@ -57,8 +57,8 @@ type ConversationConf struct {
 
 // HistoryConf 历史轮次回放配置
 type HistoryConf struct {
-	HistoryRounds int           `json:",default=6"`   // 回放的历史轮次数
-	InjectWindow  time.Duration `json:",default=30m"` // 历史注入窗口，仅作用于注入 LLM 的历史问答对
+	Turns        int           `json:",default=6"`   // 回放的历史轮次数
+	InjectWindow time.Duration `json:",default=30m"` // 历史注入窗口，仅作用于注入 LLM 的历史问答对
 }
 
 // BehaviorConf 行为信号单用户拉取：Limit 为默认条数，MaxLimit 为 Request 超限时的截断上限
@@ -72,7 +72,7 @@ type BehaviorConf struct {
 type SearchConf struct {
 	Limit            int  `json:",default=20"`   // 初始检索条数
 	MaxLimit         int  `json:",default=50"`   // 翻倍重查上限
-	MinResults       int  `json:",default=3"`    // 过滤后可见节目数的供给阈值，低于该值进入翻倍与放宽
+	MinResults       int  `json:",default=3"`    // 过滤后可见节目数的供给阈值，低于该值进入翻倍与供给调节
 	NormalizeEnabled bool `json:",default=true"` // 是否在检索入口把标签与城市归一为目录规范值
 }
 
@@ -87,8 +87,8 @@ type RankConf struct {
 	Repeat       common.Decimal `json:",default=0.10"` // 重复推荐惩罚权重
 }
 
-// RelaxConf 条件放宽配置
+// RelaxConf 条件供给调节配置
 type RelaxConf struct {
-	DateWidenDays int      `json:",default=3"` // 日期窗口放宽天数
-	HotCities     []string `json:",optional"`  // 热门城市池，为空时不放宽城市覆盖
+	DateWidenDays int      `json:",default=3"` // 日期窗口扩大天数
+	HotCities     []string `json:",optional"`  // 热门城市池，为空时不扩大城市覆盖
 }

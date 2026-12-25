@@ -14,9 +14,6 @@ type HTTPServer interface {
 	// GetRun 查询单轮快照
 	GetRun(ctx context.Context, req *GetRunReq) (*RunResp, error)
 
-	// CancelRun 取消运行中的单轮
-	CancelRun(ctx context.Context, req *CancelRunReq) (*RunResp, error)
-
 	// ListMessages 查询会话消息列表
 	ListMessages(ctx context.Context, req *MessagesReq) (*MessagesResp, error)
 
@@ -36,11 +33,6 @@ type HTTPServer interface {
 // GetRunHandler GET /runs/:runId —— 单轮快照
 func GetRunHandler(srv HTTPServer) http.HandlerFunc {
 	return common.BindHandler(srv.GetRun)
-}
-
-// CancelRunHandler POST /runs/:runId/cancel —— 取消单轮
-func CancelRunHandler(srv HTTPServer) http.HandlerFunc {
-	return common.BindHandler(srv.CancelRun)
 }
 
 // ListMessagesHandler GET /conversation/messages —— 会话消息列表
@@ -64,7 +56,6 @@ func ClearPreferencesHandler(srv HTTPServer) http.HandlerFunc {
 }
 
 // RunStreamHandler POST /runs —— SSE 裸流（与 XxxHandler 同构，由 RegisterHandlers 挂载）
-// 在此完成参数解析，解析失败直接回退统一信封，不进入流式逻辑
 func RunStreamHandler(srv HTTPServer) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req RunReq

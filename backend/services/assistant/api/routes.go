@@ -6,8 +6,8 @@ import (
 	"github.com/zeromicro/go-zero/rest"
 )
 
-// RegisterHandlers 注册 assistant 路由；七条路由全部为受保护端点，鉴权中间件由装配层构造后传入；
-// 身份只由中间件从 Bearer 令牌解析并写入上下文；SSE 裸流与其余接口同由 HTTPServer 承接
+// RegisterHandlers 注册 assistant 服务的六条受保护路由；
+// 鉴权中间件由装配层构造后在 RegisterHandlers 注入，身份只由中间件从 Bearer 令牌解析并写入上下文
 func RegisterHandlers(server *rest.Server, srv HTTPServer, middlewares ...rest.Middleware) {
 	routes := []rest.Route{
 		{
@@ -19,11 +19,6 @@ func RegisterHandlers(server *rest.Server, srv HTTPServer, middlewares ...rest.M
 			Method:  http.MethodGet,
 			Path:    "/runs/:runId",
 			Handler: GetRunHandler(srv),
-		},
-		{
-			Method:  http.MethodPost,
-			Path:    "/runs/:runId/cancel",
-			Handler: CancelRunHandler(srv),
 		},
 		{
 			Method:  http.MethodGet,

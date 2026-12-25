@@ -252,8 +252,10 @@ func memoryE2EHit(genre string) *vo.ProgramHit {
 
 // memoryE2EWorkingMemory 工作记忆缓存替身
 type memoryE2EWorkingMemory struct {
-	mu   sync.Mutex
-	data map[string]*vo.WorkingMemory
+	mu    sync.Mutex
+	data  map[string]*vo.WorkingMemory
+	loads int
+	saves int
 }
 
 var _ adapter.WorkingMemoryStore = (*memoryE2EWorkingMemory)(nil)
@@ -261,14 +263,30 @@ var _ adapter.WorkingMemoryStore = (*memoryE2EWorkingMemory)(nil)
 func (s *memoryE2EWorkingMemory) Load(_ context.Context, conversationId string) (*vo.WorkingMemory, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.loads++
 	return s.data[conversationId], nil
 }
 
 func (s *memoryE2EWorkingMemory) Save(_ context.Context, conversationId string, memory *vo.WorkingMemory) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.saves++
 	s.data[conversationId] = memory
 	return nil
+}
+
+// counts 返回工作记忆加载与提交次数
+func (s *memoryE2EWorkingMemory) counts() (int, int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.loads, s.saves
+}
+
+// snapshot 返回指定会话已提交的工作记忆副本
+func (s *memoryE2EWorkingMemory) snapshot(conversationId string) *vo.WorkingMemory {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.data[conversationId]
 }
 
 // memoryE2ERunner 生成端口替身：记录运行入参并直接返回终答文本
@@ -345,7 +363,6 @@ func TestPreferenceMemoryEndToEnd(t *testing.T) {
 		newLifecycleConversationRepo(),
 		newLifecycleTurnRepo(),
 		newLifecycleRunRepo(),
-		assistantlogic.NewRunRegistry(lifecycleAbortSignal{}),
 		runner,
 		manager,
 		repo,

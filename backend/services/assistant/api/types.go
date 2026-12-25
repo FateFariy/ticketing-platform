@@ -1,7 +1,7 @@
 // Package api 定义 assistant 服务的 HTTP 协议层 DTO、handler 工厂与路由
 package api
 
-// RunReq 发起一轮对话请求
+// RunReq 发起一轮对话请求，仅携带本轮用户提问文本，会话与运行标识由服务端生成
 type RunReq struct {
 	Message string `json:"message"`
 }
@@ -14,12 +14,37 @@ type RunResp struct {
 	FinishedAt string `json:"finishedAt"`
 }
 
+// ProgramCardItem 历史消息中的节目卡快照，字段与 TOOL_CALL_RESULT.content.programCards 一致
+type ProgramCardItem struct {
+	ProgramId   string   `json:"programId"`   // 节目 ID 十进制字符串
+	Title       string   `json:"title"`       // 标题
+	Description string   `json:"description"` // 节目简介
+	City        string   `json:"city"`        // 城市
+	Venue       string   `json:"venue"`       // 场馆
+	Genres      []string `json:"genres"`      // 类型集合
+	ShowTime    string   `json:"showTime"`    // 演出时间
+	MinPrice    string   `json:"minPrice"`    // 最低票价，十进制字符串
+	MaxPrice    string   `json:"maxPrice"`    // 可见票档最高价，十进制字符串
+	HasRemain   bool     `json:"hasRemain"`   // 是否有余量
+	ImageUrl    string   `json:"imageUrl"`    // 节目海报图 URL
+	DeepLink    string   `json:"deepLink"`    // 跳转深链
+}
+
+// MessageSegmentItem 历史消息展示分段：文本段或节目卡片段
+type MessageSegmentItem struct {
+	Type      string `json:"type"`                // text 或 card
+	Text      string `json:"text,omitempty"`      // 文本段内容，仅 type=text 时有值
+	ProgramId string `json:"programId,omitempty"` // 节目 ID 十进制字符串，仅 type=card 时有值
+}
+
 // MessagePairItem 会话中的一轮问答；answer 为空表示本轮未成功收口
 type MessagePairItem struct {
-	TurnId    string `json:"turnId"`
-	Question  string `json:"question"`
-	Answer    string `json:"answer"`
-	CreatedAt string `json:"createdAt"`
+	TurnId       string                `json:"turnId"`
+	Question     string                `json:"question"`
+	Answer       string                `json:"answer"`
+	CreatedAt    string                `json:"createdAt"`
+	ProgramCards []*ProgramCardItem    `json:"programCards"` // 当轮节目卡快照
+	Segments     []*MessageSegmentItem `json:"segments"`     // 文本与卡片段交错序列
 }
 
 // MessagesResp 轮次列表响应
@@ -29,11 +54,6 @@ type MessagesResp struct {
 
 // GetRunReq 查询单轮
 type GetRunReq struct {
-	RunId string `path:"runId"`
-}
-
-// CancelRunReq 取消单轮
-type CancelRunReq struct {
 	RunId string `path:"runId"`
 }
 

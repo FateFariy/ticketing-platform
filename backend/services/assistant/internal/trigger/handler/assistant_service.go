@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"net/http"
+	"strconv"
 	"sync"
 	"time"
 
@@ -45,19 +46,6 @@ func (s *AssistantService) GetRun(ctx context.Context, req *api.GetRunReq) (*api
 	return toRunResp(run), nil
 }
 
-// CancelRun 取消运行中的单轮
-func (s *AssistantService) CancelRun(ctx context.Context, req *api.CancelRunReq) (*api.RunResp, error) {
-	userId, ok := auth.UserIdFrom(ctx)
-	if !ok {
-		return nil, errorx.ErrIdentityRequired
-	}
-	run, err := s.logic.CancelRun(ctx, userId, req.RunId)
-	if err != nil {
-		return nil, err
-	}
-	return toRunResp(run), nil
-}
-
 // ListMessages 查询会话消息列表
 func (s *AssistantService) ListMessages(ctx context.Context, req *api.MessagesReq) (*api.MessagesResp, error) {
 	userId, ok := auth.UserIdFrom(ctx)
@@ -68,15 +56,7 @@ func (s *AssistantService) ListMessages(ctx context.Context, req *api.MessagesRe
 	if err != nil {
 		return nil, err
 	}
-	messages := utils.Map(list, func(turn *entity.ConversationTurn) *api.MessagePairItem {
-		return &api.MessagePairItem{
-			TurnId:    turn.TurnId,
-			Question:  turn.Question,
-			Answer:    turn.Answer,
-			CreatedAt: utils.FormatDateTime(turn.CreatedAt),
-		}
-	})
-	return &api.MessagesResp{Messages: messages}, nil
+	return &api.MessagesResp{Messages: utils.Map(list, toMessagePairItem)}, nil
 }
 
 // ListPreferences 查询当前用户偏好列表，身份只取上下文，返回空数组而非 null
@@ -193,6 +173,53 @@ func (s *AssistantService) keepAlive(enc *sse.Encoder, stop <-chan struct{}) {
 	}
 }
 
+// toMessagePairItem 把轮次实体转为历史问答 DTO，按插入位置重建分段并保持空数组语义
+func toMessagePairItem(turn *entity.ConversationTurn) *api.MessagePairItem {
+	return &api.MessagePairItem{
+		TurnId:       turn.TurnId,
+		Question:     turn.Question,
+		Answer:       turn.Answer,
+		CreatedAt:    utils.FormatDateTime(turn.CreatedAt),
+		ProgramCards: utils.Map(turn.ProgramCards, toProgramCardItem),
+		Segments: utils.Map(turn.MessageSegments(), func(segment *vo.MessageSegment) *api.MessageSegmentItem {
+			return &api.MessageSegmentItem{
+				Type:      segment.Type,
+				Text:      segment.Text,
+				ProgramId: segment.ProgramId,
+			}
+		}),
+	}
+}
+
+// toProgramCardItem 把节目卡 VO 转为历史消息 DTO，价格以十进制字符串原样输出
+func toProgramCardItem(card *vo.ProgramCard) *api.ProgramCardItem {
+	item := &api.ProgramCardItem{
+		ImageUrl: card.ImageUrl,
+		DeepLink: card.DeepLink,
+	}
+	if card.ProgramCardBase != nil {
+		item.ProgramId = strconv.FormatInt(card.ProgramId, 10)
+		item.Title = card.Title
+		item.Description = card.Description
+		item.City = card.City
+		item.Venue = card.Venue
+		item.Genres = card.Genres
+		item.ShowTime = card.ShowTime
+		item.MinPrice = decimalString(card.MinPrice)
+		item.MaxPrice = decimalString(card.MaxPrice)
+		item.HasRemain = card.HasRemain
+	}
+	return item
+}
+
+// decimalString 返回十进制价格字符串，空指针返回空串
+func decimalString(value *common.Decimal) string {
+	if value == nil {
+		return ""
+	}
+	return value.String()
+}
+
 // streamEmitter 把领域事件编码为 SSE 帧并写入响应；首个事件到达时才提交 SSE 响应头
 type streamEmitter struct {
 	w    http.ResponseWriter
@@ -216,5 +243,5 @@ func (e *streamEmitter) Emit(_ context.Context, event vo.Event) error {
 		header.Set("X-Accel-Buffering", "no")
 		e.w.WriteHeader(http.StatusOK)
 	})
-	return e.enc.WriteJSON(event.Name(), event)
+	return e.enc.WriteJSON(event)
 }

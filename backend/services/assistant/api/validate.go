@@ -30,14 +30,6 @@ func (r *GetRunReq) Validate() error {
 	return nil
 }
 
-// Validate 校验取消单轮参数
-func (r *CancelRunReq) Validate() error {
-	if r.RunId == "" {
-		return common.ErrInvalidParam
-	}
-	return nil
-}
-
 // Validate 校验轮次列表参数并归一 limit 上限，limit 按问答对轮数计
 func (r *MessagesReq) Validate() error {
 	if r.Limit <= 0 {
