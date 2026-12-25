@@ -13,14 +13,14 @@ import (
 	errorx "github.com/swiftbit/ticketing-platform/services/assistant/internal/error"
 )
 
-// forgetPayload 断言遗忘工具结果载荷类型并返回具体载荷
-func forgetPayload(t *testing.T, out *ToolOutput) *vo.ForgetPreferenceResult {
+// forgetResult 断言遗忘工具结果类型并返回具体结果
+func forgetResult(t *testing.T, out *ToolOutput) *vo.ForgetPreferenceResult {
 	t.Helper()
-	payload, ok := out.Result.(*vo.ForgetPreferenceResult)
-	if !ok || payload == nil {
-		t.Fatalf("遗忘结果载荷类型不符: %T", out.Result)
+	result, ok := out.Result.(*vo.ForgetPreferenceResult)
+	if !ok || result == nil {
+		t.Fatalf("遗忘结果类型不符: %T", out.Result)
 	}
-	return payload
+	return result
 }
 
 // forgetFakeManager 记忆端口替身：记录批量删除入参并返回逐项结果
@@ -79,12 +79,12 @@ func TestForgetPreference_BatchItems(t *testing.T) {
 	if !strings.Contains(out.ModelView, `"deleted":1`) {
 		t.Fatalf("模型视图应含逐项删除条数: %s", out.ModelView)
 	}
-	payload := forgetPayload(t, out)
-	if payload.Tool != forgetPreferenceToolName || payload.Truncated || len(payload.Items) != 3 {
-		t.Fatalf("结构化结果不符: %+v", payload)
+	result := forgetResult(t, out)
+	if result.Tool != forgetPreferenceToolName || result.Truncated || len(result.Items) != 3 {
+		t.Fatalf("结果不符: %+v", result)
 	}
-	if payload.Items[0].Slot != "genre_prefer" || payload.Items[0].Value != "悬疑" || payload.Items[0].Deleted != 1 {
-		t.Fatalf("首条结果不符: %+v", payload.Items[0])
+	if result.Items[0].Slot != "genre_prefer" || result.Items[0].Value != "悬疑" || result.Items[0].Deleted != 1 {
+		t.Fatalf("首条结果不符: %+v", result.Items[0])
 	}
 }
 
@@ -105,15 +105,15 @@ func TestForgetPreference_MatchedAndAmbiguous(t *testing.T) {
 	if err != nil {
 		t.Fatalf("逐项失败不应使工具整体报错: %v", err)
 	}
-	payload := forgetPayload(t, out)
-	if payload.Items[0].MatchedValue != "悬疑剧" {
-		t.Fatalf("唯一包含命中应回填实际删除值: %+v", payload.Items[0])
+	result := forgetResult(t, out)
+	if result.Items[0].MatchedValue != "悬疑剧" {
+		t.Fatalf("唯一包含命中应回填实际删除值: %+v", result.Items[0])
 	}
-	if !payload.Items[1].Ambiguous || payload.Items[1].Deleted != 0 {
-		t.Fatalf("多命中项应标记 ambiguous 且不删除: %+v", payload.Items[1])
+	if !result.Items[1].Ambiguous || result.Items[1].Deleted != 0 {
+		t.Fatalf("多命中项应标记 ambiguous 且不删除: %+v", result.Items[1])
 	}
-	if payload.Items[2].Reason != memory.PreferenceForgetReasonInvalidSlot {
-		t.Fatalf("非法槽位项应标记原因: %+v", payload.Items[2])
+	if result.Items[2].Reason != memory.PreferenceForgetReasonInvalidSlot {
+		t.Fatalf("非法槽位项应标记原因: %+v", result.Items[2])
 	}
 }
 
@@ -149,9 +149,9 @@ func TestForgetPreference_Truncated(t *testing.T) {
 	if manager.calls != 1 || len(manager.items) != maxPreferenceItems {
 		t.Fatalf("应只处理前 %d 条: items=%d", maxPreferenceItems, len(manager.items))
 	}
-	payload := forgetPayload(t, out)
-	if !payload.Truncated || len(payload.Items) != maxPreferenceItems {
-		t.Fatalf("应标记截断且结果条数为上限: %+v", payload)
+	result := forgetResult(t, out)
+	if !result.Truncated || len(result.Items) != maxPreferenceItems {
+		t.Fatalf("应标记截断且结果条数为上限: %+v", result)
 	}
 }
 

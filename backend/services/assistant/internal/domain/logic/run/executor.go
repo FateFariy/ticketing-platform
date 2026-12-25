@@ -17,10 +17,8 @@ import (
 )
 
 const (
-	// ClaimTakenMessage 执行权被其他实例接管时的提示
-	ClaimTakenMessage = "执行权已被接管"
-	// RunFailedMessage 生成失败时对外暴露的提示
-	RunFailedMessage     = "本轮执行失败，请稍后重试"
+	ClaimTakenMessage    = "执行权已被接管"
+	FailedMessage        = "本轮执行失败，请稍后重试"
 	terminalWriteTimeout = 5 * time.Second // 收口写库的独立上下文超时
 )
 
@@ -87,6 +85,15 @@ func (s *runState) stepsOf() int32 {
 		return 0
 	}
 	return s.result.Steps
+}
+
+// fillTurn 把回答、节目卡快照、插入位置与执行轨迹填入轮次实体，并按卡片段收敛落库节目卡
+func (s *runState) fillTurn(answer string) {
+	s.turn.Answer = answer
+	s.turn.CardMarkers = s.collector.Markers()
+	s.turn.ProgramCards = s.collector.Cards()
+	s.turn.KeepMarkedCards()
+	s.turn.ExecutionTrace = s.collector.Trace()
 }
 
 // Execute 按 acquire → prepare → generate → finalize 执行一轮对话，本轮状态仅存在于局部 st
@@ -232,7 +239,10 @@ func (e *Executor) finalizeFinished(ctx context.Context, st *runState) {
 	}
 	e.writeTerminal(ctx, st.run, enum.RunStatusFinished, finalText, steps)
 	if st.run.Status == enum.RunStatusFinished {
-		e.updateTurnContent(ctx, st, finalText)
+		st.fillTurn(finalText)
+		if err := e.turnsRepo.UpdateTurnContent(ctx, st.turn); err != nil {
+			logx.Errorf("补写会话 %s 轮次 %s 助手回答失败: %v", st.turn.ConversationId, st.turn.TurnId, err)
+		}
 		e.workingMemory.Commit(ctx, st.run.ConversationId, st.session)
 	}
 }
@@ -328,16 +338,6 @@ func (e *Executor) insertTurn(st *runState, question string) (*entity.Conversati
 	return turn, nil
 }
 
-// updateTurnContent 成功收口补写助手回答、节目卡快照与插入位置，失败只记日志且不回改终态
-func (e *Executor) updateTurnContent(ctx context.Context, st *runState, answer string) {
-	st.turn.Answer = answer
-	st.turn.ProgramCards = st.collector.Cards()
-	st.turn.CardMarkers = st.collector.Markers()
-	if err := e.turnsRepo.UpdateTurnContent(ctx, st.turn); err != nil {
-		logx.Errorf("补写会话 %s 轮次 %s 助手回答失败: %v", st.turn.ConversationId, st.turn.TurnId, err)
-	}
-}
-
 // recallMemory 读取本轮记忆注入块；记忆关闭或读取失败时为空块
 func (e *Executor) recallMemory(st *runState) string {
 	if e.memory == nil {
@@ -356,7 +356,7 @@ func emitFrame(ctx context.Context, emit adapter.Emitter, ev vo.Event) {
 // emitTerminalByStatus 按实体终态发收口帧：error 用 RUN_ERROR，其余正常完成与取消用 RUN_FINISHED
 func emitTerminalByStatus(ctx context.Context, emit adapter.Emitter, run *entity.AgentRun) {
 	if run.Status == enum.RunStatusError {
-		emitFrame(ctx, emit, vo.NewRunError(RunFailedMessage))
+		emitFrame(ctx, emit, vo.NewRunError(FailedMessage))
 		return
 	}
 	emitFrame(ctx, emit, vo.NewRunFinished())
@@ -381,7 +381,6 @@ func (e *Executor) writeTerminal(ctx context.Context, run *entity.AgentRun, stat
 	if err = e.readStatus(ctx, run); err != nil {
 		logx.Errorf("读回轮次 %s 终态失败: %v", run.RunId, err)
 	}
-	return
 }
 
 // readStatus 失权/竞争时读回数据库状态并同步到内存实体

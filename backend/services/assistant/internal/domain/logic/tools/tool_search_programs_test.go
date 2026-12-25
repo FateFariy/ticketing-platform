@@ -220,7 +220,7 @@ func TestSearchPrograms_TrimsInputWhitespace(t *testing.T) {
 			if err != nil {
 				t.Fatalf("检索失败: %v", err)
 			}
-			wm := searchPayload(t, out).WorkingMemory
+			wm := searchResult(t, out).WorkingMemory
 			if wm == nil {
 				t.Fatalf("应产出工作记忆")
 			}
@@ -241,7 +241,7 @@ func TestSearchPrograms_NoAnchorStillSearches(t *testing.T) {
 	if len(query.queries) == 0 {
 		t.Fatalf("无锚点仍必须发起检索")
 	}
-	result := searchPayload(t, out)
+	result := searchResult(t, out)
 	if len(result.ProgramCards) == 0 || result.WorkingMemory == nil {
 		t.Fatalf("应产出节目卡与生效规格: %+v", result)
 	}
@@ -295,7 +295,7 @@ func TestSearchPrograms_RelaxationSteps(t *testing.T) {
 	if err != nil {
 		t.Fatalf("检索失败: %v", err)
 	}
-	result := searchPayload(t, out)
+	result := searchResult(t, out)
 	if len(result.ProgramCards) != 3 {
 		t.Fatalf("扩大后应返回 3 张节目卡: %+v", result.ProgramCards)
 	}
@@ -343,14 +343,14 @@ func TestSearchPrograms_UnparseableTimeDegrades(t *testing.T) {
 	if len(query.queries) == 0 {
 		t.Fatalf("解析失败仍必须发起检索")
 	}
-	got := searchPayload(t, out).DroppedConstraints
+	got := searchResult(t, out).DroppedConstraints
 	if len(got) != 1 || got[0] != enum.SlotTimePref {
-		t.Fatalf("事件视图应含 time_pref: %+v", got)
+		t.Fatalf("结果应含 time_pref: %+v", got)
 	}
 	if !strings.Contains(out.ModelView, "time_pref") {
 		t.Fatalf("模型视图应含 time_pref: %s", out.ModelView)
 	}
-	result := searchPayload(t, out)
+	result := searchResult(t, out)
 	if result.WorkingMemory == nil || result.WorkingMemory.Spec.DateFrom != "" || result.WorkingMemory.Spec.DateTo != "" {
 		t.Fatalf("丢弃的时间窗不得进入生效规格: %+v", result.WorkingMemory)
 	}
@@ -373,7 +373,7 @@ func TestSearchPrograms_DoublingRetry(t *testing.T) {
 	if len(query.queries) != 2 || query.queries[0].PageSize != 20 || query.queries[1].PageSize != 40 {
 		t.Fatalf("应翻倍重查一次，实际入参 %+v", query.queries)
 	}
-	result := searchPayload(t, out)
+	result := searchResult(t, out)
 	if len(result.ProgramCards) != 1 || result.ProgramCards[0].ProgramId != 1 {
 		t.Fatalf("重查命中未生效: %+v", result.ProgramCards)
 	}
@@ -396,7 +396,7 @@ func TestSearchPrograms_BelowThresholdDoublesAndReturns(t *testing.T) {
 	if len(query.queries) != 2 || query.queries[0].PageSize != 20 || query.queries[1].PageSize != 40 {
 		t.Fatalf("低于阈值应翻倍重查一次，实际入参 %+v", query.queries)
 	}
-	result := searchPayload(t, out)
+	result := searchResult(t, out)
 	if len(result.ProgramCards) != 2 {
 		t.Fatalf("无可用调节维度时应返回原结果: %+v", result)
 	}
@@ -424,7 +424,7 @@ func TestSearchPrograms_ViewSeparation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("检索失败: %v", err)
 	}
-	result := searchPayload(t, out)
+	result := searchResult(t, out)
 	if len(result.ProgramCards) != 5 {
 		t.Fatalf("事件侧应返回 5 张可见节目卡，实际 %d 条", len(result.ProgramCards))
 	}
@@ -436,9 +436,9 @@ func TestSearchPrograms_ViewSeparation(t *testing.T) {
 		t.Fatalf("事件侧排序解释应与节目卡同序: %d vs %d", len(result.RankReasons), len(result.ProgramCards))
 	}
 	if data, err := json.Marshal(result); err != nil {
-		t.Fatalf("事件载荷序列化失败: %v", err)
+		t.Fatalf("结果序列化失败: %v", err)
 	} else if strings.Contains(string(data), "filteredOut") {
-		t.Fatalf("事件载荷不应包含过滤明细: %s", data)
+		t.Fatalf("结果不应包含过滤明细: %s", data)
 	}
 	var view struct {
 		ProgramCards       []*vo.ModelProgramCard `json:"programCards"`
@@ -510,9 +510,9 @@ func TestBuildOutput_DualViews(t *testing.T) {
 			if err != nil {
 				t.Fatalf("构造双视图失败: %v", err)
 			}
-			event := searchPayload(t, out)
+			event := searchResult(t, out)
 			if len(event.ProgramCards) != 1 || len(event.RankReasons) != 1 {
-				t.Fatalf("事件视图应含 1 张节目卡与 1 条排序解释: %+v", event)
+				t.Fatalf("结果应含 1 张节目卡与 1 条排序解释: %+v", event)
 			}
 			eventCard := event.ProgramCards[0]
 			wantDeepLink := fmt.Sprintf("/programs/%d", eventCard.ProgramId)
@@ -612,7 +612,7 @@ func TestSearchPrograms_SimilarRecommend(t *testing.T) {
 	if err != nil {
 		t.Fatalf("相似推荐失败: %v", err)
 	}
-	result := searchPayload(t, out)
+	result := searchResult(t, out)
 	got := make([]int64, 0, len(result.ProgramCards))
 	for _, card := range result.ProgramCards {
 		got = append(got, card.ProgramId)
@@ -676,7 +676,7 @@ func TestSearchPrograms_RebatchUsesNormalFlowAndExcludesEveryStage(t *testing.T)
 	if err != nil {
 		t.Fatalf("换一批检索失败: %v", err)
 	}
-	result := searchPayload(t, out)
+	result := searchResult(t, out)
 	got := make([]int64, 0, len(result.ProgramCards))
 	for _, card := range result.ProgramCards {
 		got = append(got, card.ProgramId)
@@ -769,7 +769,7 @@ func TestSearchPrograms_ModeDefaultsAndThreshold(t *testing.T) {
 			if err != nil {
 				t.Fatalf("检索失败: %v", err)
 			}
-			result := searchPayload(t, out)
+			result := searchResult(t, out)
 			if got := len(result.ProgramCards); got != tt.wantCards {
 				t.Fatalf("返回条数不符: got %d want %d", got, tt.wantCards)
 			}
@@ -819,7 +819,7 @@ func TestSearchPrograms_MultipleCities(t *testing.T) {
 	if err != nil {
 		t.Fatalf("检索失败: %v", err)
 	}
-	wm := searchPayload(t, out).WorkingMemory
+	wm := searchResult(t, out).WorkingMemory
 	if wm == nil {
 		t.Fatalf("应产出工作记忆")
 	}
@@ -919,7 +919,7 @@ func TestSearchPrograms_WorkingMemorySession(t *testing.T) {
 				if err != nil {
 					t.Fatalf("第 %d 次检索失败: %v", i+1, err)
 				}
-				got := searchPayload(t, out).WorkingMemory.SearchedProgramIds
+				got := searchResult(t, out).WorkingMemory.SearchedProgramIds
 				if !slices.Equal(got, c.wantEvents[i]) {
 					t.Fatalf("第 %d 次事件侧累积 ID 不符: got %v want %v", i+1, got, c.wantEvents[i])
 				}

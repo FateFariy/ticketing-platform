@@ -23,8 +23,8 @@ type ForgetPreferenceInput struct {
 	Items []*ForgetPreferenceItem `json:"items" jsonschema_description:"待遗忘条目，一次调用可传多条，单次最多 10 条"`
 }
 
-// ForgetPreferenceOutput 模型可见视图：逐项删除结果与截断标记
-type ForgetPreferenceOutput struct {
+// ForgetPreferenceModelView 模型可见视图：逐项删除结果与截断标记
+type ForgetPreferenceModelView struct {
 	Items     []*vo.ForgetPreferenceItemResult `json:"items"`     // 与入参同序的逐项结果
 	Truncated bool                             `json:"truncated"` // 超出单次上限被丢弃
 }
@@ -34,7 +34,7 @@ type ForgetPreferenceTool struct {
 	writer memory.PreferenceWriter
 }
 
-var _ Tool[ForgetPreferenceInput, ForgetPreferenceOutput] = (*ForgetPreferenceTool)(nil)
+var _ Tool[ForgetPreferenceInput, ForgetPreferenceModelView] = (*ForgetPreferenceTool)(nil)
 
 // NewForgetPreferenceTool 构造遗忘工具；缺失关键依赖属于装配期错误
 func NewForgetPreferenceTool(writer memory.PreferenceWriter) *ForgetPreferenceTool {
@@ -78,14 +78,14 @@ func (t *ForgetPreferenceTool) Invoke(ctx context.Context, in *ForgetPreferenceI
 			Reason:       result.Reason,
 		}
 	}
-	payload := &vo.ForgetPreferenceResult{
+	result := &vo.ForgetPreferenceResult{
 		ToolPayload: vo.ToolPayload{Tool: forgetPreferenceToolName},
 		Items:       utils.Map(results, mapper),
 		Truncated:   truncated,
 	}
-	view := &ForgetPreferenceOutput{
-		Items:     payload.Items,
-		Truncated: payload.Truncated,
+	modelView := &ForgetPreferenceModelView{
+		Items:     result.Items,
+		Truncated: result.Truncated,
 	}
-	return NewToolOutputWithModel(view, payload)
+	return NewToolOutputWithModel(modelView, result)
 }

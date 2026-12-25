@@ -92,7 +92,7 @@ func TestGetProgramDetail(t *testing.T) {
 				if client.gotId != 9001 {
 					t.Fatalf("应把节目 ID 原样下发端口，实际 %d", client.gotId)
 				}
-				var view ProgramDetailOutput
+				var view ProgramDetailModelView
 				if err := json.Unmarshal([]byte(out.ModelView), &view); err != nil {
 					t.Fatalf("模型视图反序列化失败: %v", err)
 				}
@@ -133,10 +133,10 @@ func TestGetProgramDetail(t *testing.T) {
 				}
 				data, err := json.Marshal(out.Result)
 				if err != nil {
-					t.Fatalf("事件载荷序列化失败: %v", err)
+					t.Fatalf("结果序列化失败: %v", err)
 				}
 				if string(data) != `{"tool":"get_program_detail"}` {
-					t.Fatalf("事件载荷只应含工具名，实际 %s", data)
+					t.Fatalf("结果只应含工具名，实际 %s", data)
 				}
 			},
 		},

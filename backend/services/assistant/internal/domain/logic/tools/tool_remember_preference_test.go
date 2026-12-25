@@ -13,14 +13,14 @@ import (
 	"github.com/swiftbit/ticketing-platform/services/assistant/internal/domain/model/vo"
 )
 
-// rememberPayload 断言记忆写入工具结果载荷类型并返回具体载荷
-func rememberPayload(t *testing.T, out *ToolOutput) *vo.RememberPreferenceResult {
+// rememberResult 断言记忆写入工具结果类型并返回具体结果
+func rememberResult(t *testing.T, out *ToolOutput) *vo.RememberPreferenceResult {
 	t.Helper()
-	payload, ok := out.Result.(*vo.RememberPreferenceResult)
-	if !ok || payload == nil {
-		t.Fatalf("记忆写入结果载荷类型不符: %T", out.Result)
+	result, ok := out.Result.(*vo.RememberPreferenceResult)
+	if !ok || result == nil {
+		t.Fatalf("记忆写入结果类型不符: %T", out.Result)
 	}
-	return payload
+	return result
 }
 
 // rememberFakeManager 记忆写入端口替身：记录批量写入入参并返回逐项结果
@@ -79,12 +79,12 @@ func TestRememberPreference_BatchWritten(t *testing.T) {
 	if manager.drafts[2].Slot != enum.SlotGenreAvoid {
 		t.Fatalf("负向槽位内容不符: %+v", manager.drafts[2])
 	}
-	payload := rememberPayload(t, out)
-	if payload.Tool != rememberPreferenceToolName || payload.Truncated || len(payload.Items) != 3 {
-		t.Fatalf("结构化结果不符: %+v", payload)
+	result := rememberResult(t, out)
+	if result.Tool != rememberPreferenceToolName || result.Truncated || len(result.Items) != 3 {
+		t.Fatalf("结果不符: %+v", result)
 	}
-	if payload.Items[0].Slot != "genre_prefer" || payload.Items[0].Value != "悬疑" || !payload.Items[0].Written {
-		t.Fatalf("首条结果不符: %+v", payload.Items[0])
+	if result.Items[0].Slot != "genre_prefer" || result.Items[0].Value != "悬疑" || !result.Items[0].Written {
+		t.Fatalf("首条结果不符: %+v", result.Items[0])
 	}
 	if !strings.Contains(out.ModelView, `"written":true`) || !strings.Contains(out.ModelView, `"truncated":false`) {
 		t.Fatalf("模型视图不符: %s", out.ModelView)
@@ -108,15 +108,15 @@ func TestRememberPreference_PerItemFailure(t *testing.T) {
 	if err != nil {
 		t.Fatalf("逐项失败不应使工具整体报错: %v", err)
 	}
-	payload := rememberPayload(t, out)
-	if len(payload.Items) != 3 {
-		t.Fatalf("逐项结果条数不符: %d", len(payload.Items))
+	result := rememberResult(t, out)
+	if len(result.Items) != 3 {
+		t.Fatalf("逐项结果条数不符: %d", len(result.Items))
 	}
-	if payload.Items[1].Written || payload.Items[1].Reason != memory.PreferenceWriteReasonNotMatched {
-		t.Fatalf("未命中项结果不符: %+v", payload.Items[1])
+	if result.Items[1].Written || result.Items[1].Reason != memory.PreferenceWriteReasonNotMatched {
+		t.Fatalf("未命中项结果不符: %+v", result.Items[1])
 	}
-	if payload.Items[2].Written || payload.Items[2].Reason != memory.PreferenceWriteReasonInvalidSlot {
-		t.Fatalf("非法槽位项结果不符: %+v", payload.Items[2])
+	if result.Items[2].Written || result.Items[2].Reason != memory.PreferenceWriteReasonInvalidSlot {
+		t.Fatalf("非法槽位项结果不符: %+v", result.Items[2])
 	}
 	if !strings.Contains(out.ModelView, `"reason":"not_matched"`) {
 		t.Fatalf("模型视图应说明失败原因: %s", out.ModelView)
@@ -155,9 +155,9 @@ func TestRememberPreference_Truncated(t *testing.T) {
 	if manager.calls != 1 || len(manager.drafts) != maxPreferenceItems {
 		t.Fatalf("应只处理前 %d 条: drafts=%d", maxPreferenceItems, len(manager.drafts))
 	}
-	payload := rememberPayload(t, out)
-	if !payload.Truncated || len(payload.Items) != maxPreferenceItems {
-		t.Fatalf("应标记截断且结果条数为上限: %+v", payload)
+	result := rememberResult(t, out)
+	if !result.Truncated || len(result.Items) != maxPreferenceItems {
+		t.Fatalf("应标记截断且结果条数为上限: %+v", result)
 	}
 	if !strings.Contains(out.ModelView, `"truncated":true`) {
 		t.Fatalf("模型视图应标记截断: %s", out.ModelView)

@@ -14,17 +14,17 @@ type searchProgramsModelView struct {
 	Relaxation   *vo.Relaxation    `json:"relaxation"`
 }
 
-// searchPayload 断言检索工具结果载荷类型并返回具体载荷
-func searchPayload(t *testing.T, out *ToolOutput) *vo.SearchProgramsResult {
+// searchResult 断言检索工具结果类型并返回具体结果
+func searchResult(t *testing.T, out *ToolOutput) *vo.SearchProgramsResult {
 	t.Helper()
-	payload, ok := out.Result.(*vo.SearchProgramsResult)
-	if !ok || payload == nil {
-		t.Fatalf("检索工具结果载荷类型不符: %T", out.Result)
+	result, ok := out.Result.(*vo.SearchProgramsResult)
+	if !ok || result == nil {
+		t.Fatalf("检索工具结果类型不符: %T", out.Result)
 	}
-	return payload
+	return result
 }
 
-// TestNewToolOutputWithModel_Separation 断言模型视图不含 workingMemory/rankReasons，事件载荷保留
+// TestNewToolOutputWithModel_Separation 断言模型视图不含 workingMemory/rankReasons，结果保留
 func TestNewToolOutputWithModel_Separation(t *testing.T) {
 	result := &vo.SearchProgramsResult{
 		ToolPayload:   vo.ToolPayload{Tool: "search_programs"},
@@ -48,7 +48,7 @@ func TestNewToolOutputWithModel_Separation(t *testing.T) {
 		}
 	}
 	if !strings.Contains(out.ModelView, `"programId":"1"`) || out.Result != result {
-		t.Fatalf("模型视图应保留节目卡且事件视图保留完整载荷: %s", out.ModelView)
+		t.Fatalf("模型视图应保留节目卡且结果保留完整内容: %s", out.ModelView)
 	}
 	if !strings.Contains(out.ModelView, `"relaxation"`) || !strings.Contains(out.ModelView, `"cities":["上海","苏州"]`) {
 		t.Fatalf("模型视图应携带供给调节事实: %s", out.ModelView)

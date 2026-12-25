@@ -56,7 +56,7 @@ func TestSearchPrograms_MemoryFillEmpty(t *testing.T) {
 	if err != nil {
 		t.Fatalf("检索失败: %v", err)
 	}
-	result := searchPayload(t, out)
+	result := searchResult(t, out)
 	tag := findTag(result.WorkingMemory.Spec.Tags, enum.TagKindGenre, "悬疑", enum.TagPolarityInclude)
 	if tag == nil || tag.Source != enum.TagSourceMemory {
 		t.Fatalf("应在生效规格中补入记忆来源的类型标签: %+v", result.WorkingMemory.Spec.Tags)
@@ -78,7 +78,7 @@ func TestSearchPrograms_MemoryOverriddenByTurn(t *testing.T) {
 	if err != nil {
 		t.Fatalf("检索失败: %v", err)
 	}
-	result := searchPayload(t, out)
+	result := searchResult(t, out)
 	if tag := findTag(result.WorkingMemory.Spec.Tags, enum.TagKindGenre, "悬疑", enum.TagPolarityInclude); tag != nil {
 		t.Fatalf("本轮已显式给出类型时不应再补记忆值: %+v", result.WorkingMemory.Spec.Tags)
 	}
@@ -103,7 +103,7 @@ func TestSearchPrograms_MemoryAvoidFiltered(t *testing.T) {
 	if err != nil {
 		t.Fatalf("检索失败: %v", err)
 	}
-	result := searchPayload(t, out)
+	result := searchResult(t, out)
 	if len(result.ProgramCards) != 1 || result.ProgramCards[0].ProgramId != 2 {
 		t.Fatalf("记忆排除类型应被本地过滤: %+v", result.ProgramCards)
 	}
@@ -133,7 +133,7 @@ func TestSearchPrograms_MemoryArtistOnlyRanks(t *testing.T) {
 	if err != nil {
 		t.Fatalf("检索失败: %v", err)
 	}
-	result := searchPayload(t, out)
+	result := searchResult(t, out)
 	if tag := findTag(result.WorkingMemory.Spec.Tags, enum.TagKindArtist, "周深", enum.TagPolarityInclude); tag == nil || tag.Source != enum.TagSourceMemory {
 		t.Fatalf("艺人记忆偏好应保留在生效规格供排序消费: %+v", result.WorkingMemory.Spec.Tags)
 	}
@@ -171,7 +171,7 @@ func TestSearchPrograms_UnrestrictedKinds(t *testing.T) {
 		if err != nil {
 			t.Fatalf("检索失败: %v", err)
 		}
-		spec := searchPayload(t, out).WorkingMemory.Spec
+		spec := searchResult(t, out).WorkingMemory.Spec
 		if len(spec.Tags) != 0 {
 			t.Fatalf("不限维度不得补入记忆标签: %+v", spec.Tags)
 		}
@@ -188,7 +188,7 @@ func TestSearchPrograms_UnrestrictedKinds(t *testing.T) {
 		if err != nil {
 			t.Fatalf("检索失败: %v", err)
 		}
-		spec := searchPayload(t, out).WorkingMemory.Spec
+		spec := searchResult(t, out).WorkingMemory.Spec
 		if len(spec.Tags) != 2 || spec.Tags[0].Value != "话剧" ||
 			spec.Tags[0].Source != enum.TagSourceConversation ||
 			findTag(spec.Tags, enum.TagKindGenre, "悬疑", enum.TagPolarityInclude) != nil {
@@ -213,7 +213,7 @@ func TestSearchPrograms_MemoryDisabled(t *testing.T) {
 	if err != nil {
 		t.Fatalf("检索失败: %v", err)
 	}
-	result := searchPayload(t, out)
+	result := searchResult(t, out)
 	if len(result.WorkingMemory.Spec.Tags) != 0 {
 		t.Fatalf("记忆关闭时不应补入标签: %+v", result.WorkingMemory.Spec.Tags)
 	}

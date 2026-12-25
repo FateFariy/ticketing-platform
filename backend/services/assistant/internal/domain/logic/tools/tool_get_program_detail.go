@@ -32,8 +32,8 @@ type ProgramDetailCategory struct {
 	ShowTimeId int64           `json:"showTimeId,string"` // 所属场次 ID
 }
 
-// ProgramDetailOutput 模型可见视图：简介全文与场次、票档集合；集合为空时序列化为空数组
-type ProgramDetailOutput struct {
+// ProgramDetailModelView 模型可见视图：简介全文与场次、票档集合；集合为空时序列化为空数组
+type ProgramDetailModelView struct {
 	ProgramId     int64                    `json:"programId,string"` // 节目 ID
 	Title         string                   `json:"title"`            // 节目名
 	Description   string                   `json:"description"`      // 简介全文，不截断
@@ -52,7 +52,7 @@ type GetProgramDetailTool struct {
 	client adapter.ProgramQueryClient
 }
 
-var _ Tool[ProgramDetailInput, ProgramDetailOutput] = (*GetProgramDetailTool)(nil)
+var _ Tool[ProgramDetailInput, ProgramDetailModelView] = (*GetProgramDetailTool)(nil)
 
 // NewGetProgramDetailTool 构造详情工具；查询端口缺失属于装配期错误
 func NewGetProgramDetailTool(client adapter.ProgramQueryClient) *GetProgramDetailTool {
@@ -77,13 +77,13 @@ func (t *GetProgramDetailTool) Invoke(ctx context.Context, in *ProgramDetailInpu
 	if err != nil {
 		return nil, err
 	}
-	payload := &vo.ProgramDetailResult{ToolPayload: vo.ToolPayload{Tool: getProgramDetailToolName}}
-	return NewToolOutputWithModel(buildDetailView(hit), payload)
+	result := &vo.ProgramDetailResult{ToolPayload: vo.ToolPayload{Tool: getProgramDetailToolName}}
+	return NewToolOutputWithModel(buildDetailView(hit), result)
 }
 
 // buildDetailView 把详情命中投影为模型可见视图：简介原样保留，集合恒为非 nil 切片
-func buildDetailView(hit *vo.ProgramHit) *ProgramDetailOutput {
-	return &ProgramDetailOutput{
+func buildDetailView(hit *vo.ProgramHit) *ProgramDetailModelView {
+	return &ProgramDetailModelView{
 		ProgramId:     hit.ProgramId,
 		Title:         hit.Name,
 		Description:   hit.Description,

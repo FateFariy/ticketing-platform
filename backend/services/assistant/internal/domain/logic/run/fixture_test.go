@@ -171,6 +171,7 @@ func (f *fakeTurnRepo) UpdateTurnContent(_ context.Context, updated *entity.Conv
 			turn.Answer = updated.Answer
 			turn.ProgramCards = utils.CloneNonNil(updated.ProgramCards)
 			turn.CardMarkers = utils.CloneNonNil(updated.CardMarkers)
+			turn.ExecutionTrace = utils.CloneNonNil(updated.ExecutionTrace)
 			return nil
 		}
 	}

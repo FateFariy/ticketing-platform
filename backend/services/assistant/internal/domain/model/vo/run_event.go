@@ -12,6 +12,7 @@ const (
 	EventToolCallArgs       = "TOOL_CALL_ARGS"       // 工具入参增量
 	EventToolCallEnd        = "TOOL_CALL_END"        // 工具调用结束
 	EventToolCallResult     = "TOOL_CALL_RESULT"     // 工具调用结果
+	EventReasoningContent   = "REASONING_CONTENT"    // 模型思考内容增量
 	EventCustom             = "CUSTOM"               // 自定义事件帧
 )
 
@@ -133,16 +134,27 @@ func NewToolCallEnd(toolCallId string) *ToolCallEnd {
 	return &ToolCallEnd{eventBase: eventBase{Type: EventToolCallEnd}, ToolCallId: toolCallId}
 }
 
-// ToolCallResult 工具结果事件，content 为结构化载荷的 JSON 字符串
+// ToolCallResult 工具结果事件，content 为结构化结果的 JSON 字符串
 type ToolCallResult struct {
 	eventBase
 	ToolCallId string `json:"toolCallId"` // 工具调用标识
-	Content    string `json:"content"`    // 结构化载荷的 JSON 字符串
+	Content    string `json:"content"`    // 结构化结果的 JSON 字符串
 }
 
 // NewToolCallResult 构造工具结果事件
 func NewToolCallResult(toolCallId, content string) *ToolCallResult {
 	return &ToolCallResult{eventBase: eventBase{Type: EventToolCallResult}, ToolCallId: toolCallId, Content: content}
+}
+
+// ReasoningContent 思考内容增量事件，仅含 type 与 delta 两个字段
+type ReasoningContent struct {
+	eventBase
+	Delta string `json:"delta"` // 模型思考内容原始增量
+}
+
+// NewReasoningContent 构造思考内容增量事件
+func NewReasoningContent(delta string) *ReasoningContent {
+	return &ReasoningContent{eventBase: eventBase{Type: EventReasoningContent}, Delta: delta}
 }
 
 // ProgramCardMarkValue program.card 自定义事件载荷：programId 为十进制字符串

@@ -855,8 +855,8 @@ func TestAssistantRunFailed(t *testing.T) {
 
 	frames := f.emitter.snapshot()
 	last, ok := frames[len(frames)-1].(*vo.RunError)
-	if !ok || last.Type != vo.EventRunError || last.Message != run.RunFailedMessage {
-		t.Fatalf("末帧期望 RUN_ERROR(%s)，实际 %+v", run.RunFailedMessage, frames[len(frames)-1])
+	if !ok || last.Type != vo.EventRunError || last.Message != run.FailedMessage {
+		t.Fatalf("末帧期望 RUN_ERROR(%s)，实际 %+v", run.FailedMessage, frames[len(frames)-1])
 	}
 	if n := countFrames(frames, "RUN_FINISHED"); n != 0 {
 		t.Fatalf("错误路径不应发 RUN_FINISHED，实际 %d 个", n)

@@ -33,8 +33,8 @@ type SearchProgramsInput struct {
 	Mode              string     `json:"mode,omitempty" jsonschema:"enum=search,enum=similar" jsonschema_description:"检索模式：search 普通检索（默认），similar 相似推荐"`
 }
 
-// SearchProgramsOutput 模型可见视图：模型节目卡、供给调节事实与终答转述依据
-type SearchProgramsOutput struct {
+// SearchProgramsModelView 模型可见视图：模型节目卡、供给调节事实与终答转述依据
+type SearchProgramsModelView struct {
 	ProgramCards       []*vo.ModelProgramCard `json:"programCards,omitempty"`
 	Relaxation         *vo.Relaxation         `json:"relaxation"`                   // 本轮供给调节结果，未触发调节时 steps 为空数组
 	DroppedConstraints []enum.Slot            `json:"droppedConstraints,omitempty"` // 终答据此确定性转述被丢弃的约束
@@ -45,7 +45,7 @@ type SearchProgramsTool struct {
 	searcher search.ProgramSearcher
 }
 
-var _ Tool[SearchProgramsInput, SearchProgramsOutput] = (*SearchProgramsTool)(nil)
+var _ Tool[SearchProgramsInput, SearchProgramsModelView] = (*SearchProgramsTool)(nil)
 
 // NewSearchProgramsTool 构造检索工具；检索端口缺失属于装配期错误
 func NewSearchProgramsTool(searcher search.ProgramSearcher) *SearchProgramsTool {
@@ -105,12 +105,12 @@ func buildOutput(out *search.SearchOutput, session *adapter.WorkingMemorySession
 		Relaxation:         out.Relaxation,
 		DroppedConstraints: utils.NonNil(out.DroppedConstraints),
 	}
-	view := &SearchProgramsOutput{
+	modelView := &SearchProgramsModelView{
 		ProgramCards:       modelCards,
 		Relaxation:         out.Relaxation,
 		DroppedConstraints: out.DroppedConstraints,
 	}
-	return NewToolOutputWithModel(view, result)
+	return NewToolOutputWithModel(modelView, result)
 }
 
 // recordWorkingMemory 在构建最终展示节目卡后记录展示 ID 与持久化条件候选；

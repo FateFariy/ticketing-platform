@@ -111,6 +111,57 @@ func TestTextCollectorCardsAndMarkers(t *testing.T) {
 	}
 }
 
+// TestAssistantRunPersistsOnlyMarkedCards 成功收口按卡片段收敛落库节目卡；无标记时保留完整快照
+func TestAssistantRunPersistsOnlyMarkedCards(t *testing.T) {
+	const searchResult = `{"tool":"search_programs","programCards":[{"programId":"101","title":"甲"},{"programId":"102","title":"乙"}]}`
+	tests := []struct {
+		name    string
+		events  []vo.Event
+		wantIds []int64
+	}{
+		{
+			name: "仅落库标记命中的节目卡",
+			events: []vo.Event{
+				vo.NewToolCallResult("call-1", searchResult),
+				vo.NewCustomProgramCard("102"),
+			},
+			wantIds: []int64{102},
+		},
+		{
+			name: "无标记时保留全部节目卡",
+			events: []vo.Event{
+				vo.NewToolCallResult("call-1", searchResult),
+			},
+			wantIds: []int64{101, 102},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newRunFixture()
+			f.runner.text = "上海的话剧"
+			f.runner.events = tt.events
+			f.runner.result = &vo.RunResult{Steps: 1}
+			if err := f.newExecutor().Execute(context.Background(), f.emitter, 1001, "话剧"); err != nil {
+				t.Fatalf("运行返回错误: %v", err)
+			}
+			turns := f.turns.snapshot()
+			if len(turns) != 1 {
+				t.Fatalf("期望一轮问答，实际 %d 轮", len(turns))
+			}
+			cards := turns[0].ProgramCards
+			if len(cards) != len(tt.wantIds) {
+				t.Fatalf("落库节目卡数量不符: got %d, want %d (%+v)", len(cards), len(tt.wantIds), cards)
+			}
+			for i, want := range tt.wantIds {
+				if cards[i].ProgramId != want {
+					t.Fatalf("第 %d 张节目卡不符: got %d, want %d", i, cards[i].ProgramId, want)
+				}
+			}
+		})
+	}
+}
+
 // TestAssistantRunPersistsCardsAndMarkers 成功收口随回答一并落库节目卡快照与插入位置
 func TestAssistantRunPersistsCardsAndMarkers(t *testing.T) {
 	f := newRunFixture()
@@ -135,6 +186,54 @@ func TestAssistantRunPersistsCardsAndMarkers(t *testing.T) {
 	markers := turns[0].CardMarkers
 	if len(markers) != 1 || *markers[0] != (vo.CardMarker{ProgramId: "101", Offset: 5}) {
 		t.Fatalf("卡片段位置不符: %+v", markers)
+	}
+}
+
+// TestAssistantRunPersistsTraceOnlyOnSuccess 仅成功收口随回答补写执行轨迹，取消与失败不写轨迹
+func TestAssistantRunPersistsTraceOnlyOnSuccess(t *testing.T) {
+	wantTrace := []*vo.ExecutionTraceItem{
+		{Kind: vo.TraceKindReasoning, Text: "先想想"},
+		{Kind: vo.TraceKindTool, ToolCallId: "call-a", ToolName: "search_programs", Args: `{"q":"x"}`, Result: `{"tool":"search_programs"}`, Status: vo.TraceStatusDone},
+	}
+	cases := []struct {
+		name      string
+		genErr    error
+		wantTrace []*vo.ExecutionTraceItem
+	}{
+		{name: "成功收口写入完整轨迹", wantTrace: wantTrace},
+		{name: "取消收口不写轨迹", genErr: context.Canceled},
+		{name: "失败收口不写轨迹", genErr: errors.New("模型不可用")},
+	}
+	for _, tt := range cases {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newRunFixture()
+			f.runner.text = "回答"
+			f.runner.err = tt.genErr
+			f.runner.result = &vo.RunResult{Steps: 1}
+			f.runner.events = []vo.Event{
+				vo.NewReasoningContent("先想想"),
+				vo.NewToolCallStart("call-a", "search_programs"),
+				vo.NewToolCallArgs("call-a", `{"q":"x"}`),
+				vo.NewToolCallEnd("call-a"),
+				vo.NewToolCallResult("call-a", `{"tool":"search_programs"}`),
+			}
+			if err := f.newExecutor().Execute(context.Background(), f.emitter, 1001, "话剧"); err != nil {
+				t.Fatalf("运行返回错误: %v", err)
+			}
+			turns := f.turns.snapshot()
+			if len(turns) != 1 {
+				t.Fatalf("期望一轮问答，实际 %d 轮", len(turns))
+			}
+			got := turns[0].ExecutionTrace
+			if len(got) != len(tt.wantTrace) {
+				t.Fatalf("轨迹条数不符: got %d, want %d, trace=%+v", len(got), len(tt.wantTrace), got)
+			}
+			for i := range tt.wantTrace {
+				if *got[i] != *tt.wantTrace[i] {
+					t.Fatalf("第 %d 条轨迹不符: got %+v, want %+v", i, *got[i], *tt.wantTrace[i])
+				}
+			}
+		})
 	}
 }
 
