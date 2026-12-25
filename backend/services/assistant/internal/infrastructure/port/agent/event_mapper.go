@@ -57,6 +57,17 @@ func (m *eventMapper) TextDelta(ctx context.Context, delta string) error {
 	return m.flushPending(ctx, false)
 }
 
+// ReasoningDelta 下发思考内容增量帧：不进入文本消息状态机，也不计入 Text()
+func (m *eventMapper) ReasoningDelta(ctx context.Context, delta string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if delta == "" {
+		return nil
+	}
+	return m.emit.Emit(ctx, vo.NewReasoningContent(delta))
+}
+
 // emitText 写普通文本增量：首个非空增量前发 TEXT_MESSAGE_START，随后发 TEXT_MESSAGE_CONTENT 并累积干净文本
 func (m *eventMapper) emitText(ctx context.Context, text string) error {
 	if text == "" {

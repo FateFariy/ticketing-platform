@@ -391,11 +391,11 @@ func TestPreferenceMemoryEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatalf("模型调用 remember_preference 失败: %v", err)
 	}
-	rememberPayload := memoryE2ERememberPayload(t, remembered)
-	if rememberPayload.Truncated || len(rememberPayload.Items) != 3 {
-		t.Fatalf("批量写入应返回 3 项且未截断: %+v", rememberPayload)
+	rememberResult := memoryE2ERememberResult(t, remembered)
+	if rememberResult.Truncated || len(rememberResult.Items) != 3 {
+		t.Fatalf("批量写入应返回 3 项且未截断: %+v", rememberResult)
 	}
-	for _, item := range rememberPayload.Items {
+	for _, item := range rememberResult.Items {
 		if !item.Written || item.Reason != "" {
 			t.Fatalf("批量写入应逐项成功: %+v", item)
 		}
@@ -428,7 +428,7 @@ func TestPreferenceMemoryEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatalf("检索失败: %v", err)
 	}
-	tags := memoryE2ESearchPayload(t, out).WorkingMemory.Spec.Tags
+	tags := memoryE2ESearchResult(t, out).WorkingMemory.Spec.Tags
 	projected := manager.Tags(ctx, memoryE2EUserId)
 	for _, value := range []string{memoryE2EGenreMystery, memoryE2EGenreDrama} {
 		if !memoryE2EHasInclude(projected, enum.TagKindGenre, value) {
@@ -456,11 +456,11 @@ func TestPreferenceMemoryEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatalf("遗忘偏好失败: %v", err)
 	}
-	forgetPayload := memoryE2EForgetPayload(t, forgot)
-	if forgetPayload.Truncated || len(forgetPayload.Items) != 3 {
-		t.Fatalf("批量遗忘应返回 3 项且未截断: %+v", forgetPayload)
+	forgetResult := memoryE2EForgetResult(t, forgot)
+	if forgetResult.Truncated || len(forgetResult.Items) != 3 {
+		t.Fatalf("批量遗忘应返回 3 项且未截断: %+v", forgetResult)
 	}
-	for _, item := range forgetPayload.Items {
+	for _, item := range forgetResult.Items {
 		if item.Reason != "" || item.Deleted != 1 {
 			t.Fatalf("批量遗忘应逐项删除 1 条: %+v", item)
 		}
@@ -476,7 +476,7 @@ func TestPreferenceMemoryEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatalf("遗忘后检索失败: %v", err)
 	}
-	afterTags := memoryE2ESearchPayload(t, afterOut).WorkingMemory.Spec.Tags
+	afterTags := memoryE2ESearchResult(t, afterOut).WorkingMemory.Spec.Tags
 	for _, value := range []string{memoryE2EGenreMystery, memoryE2EGenreDrama} {
 		if memoryE2EHasInclude(afterTags, enum.TagKindGenre, value) {
 			t.Fatalf("遗忘后本轮不应再补入 %q: %+v", value, afterTags)
@@ -521,32 +521,32 @@ func memoryE2EHasMemoryExclude(tags []*vo.TagCondition, kind enum.TagKind, value
 	return false
 }
 
-// memoryE2ESearchPayload 断言检索工具结果载荷类型并返回具体载荷
-func memoryE2ESearchPayload(t *testing.T, out *tools.ToolOutput) *vo.SearchProgramsResult {
+// memoryE2ESearchResult 断言检索工具结果类型并返回具体结果
+func memoryE2ESearchResult(t *testing.T, out *tools.ToolOutput) *vo.SearchProgramsResult {
 	t.Helper()
-	payload, ok := out.Result.(*vo.SearchProgramsResult)
-	if !ok || payload == nil {
-		t.Fatalf("检索工具结果载荷类型不符: %T", out.Result)
+	result, ok := out.Result.(*vo.SearchProgramsResult)
+	if !ok || result == nil {
+		t.Fatalf("检索工具结果类型不符: %T", out.Result)
 	}
-	return payload
+	return result
 }
 
-// memoryE2ERememberPayload 断言记忆写入工具结果载荷类型并返回具体载荷
-func memoryE2ERememberPayload(t *testing.T, out *tools.ToolOutput) *vo.RememberPreferenceResult {
+// memoryE2ERememberResult 断言记忆写入工具结果类型并返回具体结果
+func memoryE2ERememberResult(t *testing.T, out *tools.ToolOutput) *vo.RememberPreferenceResult {
 	t.Helper()
-	payload, ok := out.Result.(*vo.RememberPreferenceResult)
-	if !ok || payload == nil {
-		t.Fatalf("记忆写入工具结果载荷类型不符: %T", out.Result)
+	result, ok := out.Result.(*vo.RememberPreferenceResult)
+	if !ok || result == nil {
+		t.Fatalf("记忆写入工具结果类型不符: %T", out.Result)
 	}
-	return payload
+	return result
 }
 
-// memoryE2EForgetPayload 断言遗忘工具结果载荷类型并返回具体载荷
-func memoryE2EForgetPayload(t *testing.T, out *tools.ToolOutput) *vo.ForgetPreferenceResult {
+// memoryE2EForgetResult 断言遗忘工具结果类型并返回具体结果
+func memoryE2EForgetResult(t *testing.T, out *tools.ToolOutput) *vo.ForgetPreferenceResult {
 	t.Helper()
-	payload, ok := out.Result.(*vo.ForgetPreferenceResult)
-	if !ok || payload == nil {
-		t.Fatalf("遗忘工具结果载荷类型不符: %T", out.Result)
+	result, ok := out.Result.(*vo.ForgetPreferenceResult)
+	if !ok || result == nil {
+		t.Fatalf("遗忘工具结果类型不符: %T", out.Result)
 	}
-	return payload
+	return result
 }

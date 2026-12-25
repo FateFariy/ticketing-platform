@@ -225,15 +225,15 @@ func newAgentRunner(c *config.Config, searchTool *tools.SearchProgramsTool,
 		return nil, fmt.Errorf("构造对话模型失败: %w", err)
 	}
 	opts := []common.Option{
-		agent.WithTools[tools.SearchProgramsInput, tools.SearchProgramsOutput](searchTool),
-		agent.WithTools[tools.ProgramDetailInput, tools.ProgramDetailOutput](detailTool),
+		agent.WithTools[tools.SearchProgramsInput, tools.SearchProgramsModelView](searchTool),
+		agent.WithTools[tools.ProgramDetailInput, tools.ProgramDetailModelView](detailTool),
 	}
 	if ports != nil {
 		if ports.Remember != nil {
-			opts = append(opts, agent.WithTools[tools.RememberPreferenceInput, tools.RememberPreferenceOutput](ports.Remember))
+			opts = append(opts, agent.WithTools[tools.RememberPreferenceInput, tools.RememberPreferenceModelView](ports.Remember))
 		}
 		if ports.Forget != nil {
-			opts = append(opts, agent.WithTools[tools.ForgetPreferenceInput, tools.ForgetPreferenceOutput](ports.Forget))
+			opts = append(opts, agent.WithTools[tools.ForgetPreferenceInput, tools.ForgetPreferenceModelView](ports.Forget))
 		}
 	}
 	runner, err := agent.NewEinoRunner(&agent.EinoRunnerConfig{

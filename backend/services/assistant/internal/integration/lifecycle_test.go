@@ -258,6 +258,7 @@ func (r *lifecycleTurnRepo) UpdateTurnContent(_ context.Context, updated *entity
 			turn.Answer = updated.Answer
 			turn.ProgramCards = utils.CloneNonNil(updated.ProgramCards)
 			turn.CardMarkers = utils.CloneNonNil(updated.CardMarkers)
+			turn.ExecutionTrace = utils.CloneNonNil(updated.ExecutionTrace)
 			return nil
 		}
 	}
@@ -755,11 +756,11 @@ func TestLifecycleFrameOrder(t *testing.T) {
 	}
 	var searched vo.SearchProgramsResult
 	if err := json.Unmarshal([]byte(toolResult.Content), &searched); err != nil {
-		t.Fatalf("TOOL_CALL_RESULT.content 应为载荷 JSON: %v", err)
+		t.Fatalf("TOOL_CALL_RESULT.content 应为结果 JSON: %v", err)
 	}
 	if searched.Tool != "lifecycle_stub" || len(searched.ProgramCards) != 1 ||
 		searched.ProgramCards[0].ProgramId != 1 || searched.ProgramCards[0].Title != "abc" {
-		t.Fatalf("工具结果载荷不符: %+v", searched)
+		t.Fatalf("工具结果不符: %+v", searched)
 	}
 	if names[resultIdx+1] != "TEXT_MESSAGE_CONTENT" {
 		t.Fatalf("TOOL_CALL_RESULT 之后应紧接文本增量，实际: %v", names)

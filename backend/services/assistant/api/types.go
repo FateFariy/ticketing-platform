@@ -1,6 +1,8 @@
 // Package api 定义 assistant 服务的 HTTP 协议层 DTO、handler 工厂与路由
 package api
 
+import "encoding/json"
+
 // RunReq 发起一轮对话请求，仅携带本轮用户提问文本，会话与运行标识由服务端生成
 type RunReq struct {
 	Message string `json:"message"`
@@ -39,12 +41,13 @@ type MessageSegmentItem struct {
 
 // MessagePairItem 会话中的一轮问答；answer 为空表示本轮未成功收口
 type MessagePairItem struct {
-	TurnId       string                `json:"turnId"`
-	Question     string                `json:"question"`
-	Answer       string                `json:"answer"`
-	CreatedAt    string                `json:"createdAt"`
-	ProgramCards []*ProgramCardItem    `json:"programCards"` // 当轮节目卡快照
-	Segments     []*MessageSegmentItem `json:"segments"`     // 文本与卡片段交错序列
+	TurnId         string                `json:"turnId"`
+	Question       string                `json:"question"`
+	Answer         string                `json:"answer"`
+	CreatedAt      string                `json:"createdAt"`
+	ProgramCards   []*ProgramCardItem    `json:"programCards"`   // 当轮节目卡快照
+	Segments       []*MessageSegmentItem `json:"segments"`       // 文本与卡片段交错序列
+	ExecutionTrace []json.RawMessage     `json:"executionTrace"` // 按发生顺序排列的完整执行轨迹，由领域层 vo.ExecutionTraceItem 序列化
 }
 
 // MessagesResp 轮次列表响应

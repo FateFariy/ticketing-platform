@@ -78,7 +78,7 @@ func emitToolCallResult(ctx context.Context, value vo.ToolResultPayload) {
 	}
 	content, err := json.Marshal(value)
 	if err != nil {
-		logx.Errorf("assistant 序列化 TOOL_CALL_RESULT 载荷失败，tool=%s, err=%v", value.ToolName(), err)
+		logx.Errorf("assistant 序列化 TOOL_CALL_RESULT 结果失败，tool=%s, err=%v", value.ToolName(), err)
 		return
 	}
 	ev := vo.NewToolCallResult(compose.GetToolCallID(ctx), string(content))

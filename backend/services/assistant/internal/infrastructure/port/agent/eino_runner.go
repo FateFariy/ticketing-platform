@@ -178,6 +178,9 @@ func (r *EinoRunner) consumeModelOutput(ctx context.Context, output *adk.Message
 			if chunk == nil {
 				continue
 			}
+			if err := mapper.ReasoningDelta(ctx, chunk.ReasoningContent); err != nil {
+				return err
+			}
 			if err := mapper.TextDelta(ctx, chunk.Content); err != nil {
 				return err
 			}
@@ -190,6 +193,9 @@ func (r *EinoRunner) consumeModelOutput(ctx context.Context, output *adk.Message
 	}
 	if output.Message == nil {
 		return nil
+	}
+	if err := mapper.ReasoningDelta(ctx, output.Message.ReasoningContent); err != nil {
+		return err
 	}
 	if err := mapper.TextDelta(ctx, output.Message.Content); err != nil {
 		return err

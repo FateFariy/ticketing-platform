@@ -41,9 +41,9 @@ func TestPreferenceNormalizeScenarios(t *testing.T) {
 	if err != nil {
 		t.Fatalf("批量写入失败: %v", err)
 	}
-	payload := memoryE2ERememberPayload(t, out)
-	if payload.Truncated || len(payload.Items) != 5 {
-		t.Fatalf("应返回 5 项且未截断: %+v", payload)
+	result := memoryE2ERememberResult(t, out)
+	if result.Truncated || len(result.Items) != 5 {
+		t.Fatalf("应返回 5 项且未截断: %+v", result)
 	}
 
 	wantItems := []struct {
@@ -57,14 +57,14 @@ func TestPreferenceNormalizeScenarios(t *testing.T) {
 		{value: "悬疑", reason: memory.PreferenceWriteReasonWriteFailed},
 	}
 	for i, want := range wantItems {
-		if payload.Items[i].Value != want.value || payload.Items[i].Reason != want.reason {
-			t.Fatalf("第 %d 项结果不符: %+v", i, payload.Items[i])
+		if result.Items[i].Value != want.value || result.Items[i].Reason != want.reason {
+			t.Fatalf("第 %d 项结果不符: %+v", i, result.Items[i])
 		}
-		if want.reason == "" && !payload.Items[i].Written {
-			t.Fatalf("第 %d 项应写入成功: %+v", i, payload.Items[i])
+		if want.reason == "" && !result.Items[i].Written {
+			t.Fatalf("第 %d 项应写入成功: %+v", i, result.Items[i])
 		}
-		if want.reason != "" && payload.Items[i].Written {
-			t.Fatalf("第 %d 项不应写入: %+v", i, payload.Items[i])
+		if want.reason != "" && result.Items[i].Written {
+			t.Fatalf("第 %d 项不应写入: %+v", i, result.Items[i])
 		}
 	}
 
@@ -132,12 +132,12 @@ func TestPreferenceNormalizeUnavailableKeepsOthers(t *testing.T) {
 	if err != nil {
 		t.Fatalf("批量写入失败: %v", err)
 	}
-	payload := memoryE2ERememberPayload(t, out)
-	if payload.Items[0].Reason != memory.PreferenceWriteReasonWriteFailed {
-		t.Fatalf("归一不可用应标记写入失败: %+v", payload.Items[0])
+	result := memoryE2ERememberResult(t, out)
+	if result.Items[0].Reason != memory.PreferenceWriteReasonWriteFailed {
+		t.Fatalf("归一不可用应标记写入失败: %+v", result.Items[0])
 	}
-	if !payload.Items[1].Written {
-		t.Fatalf("其他维度应照常写入: %+v", payload.Items[1])
+	if !result.Items[1].Written {
+		t.Fatalf("其他维度应照常写入: %+v", result.Items[1])
 	}
 	if got := repo.count(memoryE2EUserId); got != 1 {
 		t.Fatalf("应只写入 1 条，实际 %d", got)

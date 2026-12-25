@@ -77,7 +77,7 @@ type bridgeFakeInput struct {
 	Q string `json:"q"`
 }
 
-// bridgeFakeOutput 桥接工具结果载荷类型占位
+// bridgeFakeOutput 桥接工具结果类型占位
 type bridgeFakeOutput struct {
 	Text string `json:"text"`
 }
@@ -122,23 +122,23 @@ func bridgeSuccessOutput(toolName string) *tools.ToolOutput {
 	}
 }
 
-// bridgeFailureContent 失败载荷固定结构：只允许 tool 与 error 两个字段
+// bridgeFailureContent 失败结果固定结构：只允许 tool 与 error 两个字段
 type bridgeFailureContent struct {
 	Tool  string `json:"tool"`
 	Error string `json:"error"`
 }
 
-// bridgeDecodeFailure 严格反序列化失败载荷并断言只含 tool 与 error
+// bridgeDecodeFailure 严格反序列化失败结果并断言只含 tool 与 error
 func bridgeDecodeFailure(t *testing.T, content string) bridgeFailureContent {
 	t.Helper()
 	decoder := json.NewDecoder(strings.NewReader(content))
 	decoder.DisallowUnknownFields()
 	var failure bridgeFailureContent
 	if err := decoder.Decode(&failure); err != nil {
-		t.Fatalf("失败载荷只允许 tool 与 error: %v, content=%q", err, content)
+		t.Fatalf("失败结果只允许 tool 与 error: %v, content=%q", err, content)
 	}
 	if failure.Tool == "" || failure.Error == "" {
-		t.Fatalf("失败载荷缺少 tool 或 error: %q", content)
+		t.Fatalf("失败结果缺少 tool 或 error: %q", content)
 	}
 	return failure
 }
@@ -216,7 +216,7 @@ func TestBridgeToolInvoke(t *testing.T) {
 				}
 				failure := bridgeDecodeFailure(t, result.Content)
 				if failure.Tool != "search_program" || !strings.Contains(failure.Error, c.wantErrorContain) {
-					t.Fatalf("失败载荷字段不符: %+v", failure)
+					t.Fatalf("失败结果字段不符: %+v", failure)
 				}
 				return
 			}
@@ -225,10 +225,10 @@ func TestBridgeToolInvoke(t *testing.T) {
 			}
 			var success vo.SearchProgramsResult
 			if err := json.Unmarshal([]byte(result.Content), &success); err != nil {
-				t.Fatalf("成功载荷反序列化失败: %v, content=%q", err, result.Content)
+				t.Fatalf("成功结果反序列化失败: %v, content=%q", err, result.Content)
 			}
 			if success.ToolName() != "search_program" {
-				t.Fatalf("成功载荷 tool 字段不符: %q", success.ToolName())
+				t.Fatalf("成功结果 tool 字段不符: %q", success.ToolName())
 			}
 			if success.ProgramCards == nil {
 				t.Fatal("成功帧必须下发 programCards 而非 null")
@@ -254,11 +254,11 @@ func (w *bridgeMemoryWriter) Forget(_ context.Context, _ int64, _ []*memory.Pref
 	return nil, w.err
 }
 
-// TestBridgeMemoryToolWholeCallFailure 断言记忆工具整调用失败经桥接层降级为 [error] 文本与失败载荷帧
+// TestBridgeMemoryToolWholeCallFailure 断言记忆工具整调用失败经桥接层降级为 [error] 文本与失败结果帧
 func TestBridgeMemoryToolWholeCallFailure(t *testing.T) {
 	wantErr := errors.New("读取用户偏好失败")
 	tool := tools.NewRememberPreferenceTool(&bridgeMemoryWriter{err: wantErr})
-	bridged, err := NewBridgeTool[tools.RememberPreferenceInput, tools.RememberPreferenceOutput](tool)
+	bridged, err := NewBridgeTool[tools.RememberPreferenceInput, tools.RememberPreferenceModelView](tool)
 	if err != nil {
 		t.Fatalf("构造桥接工具失败: %v", err)
 	}
@@ -280,7 +280,7 @@ func TestBridgeMemoryToolWholeCallFailure(t *testing.T) {
 	failure := bridgeDecodeFailure(t, result.Content)
 	wantTool := tool.Name()
 	if failure.Tool != wantTool || !strings.Contains(failure.Error, wantErr.Error()) {
-		t.Fatalf("失败载荷字段不符: got %+v, want tool=%s", failure, wantTool)
+		t.Fatalf("失败结果字段不符: got %+v, want tool=%s", failure, wantTool)
 	}
 }
 
@@ -416,7 +416,7 @@ func TestBridgeFrameGateOrder(t *testing.T) {
 	result := bridgeAssertResultFrame(t, recorder.snapshot()[2], ctx)
 	var success vo.SearchProgramsResult
 	if err := json.Unmarshal([]byte(result.Content), &success); err != nil {
-		t.Fatalf("工具结果帧载荷反序列化失败: %v, content=%q", err, result.Content)
+		t.Fatalf("工具结果帧反序列化失败: %v, content=%q", err, result.Content)
 	}
 	if success.ToolName() != "search_program" {
 		t.Fatalf("工具结果帧内容不符: %+v", success)
@@ -504,7 +504,7 @@ func TestBridgeFrameGateConcurrentCalls(t *testing.T) {
 		}
 		var success vo.SearchProgramsResult
 		if err := json.Unmarshal([]byte(result.Content), &success); err != nil {
-			t.Fatalf("工具结果载荷反序列化失败: %v, content=%q", err, result.Content)
+			t.Fatalf("工具结果反序列化失败: %v, content=%q", err, result.Content)
 		}
 		toolsSeen[success.ToolName()] = struct{}{}
 	}

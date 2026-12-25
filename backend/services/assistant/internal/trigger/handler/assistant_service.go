@@ -2,6 +2,7 @@ package handler
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"strconv"
 	"sync"
@@ -181,6 +182,10 @@ func toMessagePairItem(turn *entity.ConversationTurn) *api.MessagePairItem {
 		Answer:       turn.Answer,
 		CreatedAt:    utils.FormatDateTime(turn.CreatedAt),
 		ProgramCards: utils.Map(turn.ProgramCards, toProgramCardItem),
+		ExecutionTrace: utils.Map(turn.ExecutionTrace, func(item *vo.ExecutionTraceItem) json.RawMessage {
+			raw, _ := json.Marshal(item)
+			return raw
+		}),
 		Segments: utils.Map(turn.MessageSegments(), func(segment *vo.MessageSegment) *api.MessageSegmentItem {
 			return &api.MessageSegmentItem{
 				Type:      segment.Type,

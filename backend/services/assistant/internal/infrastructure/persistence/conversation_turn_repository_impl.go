@@ -35,6 +35,7 @@ func (r *ConversationTurnRepositoryImpl) InsertTurn(ctx context.Context, turn *e
 		Answer:         turn.Answer,
 		ProgramCards:   utils.NonNil(turn.ProgramCards),
 		CardMarkers:    utils.NonNil(turn.CardMarkers),
+		ExecutionTrace: utils.NonNil(turn.ExecutionTrace),
 	}
 	if err := r.DBWithContext(ctx).Create(&row).Error; err != nil {
 		return fmt.Errorf("写入会话 %s 轮次 %s: %w", turn.ConversationId, turn.TurnId, err)
@@ -42,15 +43,16 @@ func (r *ConversationTurnRepositoryImpl) InsertTurn(ctx context.Context, turn *e
 	return nil
 }
 
-// UpdateTurnContent 以轮次实体按轮次 ID 与会话 ID 一次补写助手回答、节目卡快照与插入位置
+// UpdateTurnContent 以轮次实体按轮次 ID 与会话 ID 一次补写助手回答、节目卡快照、插入位置与执行轨迹
 func (r *ConversationTurnRepositoryImpl) UpdateTurnContent(ctx context.Context, turn *entity.ConversationTurn) error {
 	err := r.DBWithContext(ctx).Model(&model.ConversationTurn{}).
 		Where("turn_id = ? AND conversation_id = ?", turn.TurnId, turn.ConversationId).
-		Select("answer", "program_cards", "card_markers").
+		Select("answer", "program_cards", "card_markers", "execution_trace").
 		Updates(&model.ConversationTurn{
-			Answer:       turn.Answer,
-			ProgramCards: turn.ProgramCards,
-			CardMarkers:  turn.CardMarkers,
+			Answer:         turn.Answer,
+			ProgramCards:   turn.ProgramCards,
+			CardMarkers:    turn.CardMarkers,
+			ExecutionTrace: utils.NonNil(turn.ExecutionTrace),
 		}).Error
 	if err != nil {
 		return fmt.Errorf("补写会话 %s 轮次 %s 回答: %w", turn.ConversationId, turn.TurnId, err)

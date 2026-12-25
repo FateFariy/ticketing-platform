@@ -328,7 +328,7 @@ func newProgramSearchRunnerWithModel(t *testing.T, chatModel model.BaseModel[*sc
 		Instruction: "系统提示",
 		MaxStep:     6,
 		NewId:       func() string { return "msg_program_search" },
-	}, agent.WithTools[tools.SearchProgramsInput, tools.SearchProgramsOutput](newProgramSearchTool(query, hotCities)))
+	}, agent.WithTools[tools.SearchProgramsInput, tools.SearchProgramsModelView](newProgramSearchTool(query, hotCities)))
 	if err != nil {
 		t.Fatalf("构造运行器失败: %v", err)
 	}
@@ -394,7 +394,7 @@ func newProgramSearchLogicFixture(t *testing.T) *programSearchLogicFixture {
 	return fixture
 }
 
-// TestProgramSearchRoundTripFrames 验证真实运行器 + 真实检索工具 + fake 端口下的单轮帧序与 TOOL_CALL_RESULT 载荷
+// TestProgramSearchRoundTripFrames 验证真实运行器 + 真实检索工具 + fake 端口下的单轮帧序与 TOOL_CALL_RESULT 结果
 func TestProgramSearchRoundTripFrames(t *testing.T) {
 	query := &programSearchFakeQuery{}
 	runner := newProgramSearchRunner(t, query, nil)
@@ -455,7 +455,7 @@ func TestProgramSearchRoundTripFrames(t *testing.T) {
 	}
 	var value vo.SearchProgramsResult
 	if err := json.Unmarshal([]byte(toolResult.Content), &value); err != nil {
-		t.Fatalf("TOOL_CALL_RESULT.content 应为载荷 JSON: %v", err)
+		t.Fatalf("TOOL_CALL_RESULT.content 应为结果 JSON: %v", err)
 	}
 	if value.Tool != programSearchToolName {
 		t.Fatalf("工具结果帧的工具名不符: %q", value.Tool)
@@ -514,13 +514,13 @@ func TestProgramSearchRoundTripFrames(t *testing.T) {
 	if err != nil {
 		t.Fatalf("构造模型视图的检索失败: %v", err)
 	}
-	var modelView tools.SearchProgramsOutput
+	var modelView tools.SearchProgramsModelView
 	if err := json.Unmarshal([]byte(viewOutput.ModelView), &modelView); err != nil {
 		t.Fatalf("模型视图反序列化失败: %v", err)
 	}
 	viewResult, ok := viewOutput.Result.(*vo.SearchProgramsResult)
 	if !ok || viewResult == nil {
-		t.Fatalf("工具结果载荷类型不符: %T", viewOutput.Result)
+		t.Fatalf("工具结果类型不符: %T", viewOutput.Result)
 	}
 	if len(modelView.ProgramCards) != len(viewResult.ProgramCards) {
 		t.Fatalf("两视图条数不一致：模型 %d 张，事件 %d 张", len(modelView.ProgramCards), len(viewResult.ProgramCards))
@@ -608,7 +608,7 @@ func TestProgramSearchNeighborCityRelaxation(t *testing.T) {
 	}
 	var value vo.SearchProgramsResult
 	if err := json.Unmarshal([]byte(toolResult.Content), &value); err != nil {
-		t.Fatalf("TOOL_CALL_RESULT.content 应为载荷 JSON: %v", err)
+		t.Fatalf("TOOL_CALL_RESULT.content 应为结果 JSON: %v", err)
 	}
 	if len(value.ProgramCards) != 1 || value.ProgramCards[0].City != "苏州" {
 		t.Fatalf("应返回热门城市节目，实际 %+v", value.ProgramCards)
@@ -714,7 +714,7 @@ func TestProgramSearchThresholdRelaxStops(t *testing.T) {
 	}
 	var value vo.SearchProgramsResult
 	if err := json.Unmarshal([]byte(toolResult.Content), &value); err != nil {
-		t.Fatalf("TOOL_CALL_RESULT.content 应为载荷 JSON: %v", err)
+		t.Fatalf("TOOL_CALL_RESULT.content 应为结果 JSON: %v", err)
 	}
 	if len(value.ProgramCards) != 3 {
 		t.Fatalf("扩大后达到阈值应返回 3 张节目卡，实际 %d 张", len(value.ProgramCards))
@@ -805,7 +805,7 @@ func TestProgramSearchFullRoundFrames(t *testing.T) {
 	}
 	var value vo.SearchProgramsResult
 	if err := json.Unmarshal([]byte(toolResult.Content), &value); err != nil {
-		t.Fatalf("TOOL_CALL_RESULT.content 应为载荷 JSON: %v", err)
+		t.Fatalf("TOOL_CALL_RESULT.content 应为结果 JSON: %v", err)
 	}
 	if value.Tool != programSearchToolName {
 		t.Fatalf("工具结果帧的工具名不符: %q", value.Tool)
@@ -1084,15 +1084,15 @@ func sendProgramSearchToolCall(writer *schema.StreamWriter[*schema.Message], id,
 // newProgramSearchChainRunner 装配检索、详情与记忆写入三个真实工具
 func newProgramSearchChainRunner(t *testing.T, query adapter.ProgramQueryClient, writer memory.PreferenceWriter) *agent.EinoRunner {
 	t.Helper()
-	searchBridged, err := agent.NewBridgeTool[tools.SearchProgramsInput, tools.SearchProgramsOutput](newProgramSearchTool(query, nil))
+	searchBridged, err := agent.NewBridgeTool[tools.SearchProgramsInput, tools.SearchProgramsModelView](newProgramSearchTool(query, nil))
 	if err != nil {
 		t.Fatalf("构造检索桥接工具失败: %v", err)
 	}
-	detailBridged, err := agent.NewBridgeTool[tools.ProgramDetailInput, tools.ProgramDetailOutput](tools.NewGetProgramDetailTool(query))
+	detailBridged, err := agent.NewBridgeTool[tools.ProgramDetailInput, tools.ProgramDetailModelView](tools.NewGetProgramDetailTool(query))
 	if err != nil {
 		t.Fatalf("构造详情桥接工具失败: %v", err)
 	}
-	rememberBridged, err := agent.NewBridgeTool[tools.RememberPreferenceInput, tools.RememberPreferenceOutput](
+	rememberBridged, err := agent.NewBridgeTool[tools.RememberPreferenceInput, tools.RememberPreferenceModelView](
 		tools.NewRememberPreferenceTool(writer))
 	if err != nil {
 		t.Fatalf("构造记忆桥接工具失败: %v", err)
@@ -1146,17 +1146,17 @@ func TestProgramSearchDetailAndMemoryToolChain(t *testing.T) {
 	}
 	var searchValue vo.SearchProgramsResult
 	if err := json.Unmarshal([]byte(results[0].Content), &searchValue); err != nil || searchValue.Tool != programSearchToolName {
-		t.Fatalf("检索结果载荷不符: err=%v value=%+v", err, searchValue)
+		t.Fatalf("检索结果不符: err=%v value=%+v", err, searchValue)
 	}
 	var detailValue vo.ProgramDetailResult
 	if err := json.Unmarshal([]byte(results[1].Content), &detailValue); err != nil || detailValue.Tool != "get_program_detail" {
-		t.Fatalf("详情结果载荷不符: err=%v value=%+v", err, detailValue)
+		t.Fatalf("详情结果不符: err=%v value=%+v", err, detailValue)
 	}
 	var rememberValue vo.RememberPreferenceResult
 	if err := json.Unmarshal([]byte(results[2].Content), &rememberValue); err != nil ||
 		rememberValue.Tool != "remember_preference" || len(rememberValue.Items) != 1 ||
 		!rememberValue.Items[0].Written || rememberValue.Items[0].Value != "话剧" {
-		t.Fatalf("记忆写入载荷不符: err=%v value=%+v", err, rememberValue)
+		t.Fatalf("记忆写入结果不符: err=%v value=%+v", err, rememberValue)
 	}
 
 	if textStartIdx := fixture.frames.indexOf("TEXT_MESSAGE_START"); textStartIdx <= resultIndexes[2] {

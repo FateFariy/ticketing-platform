@@ -28,7 +28,7 @@ func newFavoriteSignalSource(client pb.UserClient, programs adapter.ProgramQuery
 
 // Load 拉取收藏节目、补齐属性并归约；任一步失败返回 error，由加载器按该路不可用降级
 func (c *favoriteSource) Load(ctx context.Context, userId int64) (*vo.FavoriteSignals, error) {
-	resp, err := c.client.ListWishlist(ctx, &pb.ListWishlistReq{UserId: userId, Limit: int32(c.limit)})
+	resp, err := c.client.ListFavorite(ctx, &pb.ListFavoriteReq{UserId: userId, Limit: int32(c.limit)})
 	if err != nil {
 		return nil, common.ErrUnavailable.Wrap(err)
 	}

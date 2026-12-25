@@ -17,8 +17,8 @@ import (
 
 // fakeUserClient 手写的 user 客户端替身
 type fakeUserClient struct {
-	req  *pb.ListWishlistReq
-	resp *pb.ListWishlistResp
+	req  *pb.ListFavoriteReq
+	resp *pb.ListFavoriteResp
 	err  error
 }
 
@@ -28,9 +28,13 @@ func (f *fakeUserClient) VerifyTicketUser(context.Context, *pb.VerifyTicketUserR
 	return nil, nil
 }
 
-func (f *fakeUserClient) ListWishlist(_ context.Context, in *pb.ListWishlistReq, _ ...grpc.CallOption) (*pb.ListWishlistResp, error) {
+func (f *fakeUserClient) ListFavorite(_ context.Context, in *pb.ListFavoriteReq, _ ...grpc.CallOption) (*pb.ListFavoriteResp, error) {
 	f.req = in
 	return f.resp, f.err
+}
+
+func (f *fakeUserClient) IsFavorite(context.Context, *pb.IsFavoriteReq, ...grpc.CallOption) (*pb.IsFavoriteResp, error) {
+	return nil, nil
 }
 
 // favoriteTestProgramClient 构造一条上架与一条未上架的节目属性响应
@@ -45,7 +49,7 @@ func favoriteTestProgramClient() *fakeProgramClient {
 
 // TestFavoriteSignalSourceMapping 断言首屏条数入参、节目 ID 去重、属性补齐与未上架剔除
 func TestFavoriteSignalSourceMapping(t *testing.T) {
-	user := &fakeUserClient{resp: &pb.ListWishlistResp{ProgramIds: []int64{34, 35, 34, 36}}}
+	user := &fakeUserClient{resp: &pb.ListFavoriteResp{ProgramIds: []int64{34, 35, 34, 36}}}
 	programs := favoriteTestProgramClient()
 	source := newFavoriteSignalSource(user, NewProgramClient(programs), 2)
 
@@ -71,7 +75,7 @@ func TestFavoriteSignalSourceMapping(t *testing.T) {
 // TestFavoriteSignalSourceEmptyList 断言空清单直接返回可用空信号且不查节目属性
 func TestFavoriteSignalSourceEmptyList(t *testing.T) {
 	programs := &fakeProgramClient{}
-	signals, err := newFavoriteSignalSource(&fakeUserClient{resp: &pb.ListWishlistResp{}},
+	signals, err := newFavoriteSignalSource(&fakeUserClient{resp: &pb.ListFavoriteResp{}},
 		NewProgramClient(programs), 50).Load(context.Background(), 12)
 	if err != nil {
 		t.Fatalf("读取收藏清单失败: %v", err)
@@ -86,7 +90,7 @@ func TestFavoriteSignalSourceEmptyList(t *testing.T) {
 
 // TestFavoriteSignalSourceBizError 断言下游业务码原样透传
 func TestFavoriteSignalSourceBizError(t *testing.T) {
-	source := newFavoriteSignalSource(&fakeUserClient{resp: &pb.ListWishlistResp{Code: 4101, Msg: "用户不存在"}},
+	source := newFavoriteSignalSource(&fakeUserClient{resp: &pb.ListFavoriteResp{Code: 4101, Msg: "用户不存在"}},
 		NewProgramClient(&fakeProgramClient{}), 50)
 	_, err := source.Load(context.Background(), 12)
 	var bizErr *common.BizError
@@ -119,7 +123,7 @@ func TestFavoriteSignalSourceUnavailable(t *testing.T) {
 // TestFavoriteSignalSourceAttributeError 断言属性补齐失败按该路错误上抛
 func TestFavoriteSignalSourceAttributeError(t *testing.T) {
 	programs := &fakeProgramClient{listErr: errors.New("节目服务不可用")}
-	source := newFavoriteSignalSource(&fakeUserClient{resp: &pb.ListWishlistResp{ProgramIds: []int64{34}}},
+	source := newFavoriteSignalSource(&fakeUserClient{resp: &pb.ListFavoriteResp{ProgramIds: []int64{34}}},
 		NewProgramClient(programs), 50)
 	_, err := source.Load(context.Background(), 12)
 	if err == nil || !strings.Contains(err.Error(), "补齐收藏节目属性") {

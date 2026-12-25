@@ -5,12 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/cloudwego/eino/adk"
 	"github.com/cloudwego/eino/components/model"
 	"github.com/cloudwego/eino/components/tool"
 	"github.com/cloudwego/eino/schema"
@@ -294,17 +296,17 @@ func TestRunnerToolThenAnswer(t *testing.T) {
 		t.Fatalf("TOOL_CALL_RESULT 字段不符: %+v", toolResult)
 	}
 	if toolResult.Content == "" || !strings.Contains(toolResult.Content, `"tool":"runner_stub"`) {
-		t.Fatalf("TOOL_CALL_RESULT.content 应为载荷 JSON 字符串: %q", toolResult.Content)
+		t.Fatalf("TOOL_CALL_RESULT.content 应为结果 JSON 字符串: %q", toolResult.Content)
 	}
-	var payload vo.SearchProgramsResult
-	if err := json.Unmarshal([]byte(toolResult.Content), &payload); err != nil {
+	var searchResult vo.SearchProgramsResult
+	if err := json.Unmarshal([]byte(toolResult.Content), &searchResult); err != nil {
 		t.Fatalf("TOOL_CALL_RESULT.content 反序列化失败: %v, content=%q", err, toolResult.Content)
 	}
-	if payload.ToolName() != "runner_stub" {
-		t.Fatalf("工具结果载荷 tool 字段不符: %q", payload.ToolName())
+	if searchResult.ToolName() != "runner_stub" {
+		t.Fatalf("工具结果 tool 字段不符: %q", searchResult.ToolName())
 	}
-	if payload.ProgramCards == nil {
-		t.Fatal("工具结果载荷必须下发 programCards 而非 null")
+	if searchResult.ProgramCards == nil {
+		t.Fatal("工具结果必须下发 programCards 而非 null")
 	}
 }
 
@@ -703,6 +705,116 @@ func TestMessagesOf(t *testing.T) {
 					t.Fatalf("第 %d 条消息不符: got role=%q content=%q, want role=%q content=%q",
 						i, message.Role, message.Content, c.wantRoles[i], c.wantContents[i])
 				}
+			}
+		})
+	}
+}
+
+// TestRunnerConsumeModelOutputReasoning 覆盖流式与非流式分支下有/无思考增量的映射，验证思考不混入回答文本
+func TestRunnerConsumeModelOutputReasoning(t *testing.T) {
+	cases := []struct {
+		name           string
+		streaming      bool
+		reasonings     []string
+		contents       []string
+		wantReasonings []string
+		wantTextDeltas []string
+		wantText       string
+	}{
+		{
+			name:           "流式有思考增量与文本增量",
+			streaming:      true,
+			reasonings:     []string{"先分析", "再检索"},
+			contents:       []string{"回答", "正文"},
+			wantReasonings: []string{"先分析", "再检索"},
+			wantTextDeltas: []string{"回答", "正文"},
+			wantText:       "回答正文",
+		},
+		{
+			name:           "流式无思考增量不发思考帧",
+			streaming:      true,
+			reasonings:     []string{"", ""},
+			contents:       []string{"回答"},
+			wantTextDeltas: []string{"回答"},
+			wantText:       "回答",
+		},
+		{
+			name:           "非流式有思考内容与回答内容",
+			streaming:      false,
+			reasonings:     []string{"思考全文"},
+			contents:       []string{"最终回答"},
+			wantReasonings: []string{"思考全文"},
+			wantTextDeltas: []string{"最终回答"},
+			wantText:       "最终回答",
+		},
+		{
+			name:           "非流式无思考内容不发思考帧",
+			streaming:      false,
+			reasonings:     []string{""},
+			contents:       []string{"最终回答"},
+			wantTextDeltas: []string{"最终回答"},
+			wantText:       "最终回答",
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			ctx := context.Background()
+			emit := &runnerFakeEmitter{}
+			mapper := newEventMapper(emit, "msg_fixed")
+			var output *adk.MessageVariant
+			if c.streaming {
+				count := max(len(c.reasonings), len(c.contents))
+				chunks := make([]*schema.Message, 0, count)
+				for i := 0; i < count; i++ {
+					chunk := &schema.Message{Role: schema.Assistant}
+					if i < len(c.reasonings) {
+						chunk.ReasoningContent = c.reasonings[i]
+					}
+					if i < len(c.contents) {
+						chunk.Content = c.contents[i]
+					}
+					chunks = append(chunks, chunk)
+				}
+				output = &adk.MessageVariant{IsStreaming: true, MessageStream: schema.StreamReaderFromArray(chunks)}
+			} else {
+				output = &adk.MessageVariant{
+					Message: &schema.Message{
+						Role:             schema.Assistant,
+						ReasoningContent: c.reasonings[0],
+						Content:          c.contents[0],
+					},
+				}
+			}
+
+			runner := &EinoRunner{}
+			if err := runner.consumeModelOutput(ctx, output, mapper); err != nil {
+				t.Fatalf("消费模型输出失败: %v", err)
+			}
+			if err := mapper.Close(ctx); err != nil {
+				t.Fatalf("收尾映射器失败: %v", err)
+			}
+
+			var reasoningDeltas, textDeltas []string
+			for _, event := range emit.events() {
+				switch ev := event.(type) {
+				case *vo.ReasoningContent:
+					if ev.Type != vo.EventReasoningContent {
+						t.Fatalf("思考帧 type 不符: %q", ev.Type)
+					}
+					mapperAssertJSONKeys(t, ev, "type", "delta")
+					reasoningDeltas = append(reasoningDeltas, ev.Delta)
+				case *vo.TextMessageContent:
+					textDeltas = append(textDeltas, ev.Delta)
+				}
+			}
+			if !slices.Equal(reasoningDeltas, c.wantReasonings) {
+				t.Fatalf("思考增量帧不符: got %v, want %v", reasoningDeltas, c.wantReasonings)
+			}
+			if !slices.Equal(textDeltas, c.wantTextDeltas) {
+				t.Fatalf("文本增量帧不符: got %v, want %v", textDeltas, c.wantTextDeltas)
+			}
+			if mapper.Text() != c.wantText {
+				t.Fatalf("mapper.Text() 不应包含思考内容: got %q, want %q", mapper.Text(), c.wantText)
 			}
 		})
 	}
