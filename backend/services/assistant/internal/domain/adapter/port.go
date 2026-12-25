@@ -16,12 +16,6 @@ type AgentRunner interface {
 	AgentRun(ctx context.Context, in *vo.RunInput, emit Emitter) (*vo.RunResult, error)
 }
 
-// AbortSignal 本域跨实例中止信号
-type AbortSignal interface {
-	Publish(ctx context.Context, runId string) error
-	Subscribe(ctx context.Context, onAbort func(runId string)) error
-}
-
 // ProgramQueryClient 节目检索与批量取回端口，pb 翻译由适配层完成
 type ProgramQueryClient interface {
 	// SearchPrograms 按规格检索已上架节目，返回余量快照

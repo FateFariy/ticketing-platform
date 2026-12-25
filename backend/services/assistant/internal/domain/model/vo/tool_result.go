@@ -12,20 +12,20 @@ type ToolPayload struct {
 // ToolName 返回内嵌的工具名
 func (p ToolPayload) ToolName() string { return p.Tool }
 
-// ToolResultPayload 工具结果载荷：每个工具只声明本工具会产生的字段，随 tool.result 帧下发；
+// ToolResultPayload 工具结果载荷：每个工具只声明本工具会产生的字段，随 TOOL_CALL_RESULT 帧下发；
 // 模型上下文只接收工具的精简输出视图，不直接消费本载荷
 type ToolResultPayload interface {
 	// ToolName 返回工具名，与 value.tool 同源
 	ToolName() string
 }
 
-// SearchProgramsResult 检索工具的结果载荷：节目卡、放宽事实与生效条件
+// SearchProgramsResult 检索工具的结果载荷：节目卡、供给调节事实与生效条件
 type SearchProgramsResult struct {
 	ToolPayload
 	ProgramCards       []*ProgramCard `json:"programCards"`            // 节目卡，无命中时为空数组
 	WorkingMemory      *WorkingMemory `json:"workingMemory,omitempty"` // 本轮工作记忆
 	RankReasons        []*RankReason  `json:"rankReasons,omitempty"`   // 排序解释，与节目卡同序
-	Relaxation         *Relaxation    `json:"relaxation"`              // 本轮供给调节结果，未放宽时 steps 为空数组
+	Relaxation         *Relaxation    `json:"relaxation"`              // 本轮供给调节结果，未触发调节时 steps 为空数组
 	DroppedConstraints []enum.Slot    `json:"droppedConstraints"`      // 本轮被丢弃的约束槽位，无丢弃时为空数组
 }
 

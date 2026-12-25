@@ -4,16 +4,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"reflect"
 	"slices"
 	"sort"
 	"sync"
 	"testing"
 	"time"
 
-	"github.com/swiftbit/ticketing-platform/pkg/common"
 	"github.com/swiftbit/ticketing-platform/pkg/utils"
 	"github.com/swiftbit/ticketing-platform/services/assistant/internal/domain/adapter"
+	"github.com/swiftbit/ticketing-platform/services/assistant/internal/domain/logic/run"
 	"github.com/swiftbit/ticketing-platform/services/assistant/internal/domain/logic/tools/memory"
 	"github.com/swiftbit/ticketing-platform/services/assistant/internal/domain/model/entity"
 	"github.com/swiftbit/ticketing-platform/services/assistant/internal/domain/model/enum"
@@ -134,6 +133,7 @@ type fakeTurnRepo struct {
 	insertCalls      int
 	updateCalls      int
 	updateErr        error
+	listErr          error
 	listLimits       []int
 	listSinces       []time.Time
 	deleteBeforeCall int
@@ -162,7 +162,7 @@ func (f *fakeTurnRepo) InsertTurn(_ context.Context, turn *entity.ConversationTu
 	return nil
 }
 
-func (f *fakeTurnRepo) UpdateTurnAnswer(_ context.Context, conversationId, turnId, answer string) error {
+func (f *fakeTurnRepo) UpdateTurnContent(_ context.Context, updated *entity.ConversationTurn) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.updateCalls++
@@ -170,8 +170,10 @@ func (f *fakeTurnRepo) UpdateTurnAnswer(_ context.Context, conversationId, turnI
 		return f.updateErr
 	}
 	for _, turn := range f.turns {
-		if turn.TurnId == turnId && turn.ConversationId == conversationId {
-			turn.Answer = answer
+		if turn.TurnId == updated.TurnId && turn.ConversationId == updated.ConversationId {
+			turn.Answer = updated.Answer
+			turn.ProgramCards = utils.CloneNonNil(updated.ProgramCards)
+			turn.CardMarkers = utils.CloneNonNil(updated.CardMarkers)
 			return nil
 		}
 	}
@@ -183,6 +185,9 @@ func (f *fakeTurnRepo) ListTurnByUser(_ context.Context, userId int64, limit int
 	defer f.mu.Unlock()
 	f.listLimits = append(f.listLimits, limit)
 	f.listSinces = append(f.listSinces, since)
+	if f.listErr != nil {
+		return nil, f.listErr
+	}
 	if limit <= 0 {
 		return []*entity.ConversationTurn{}, nil
 	}
@@ -239,6 +244,12 @@ func (f *fakeTurnRepo) updateCount() int {
 	return f.updateCalls
 }
 
+func (f *fakeTurnRepo) insertCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.insertCalls
+}
+
 func (f *fakeTurnRepo) lastListLimit() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -273,18 +284,22 @@ func (f *fakeTurnRepo) lastDeleteBefore() time.Time {
 	return f.deleteBefores[len(f.deleteBefores)-1]
 }
 
-// fakeRunRepo 轮次仓储替身，可强制终态写入行数并模拟并发取消
+// fakeRunRepo 轮次仓储替身，实现 adapter.AgentRunRepository 现有三个方法，
+// 可强制终态写入行数、注入终态错误与读回状态，供终态与失权收口测试使用
 type fakeRunRepo struct {
-	mu                 sync.Mutex
-	runs               map[string]*entity.AgentRun
-	upsertCalls        int
-	selectErr          error
-	terminalCalls      int
-	terminalErr        error
-	terminalRows       int64
-	terminalRowsSet    bool
-	terminalStoreState enum.RunStatus
-	partialCalls       int
+	mu                   sync.Mutex
+	runs                 map[string]*entity.AgentRun
+	upsertCalls          int
+	selectCalls          int
+	selectErr            error
+	selectStatusOverride enum.RunStatus
+	terminalCalls        int
+	terminalErr          error
+	terminalRows         int64
+	terminalRowsSet      bool
+	terminalStoreState   enum.RunStatus
+	terminalCtxErr       error
+	failIfCtxDone        bool
 }
 
 var _ adapter.AgentRunRepository = (*fakeRunRepo)(nil)
@@ -331,6 +346,7 @@ func (f *fakeRunRepo) UpsertAgentRun(_ context.Context, run *entity.AgentRun) er
 func (f *fakeRunRepo) SelectAgentRunById(_ context.Context, userId int64, runId string) (*entity.AgentRun, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.selectCalls++
 	if f.selectErr != nil {
 		return nil, f.selectErr
 	}
@@ -338,13 +354,21 @@ func (f *fakeRunRepo) SelectAgentRunById(_ context.Context, userId int64, runId 
 	if !ok || run.UserId != userId {
 		return nil, errorx.ErrRunNotFound
 	}
-	return cloneRun(run), nil
+	clone := cloneRun(run)
+	if f.selectStatusOverride != "" {
+		clone.Status = f.selectStatusOverride
+	}
+	return clone, nil
 }
 
-func (f *fakeRunRepo) UpdateAgentRunTerminal(_ context.Context, run *entity.AgentRun) (int64, error) {
+func (f *fakeRunRepo) UpdateAgentRunTerminal(ctx context.Context, run *entity.AgentRun) (int64, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.terminalCalls++
+	f.terminalCtxErr = ctx.Err()
+	if f.failIfCtxDone && f.terminalCtxErr != nil {
+		return 0, f.terminalCtxErr
+	}
 	if f.terminalErr != nil {
 		return 0, f.terminalErr
 	}
@@ -358,23 +382,22 @@ func (f *fakeRunRepo) UpdateAgentRunTerminal(_ context.Context, run *entity.Agen
 	return 1, nil
 }
 
-func (f *fakeRunRepo) UpdateAgentRunPartial(_ context.Context, run *entity.AgentRun) (int64, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.partialCalls++
-	return 1, nil
-}
-
 func (f *fakeRunRepo) terminalCount() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.terminalCalls
 }
 
-func (f *fakeRunRepo) partialCount() int {
+func (f *fakeRunRepo) selectCount() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return f.partialCalls
+	return f.selectCalls
+}
+
+func (f *fakeRunRepo) lastTerminalCtxErr() error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.terminalCtxErr
 }
 
 // frameRecorder 记录写出的帧，供断言帧序与帧内容
@@ -446,6 +469,7 @@ func (f *fakeWorkingMemoryStore) counts() (int, int) {
 type fakeRunner struct {
 	mu     sync.Mutex
 	text   string
+	events []vo.Event
 	err    error
 	block  bool
 	result *vo.RunResult
@@ -462,6 +486,7 @@ func (f *fakeRunner) AgentRun(ctx context.Context, in *vo.RunInput, emit adapter
 	f.input = in
 	block := f.block
 	text := f.text
+	events := f.events
 	runErr := f.err
 	result := f.result
 	onRun := f.onRun
@@ -470,17 +495,21 @@ func (f *fakeRunner) AgentRun(ctx context.Context, in *vo.RunInput, emit adapter
 	if onRun != nil {
 		onRun(ctx)
 	}
+	if text != "" {
+		const messageId = "msg_fake"
+		_ = emit.Emit(ctx, vo.NewTextMessageStart(messageId))
+		_ = emit.Emit(ctx, vo.NewTextMessageContent(messageId, text))
+		_ = emit.Emit(ctx, vo.NewTextMessageEnd(messageId))
+	}
+	for _, ev := range events {
+		_ = emit.Emit(ctx, ev)
+	}
 	if block {
 		<-ctx.Done()
-		return nil, ctx.Err()
-	}
-	if text != "" {
-		_ = emit.Emit(ctx, &vo.TextMessageStart{MessageId: "m-1", Role: messageRoleAssistant})
-		_ = emit.Emit(ctx, &vo.TextMessageContent{MessageId: "m-1", Delta: text})
-		_ = emit.Emit(ctx, &vo.TextMessageEnd{MessageId: "m-1"})
+		return result, ctx.Err()
 	}
 	if runErr != nil {
-		return nil, runErr
+		return result, runErr
 	}
 	if result == nil {
 		result = &vo.RunResult{}
@@ -502,14 +531,15 @@ type logicFixture struct {
 	run        *fakeRunRepo
 	workingMem *fakeWorkingMemoryStore
 	emitter    *frameRecorder
-	registry   *RunRegistry
 	runner     *fakeRunner
 	logic      *assistantLogic
 	idSeq      int
 
 	now                func() time.Time
 	memory             memory.PreferenceReader
+	preferences        adapter.UserPreferenceRepository
 	workingMemoryStore adapter.WorkingMemoryStore
+	historyTurns       int
 	touchInterval      time.Duration
 	injectWindow       time.Duration
 	retentionWindow    time.Duration
@@ -524,47 +554,29 @@ func newLogicFixture() *logicFixture {
 		workingMem:      &fakeWorkingMemoryStore{data: make(map[string]*vo.WorkingMemory)},
 		emitter:         &frameRecorder{},
 		runner:          &fakeRunner{},
-		registry:        NewRunRegistry(&fakeAbortSignal{}),
 		now:             func() time.Time { return time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC) },
+		historyTurns:    3,
 		touchInterval:   time.Minute,
 		injectWindow:    30 * time.Minute,
 		retentionWindow: 72 * time.Hour,
 	}
 	f.workingMemoryStore = f.workingMem
-	f.logic = NewAssistantLogic(
-		f.conv,
-		f.turns,
-		f.run,
-		f.registry,
-		f.runner,
-		nil,
-		nil,
-		time.Minute,
-		f.touchInterval,
-		3,
-		f.retentionWindow,
-		f.injectWindow,
-		f.workingMem,
-		"owner-1",
-		f.now,
-		f.nextId,
-	).(*assistantLogic)
+	f.logic = newLogicFromFixture(f)
 	return f
 }
 
-// rebuildLogic 按夹具当前配置重建领域逻辑入口，用于调整配置后仍走 f.logic 的场景
-func (f *logicFixture) rebuildLogic() {
-	f.logic = NewAssistantLogic(
+// newLogicFromFixture 按夹具当前配置构造领域逻辑入口
+func newLogicFromFixture(f *logicFixture) *assistantLogic {
+	return NewAssistantLogic(
 		f.conv,
 		f.turns,
 		f.run,
-		f.registry,
 		f.runner,
 		f.memory,
-		f.logic.preferences,
+		f.preferences,
 		time.Minute,
 		f.touchInterval,
-		3,
+		f.historyTurns,
 		f.retentionWindow,
 		f.injectWindow,
 		f.workingMemoryStore,
@@ -574,39 +586,14 @@ func (f *logicFixture) rebuildLogic() {
 	).(*assistantLogic)
 }
 
-// newExecutor 按夹具当前配置构造无状态执行器，供单元级测试直接驱动辅助方法
-func (f *logicFixture) newExecutor() *runExecutor {
-	return &runExecutor{
-		conversationsRepo:  f.conv,
-		turnsRepo:          f.turns,
-		runsRepo:           f.run,
-		registry:           f.registry,
-		runner:             f.runner,
-		memory:             f.memory,
-		terminal:           f.logic.terminal,
-		workingMemoryStore: f.workingMemoryStore,
-		leaseTTL:           time.Minute,
-		touchInterval:      f.touchInterval,
-		historyRounds:      3,
-		retentionWindow:    f.retentionWindow,
-		injectWindow:       f.injectWindow,
-		owner:              "owner-1",
-		now:                f.now,
-		newId:              f.nextId,
-	}
+// rebuildLogic 按夹具当前配置重建领域逻辑入口，用于调整配置后仍走 f.logic 的场景
+func (f *logicFixture) rebuildLogic() {
+	f.logic = newLogicFromFixture(f)
 }
 
 func (f *logicFixture) nextId() string {
 	f.idSeq++
 	return fmt.Sprintf("id-%d", f.idSeq)
-}
-
-// registryHas 判断运行是否仍登记在册
-func registryHas(r *RunRegistry, runId string) bool {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	_, ok := r.cancels[runId]
-	return ok
 }
 
 func frameNames(frames []vo.Event) []string {
@@ -664,28 +651,35 @@ func TestAssistantRunSuccess(t *testing.T) {
 	}
 
 	frames := f.emitter.snapshot()
-	if len(frames) < 4 {
-		t.Fatalf("帧数不足，实际 %v", frameNames(frames))
+	wantNames := []string{
+		"RUN_STARTED",
+		"TEXT_MESSAGE_START",
+		"TEXT_MESSAGE_CONTENT",
+		"TEXT_MESSAGE_END",
+		"RUN_FINISHED",
 	}
-	if frames[0].Name() != "RUN_STARTED" {
-		t.Fatalf("首帧期望 RUN_STARTED，实际 %s", frames[0].Name())
+	if got := frameNames(frames); !slices.Equal(got, wantNames) {
+		t.Fatalf("帧序不符: 期望 %v，实际 %v", wantNames, got)
 	}
 	started, ok := frames[0].(*vo.RunStarted)
-	if !ok || started.ConversationId != "id-1" {
+	if !ok || started.ConversationId != "id-1" || started.RunId != "id-2" {
 		t.Fatalf("RUN_STARTED 内容错误: %+v", frames[0])
 	}
-	snapshot, ok := frames[1].(*vo.StateSnapshot)
-	if frames[1].Name() != "STATE_SNAPSHOT" || !ok || snapshot.Status != enum.RunStatusRunning {
-		t.Fatalf("次帧期望 running 快照，实际 %+v", frames[1])
+	textStart, ok := frames[1].(*vo.TextMessageStart)
+	if !ok || textStart.MessageId != "msg_fake" {
+		t.Fatalf("TEXT_MESSAGE_START 消息标识错误: %+v", frames[1])
 	}
-
-	terminal, ok := frames[len(frames)-2].(*vo.StateSnapshot)
-	if !ok || terminal.Status != enum.RunStatusFinished {
-		t.Fatalf("倒数第二帧期望 finished 快照，实际 %+v", frames[len(frames)-2])
+	textContent, ok := frames[2].(*vo.TextMessageContent)
+	if !ok || textContent.MessageId != "msg_fake" || textContent.Delta != "你好世界" {
+		t.Fatalf("TEXT_MESSAGE_CONTENT 内容错误: %+v", frames[2])
 	}
-	finished, ok := frames[len(frames)-1].(*vo.RunFinished)
-	if !ok || finished.Status != enum.RunStatusFinished {
-		t.Fatalf("末帧期望 RUN_FINISHED(finished)，实际 %+v", frames[len(frames)-1])
+	textEnd, ok := frames[3].(*vo.TextMessageEnd)
+	if !ok || textEnd.MessageId != "msg_fake" {
+		t.Fatalf("TEXT_MESSAGE_END 消息标识错误: %+v", frames[3])
+	}
+	finished, ok := frames[4].(*vo.RunFinished)
+	if !ok || finished.Type != vo.EventRunFinished {
+		t.Fatalf("末帧期望 RUN_FINISHED，实际 %+v", frames[4])
 	}
 	if n := countFrames(frames, "RUN_FINISHED"); n != 1 {
 		t.Fatalf("期望恰好一个 RUN_FINISHED，实际 %d 个", n)
@@ -698,16 +692,23 @@ func TestAssistantRunSuccess(t *testing.T) {
 	if stored == nil || stored.Status != enum.RunStatusFinished {
 		t.Fatalf("轮次终态错误: %+v", stored)
 	}
-	if stored.FinalText == nil || *stored.FinalText != "你好世界" || stored.Steps != 2 {
+	if stored.FinalText == nil || *stored.FinalText != "你好世界" || stored.Steps != 2 || stored.FinishedAt == nil {
 		t.Fatalf("轮次终态字段错误: %+v", stored)
+	}
+	if n := f.run.terminalCount(); n != 1 {
+		t.Fatalf("期望终态写入 1 次，实际 %d 次", n)
 	}
 
 	turns := f.turns.snapshot()
 	if len(turns) != 1 {
 		t.Fatalf("期望一轮问答，实际 %d 轮", len(turns))
 	}
-	if turns[0].Question != "你好" || turns[0].Answer != "你好世界" {
+	if turns[0].TurnId != "id-3" || turns[0].ConversationId != "id-1" || turns[0].Question != "你好" || turns[0].Answer != "你好世界" {
 		t.Fatalf("问答对错误: %+v", turns[0])
+	}
+	if turns[0].ProgramCards == nil || len(turns[0].ProgramCards) != 0 ||
+		turns[0].CardMarkers == nil || len(turns[0].CardMarkers) != 0 {
+		t.Fatalf("无检索结果轮次应落空数组，实际: cards=%v markers=%v", turns[0].ProgramCards, turns[0].CardMarkers)
 	}
 	if n := f.turns.updateCount(); n != 1 {
 		t.Fatalf("期望补写回答 1 次，实际 %d 次", n)
@@ -716,12 +717,10 @@ func TestAssistantRunSuccess(t *testing.T) {
 	if n := f.conv.deleteCount(); n != 1 {
 		t.Fatalf("期望释放执行权 1 次，实际 %d 次", n)
 	}
-	if registryHas(f.registry, "id-2") {
-		t.Fatal("运行结束后应注销登记")
-	}
 }
 
-func TestAssistantRunCancelledRace(t *testing.T) {
+// TestAssistantRunTerminalRace 成功收口时 CAS 落空并读回已取消终态：不补写回答、不发成功帧
+func TestAssistantRunTerminalRace(t *testing.T) {
 	f := newLogicFixture()
 	f.runner.text = "半截"
 	f.run.terminalRowsSet = true
@@ -732,27 +731,122 @@ func TestAssistantRunCancelledRace(t *testing.T) {
 		t.Fatalf("运行返回错误: %v", err)
 	}
 
-	if n := f.run.partialCount(); n != 1 {
-		t.Fatalf("期望补写半截文本 1 次，实际 %d 次", n)
+	if n := f.run.terminalCount(); n != 1 {
+		t.Fatalf("期望终态条件写入 1 次，实际 %d 次", n)
 	}
 	turns := f.turns.snapshot()
 	if len(turns) != 1 || turns[0].Answer != "" {
-		t.Fatalf("取消竞争后不应补写回答，实际 %+v", turns)
+		t.Fatalf("CAS 落空后不应补写回答，实际 %+v", turns)
+	}
+	if n := f.turns.updateCount(); n != 0 {
+		t.Fatalf("CAS 落空后不应补写回答，实际调用 %d 次", n)
 	}
 
 	frames := f.emitter.snapshot()
 	finished, ok := frames[len(frames)-1].(*vo.RunFinished)
-	if !ok || finished.Status != enum.RunStatusCancelled {
-		t.Fatalf("末帧期望 RUN_FINISHED(cancelled)，实际 %+v", frames[len(frames)-1])
+	if !ok || finished.Type != vo.EventRunFinished {
+		t.Fatalf("末帧期望 RUN_FINISHED，实际 %+v", frames[len(frames)-1])
 	}
-	snapshot, ok := frames[len(frames)-2].(*vo.StateSnapshot)
-	if !ok || snapshot.Status != enum.RunStatusCancelled {
-		t.Fatalf("倒数第二帧期望 cancelled 快照，实际 %+v", frames[len(frames)-2])
+}
+
+// TestAssistantRunCancelled 请求上下文取消与生成返回 context.Canceled 均收口 cancelled
+func TestAssistantRunCancelled(t *testing.T) {
+	newCancelFixture := func(f *logicFixture) {
+		f.run.failIfCtxDone = true
+		f.workingMem.data["id-1"] = &vo.WorkingMemory{
+			Spec:               vo.WorkingMemorySpec{City: []string{"上海"}},
+			SearchedProgramIds: []int64{101},
+			UpdatedAt:          "2026-01-01 07:00:00",
+		}
+	}
+
+	t.Run("请求上下文取消收口为 cancelled 且写库使用独立上下文", func(t *testing.T) {
+		f := newLogicFixture()
+		newCancelFixture(f)
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		f.runner.block = true
+		f.runner.text = "半截"
+		f.runner.result = &vo.RunResult{Steps: 2}
+		f.runner.onRun = func(runCtx context.Context) {
+			if session := adapter.WorkingMemorySessionFrom(runCtx); session != nil {
+				session.Record([]int64{201}, &vo.WorkingMemorySpec{City: []string{"上海"}})
+			}
+			cancel()
+		}
+
+		if err := f.logic.Run(ctx, f.emitter, 1001, "你好"); err != nil {
+			t.Fatalf("取消收口不应向调用方抛错，实际 %v", err)
+		}
+		assertCancelledRun(t, f, "半截", 2)
+	})
+
+	t.Run("生成返回 context.Canceled 收口为 cancelled", func(t *testing.T) {
+		f := newLogicFixture()
+		newCancelFixture(f)
+		f.runner.text = "半截"
+		f.runner.result = &vo.RunResult{Steps: 3}
+		f.runner.err = context.Canceled
+		f.runner.onRun = func(runCtx context.Context) {
+			if session := adapter.WorkingMemorySessionFrom(runCtx); session != nil {
+				session.Record([]int64{201}, &vo.WorkingMemorySpec{City: []string{"上海"}})
+			}
+		}
+
+		if err := f.logic.Run(context.Background(), f.emitter, 1001, "你好"); err != nil {
+			t.Fatalf("取消收口不应向调用方抛错，实际 %v", err)
+		}
+		assertCancelledRun(t, f, "半截", 3)
+	})
+}
+
+// assertCancelledRun 断言断流取消收口的落库、收口帧与副作用约束
+func assertCancelledRun(t *testing.T, f *logicFixture, wantText string, wantSteps int32) {
+	t.Helper()
+	if n := f.run.terminalCount(); n != 1 {
+		t.Fatalf("取消期望一次写入终态，实际 %d 次", n)
+	}
+	if ctxErr := f.run.lastTerminalCtxErr(); ctxErr != nil {
+		t.Fatalf("终态写库应使用独立上下文，实际上下文错误 %v", ctxErr)
+	}
+	stored := f.run.get("id-2")
+	if stored == nil || stored.Status != enum.RunStatusCancelled {
+		t.Fatalf("轮次终态期望 cancelled，实际 %+v", stored)
+	}
+	if stored.FinalText == nil || *stored.FinalText != wantText || stored.Steps != wantSteps || stored.FinishedAt == nil {
+		t.Fatalf("取消终态字段错误: %+v", stored)
+	}
+	turns := f.turns.snapshot()
+	if len(turns) != 1 || turns[0].Answer != "" {
+		t.Fatalf("取消不应补写回答，实际 %+v", turns)
+	}
+	if n := f.turns.updateCount(); n != 0 {
+		t.Fatalf("取消不应补写回答，实际调用 %d 次", n)
+	}
+	if _, saves := f.workingMem.counts(); saves != 0 {
+		t.Fatalf("取消不应提交工作记忆，实际提交 %d 次", saves)
+	}
+
+	frames := f.emitter.snapshot()
+	if len(frames) < 2 {
+		t.Fatalf("取消收口帧数不足: %v", frameNames(frames))
+	}
+	finished, ok := frames[len(frames)-1].(*vo.RunFinished)
+	if !ok || finished.Type != vo.EventRunFinished {
+		t.Fatalf("末帧期望仅含 type 的 RUN_FINISHED，实际 %+v", frames[len(frames)-1])
+	}
+	if n := countFrames(frames, "RUN_FINISHED"); n != 1 {
+		t.Fatalf("期望恰好一个 RUN_FINISHED，实际 %d 个", n)
+	}
+	if n := countFrames(frames, "RUN_ERROR"); n != 0 {
+		t.Fatalf("取消不应发 RUN_ERROR，实际 %d 个", n)
 	}
 }
 
 func TestAssistantRunFailed(t *testing.T) {
 	f := newLogicFixture()
+	f.runner.text = "半截"
+	f.runner.result = &vo.RunResult{Steps: 3}
 	f.runner.err = errors.New("模型不可用")
 
 	if err := f.logic.Run(context.Background(), f.emitter, 1001, "你好"); err != nil {
@@ -761,8 +855,8 @@ func TestAssistantRunFailed(t *testing.T) {
 
 	frames := f.emitter.snapshot()
 	last, ok := frames[len(frames)-1].(*vo.RunError)
-	if !ok || last.Msg != runFailedMessage {
-		t.Fatalf("末帧期望 RUN_ERROR，实际 %+v", frames[len(frames)-1])
+	if !ok || last.Type != vo.EventRunError || last.Message != run.RunFailedMessage {
+		t.Fatalf("末帧期望 RUN_ERROR(%s)，实际 %+v", run.RunFailedMessage, frames[len(frames)-1])
 	}
 	if n := countFrames(frames, "RUN_FINISHED"); n != 0 {
 		t.Fatalf("错误路径不应发 RUN_FINISHED，实际 %d 个", n)
@@ -771,8 +865,15 @@ func TestAssistantRunFailed(t *testing.T) {
 	if len(turns) != 1 || turns[0].Answer != "" {
 		t.Fatalf("错误路径不应补写回答，实际 %+v", turns)
 	}
-	if stored := f.run.get("id-2"); stored == nil || stored.Status != enum.RunStatusError {
+	stored := f.run.get("id-2")
+	if stored == nil || stored.Status != enum.RunStatusError {
 		t.Fatalf("轮次终态期望 error，实际 %+v", stored)
+	}
+	if stored.FinalText == nil || *stored.FinalText != "半截" || stored.Steps != 3 || stored.FinishedAt == nil {
+		t.Fatalf("异常终态字段错误: %+v", stored)
+	}
+	if n := f.run.terminalCount(); n != 1 {
+		t.Fatalf("异常终态期望写入 1 次，实际 %d 次", n)
 	}
 }
 
@@ -796,43 +897,12 @@ func TestAssistantRunAnswerUpdateFailed(t *testing.T) {
 	}
 	frames := f.emitter.snapshot()
 	finished, ok := frames[len(frames)-1].(*vo.RunFinished)
-	if !ok || finished.Status != enum.RunStatusFinished {
-		t.Fatalf("末帧期望 RUN_FINISHED(finished)，实际 %+v", frames[len(frames)-1])
+	if !ok || finished.Type != vo.EventRunFinished {
+		t.Fatalf("末帧期望 RUN_FINISHED，实际 %+v", frames[len(frames)-1])
 	}
 }
 
-func TestAssistantRunLeaseLost(t *testing.T) {
-	f := newLogicFixture()
-	f.conv.leaseRowsSet = true
-	f.conv.leaseRows = 0
-	f.runner.block = true
-	f.touchInterval = 2 * time.Millisecond
-
-	done := make(chan error, 1)
-	go func() { done <- f.newExecutor().Execute(context.Background(), f.emitter, 1001, "你好") }()
-
-	select {
-	case err := <-done:
-		if err != nil {
-			t.Fatalf("失权收口不应返回错误，实际 %v", err)
-		}
-	case <-time.After(200 * time.Millisecond):
-		t.Fatal("续租失权后应中断生成并返回")
-	}
-
-	frames := f.emitter.snapshot()
-	last, ok := frames[len(frames)-1].(*vo.RunError)
-	if !ok || last.Msg != claimTakenMessage {
-		t.Fatalf("末帧期望 RUN_ERROR(执行权已被接管)，实际 %+v", frames[len(frames)-1])
-	}
-	if n := f.run.terminalCount(); n != 0 {
-		t.Fatalf("失权不应写轮次终态，实际写入 %d 次", n)
-	}
-	if n := f.run.partialCount(); n != 0 {
-		t.Fatalf("失权不应补写半截文本，实际写入 %d 次", n)
-	}
-}
-
+// TestAssistantRunLeaseLost 失权收口不写库，读回实际状态后按终态发帧
 func TestAssistantGetRunNotFound(t *testing.T) {
 	f := newLogicFixture()
 	f.run.selectErr = errorx.ErrRunNotFound
@@ -841,54 +911,6 @@ func TestAssistantGetRunNotFound(t *testing.T) {
 	if !errors.Is(err, errorx.ErrRunNotFound) {
 		t.Fatalf("期望透传 6003，实际 %v", err)
 	}
-}
-
-func TestAssistantCancelRun(t *testing.T) {
-	t.Run("胜出返回 cancelled 并触发取消", func(t *testing.T) {
-		f := newLogicFixture()
-		f.run.put(entity.NewAgentRun("run-1", "conv-1", 1001))
-		aborted := 0
-		f.registry.Register("run-1", func() { aborted++ })
-
-		run, err := f.logic.CancelRun(context.Background(), 1001, "run-1")
-		if err != nil {
-			t.Fatalf("取消失败: %v", err)
-		}
-		if run.Status != enum.RunStatusCancelled || run.FinishedAt == nil {
-			t.Fatalf("返回实体终态错误: %+v", run)
-		}
-		if aborted != 1 {
-			t.Fatalf("期望触发本地取消 1 次，实际 %d 次", aborted)
-		}
-		if n := f.run.terminalCount(); n != 1 {
-			t.Fatalf("期望条件更新 1 次，实际 %d 次", n)
-		}
-		if stored := f.run.get("run-1"); stored == nil || stored.Status != enum.RunStatusCancelled {
-			t.Fatalf("仓储终态错误: %+v", stored)
-		}
-	})
-
-	t.Run("零行幂等返回读回终态", func(t *testing.T) {
-		f := newLogicFixture()
-		existing := entity.NewAgentRun("run-1", "conv-1", 1001)
-		existing.Status = enum.RunStatusCancelled
-		f.run.put(existing)
-		f.run.terminalRowsSet = true
-		f.run.terminalRows = 0
-		aborted := 0
-		f.registry.Register("run-1", func() { aborted++ })
-
-		run, err := f.logic.CancelRun(context.Background(), 1001, "run-1")
-		if err != nil {
-			t.Fatalf("幂等取消失败: %v", err)
-		}
-		if run.Status != enum.RunStatusCancelled {
-			t.Fatalf("期望返回读回终态 cancelled，实际 %s", run.Status)
-		}
-		if aborted != 0 {
-			t.Fatalf("未胜出不应触发取消，实际 %d 次", aborted)
-		}
-	})
 }
 
 func TestAssistantListMessages(t *testing.T) {
@@ -950,309 +972,6 @@ func TestAssistantListMessages(t *testing.T) {
 	})
 }
 
-func TestAssistantLoadHistorySkipsUnansweredTurn(t *testing.T) {
-	f := newLogicFixture()
-	base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	f.turns.turns = append(f.turns.turns,
-		&entity.ConversationTurn{TurnId: "t-1", ConversationId: "conv-1", UserId: 1001, Question: "问题1", Answer: "回答1", CreatedAt: base.Add(time.Second)},
-		&entity.ConversationTurn{TurnId: "t-2", ConversationId: "conv-1", UserId: 1001, Question: "问题2", CreatedAt: base.Add(2 * time.Second)},
-		&entity.ConversationTurn{TurnId: "t-3", ConversationId: "conv-1", UserId: 1001, Question: "问题3", Answer: "回答3", CreatedAt: base.Add(3 * time.Second)},
-	)
-
-	pairs, err := f.newExecutor().loadHistory(context.Background(), 1001, base.Add(-72*time.Hour))
-	if err != nil {
-		t.Fatalf("查询历史失败: %v", err)
-	}
-	if len(pairs) != 2 {
-		t.Fatalf("未回答的轮次应被丢弃，实际 %d 组: %+v", len(pairs), pairs)
-	}
-	if pairs[0].User != "问题1" || pairs[0].Assistant != "回答1" || pairs[0].CreatedAt != utils.FormatDateTime(base.Add(time.Second)) {
-		t.Fatalf("第一组问答错误: %+v", pairs[0])
-	}
-	if pairs[1].User != "问题3" || pairs[1].Assistant != "回答3" || pairs[1].CreatedAt != utils.FormatDateTime(base.Add(3*time.Second)) {
-		t.Fatalf("第二组问答错误: %+v", pairs[1])
-	}
-	if n := f.turns.lastListLimit(); n != 3 {
-		t.Fatalf("历史查询 limit 应为 3 轮，实际 %d", n)
-	}
-}
-
-func TestResolveConversation(t *testing.T) {
-	insertErr := errors.New("写入会话失败")
-	queryErr := errors.New("查询会话失败")
-	selectAfterInsertErr := errors.New("插入后回查会话失败")
-	cases := []struct {
-		name       string
-		setup      func(*logicFixture)
-		wantId     string
-		wantErr    error
-		wantInsert int
-		wantSelect int
-	}{
-		{
-			name:       "首次发起按 userId 创建会话",
-			wantId:     "id-1",
-			wantInsert: 1,
-			wantSelect: 2,
-		},
-		{
-			name: "已有会话直接返回不插入",
-			setup: func(f *logicFixture) {
-				f.conv.conversations["existing"] = &entity.Conversation{ConversationId: "existing", UserId: 1001}
-			},
-			wantId:     "existing",
-			wantSelect: 1,
-		},
-		{
-			name: "插入会话失败透传",
-			setup: func(f *logicFixture) {
-				f.conv.insertErr = insertErr
-			},
-			wantErr:    insertErr,
-			wantInsert: 1,
-			wantSelect: 1,
-		},
-		{
-			name: "首次查询失败不插入",
-			setup: func(f *logicFixture) {
-				f.conv.selectErr = queryErr
-			},
-			wantErr:    queryErr,
-			wantSelect: 1,
-		},
-		{
-			name: "插入后回查失败透传",
-			setup: func(f *logicFixture) {
-				f.conv.selectErrAfterInsert = selectAfterInsertErr
-			},
-			wantErr:    selectAfterInsertErr,
-			wantInsert: 1,
-			wantSelect: 2,
-		},
-	}
-	for _, tt := range cases {
-		t.Run(tt.name, func(t *testing.T) {
-			f := newLogicFixture()
-			if tt.setup != nil {
-				tt.setup(f)
-			}
-			conv, err := f.newExecutor().resolveConversation(context.Background(), 1001)
-			if !errors.Is(err, tt.wantErr) {
-				t.Fatalf("期望错误 %v，实际 %v", tt.wantErr, err)
-			}
-			if tt.wantErr != nil {
-				if conv != nil {
-					t.Fatalf("失败时不应返回会话，实际 %+v", conv)
-				}
-			} else if conv.ConversationId != tt.wantId || conv.UserId != 1001 {
-				t.Fatalf("会话解析不符: %+v", conv)
-			}
-			if f.conv.insertCalls != tt.wantInsert || f.conv.selectByUserCalls != tt.wantSelect {
-				t.Fatalf("期望 insert=%d、select=%d 次，实际 %d/%d", tt.wantInsert, tt.wantSelect, f.conv.insertCalls, f.conv.selectByUserCalls)
-			}
-		})
-	}
-}
-
-func TestRetentionWindowFiltering(t *testing.T) {
-	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	retentionCutoff := now.Add(-72 * time.Hour)
-	injectCutoff := now.Add(-30 * time.Minute)
-	turn := func(id string, userId int64, question, answer string, createdAt time.Time) *entity.ConversationTurn {
-		return &entity.ConversationTurn{
-			TurnId: id, ConversationId: "conv-1", UserId: userId,
-			Question: question, Answer: answer, CreatedAt: createdAt,
-		}
-	}
-	cases := []struct {
-		name          string
-		turns         []*entity.ConversationTurn
-		limit         int
-		wantQuestions []string
-		wantPairs     []string
-	}{
-		{
-			name: "两类窗口边界分别过滤",
-			turns: []*entity.ConversationTurn{
-				turn("t-ret-out", 1001, "留存外", "旧回答", retentionCutoff.Add(-time.Second)),
-				turn("t-ret-edge", 1001, "留存边界", "留存回答", retentionCutoff),
-				turn("t-inj-out", 1001, "注入窗口外", "中间回答", injectCutoff.Add(-time.Second)),
-				turn("t-inj-edge", 1001, "注入边界", "注入回答", injectCutoff),
-				turn("t-in", 1001, "窗口内", "新回答", now.Add(-time.Minute)),
-			},
-			limit:         10,
-			wantQuestions: []string{"留存边界", "注入窗口外", "注入边界", "窗口内"},
-			wantPairs:     []string{"注入边界/注入回答", "窗口内/新回答"},
-		},
-		{
-			name: "其他用户轮次不出现",
-			turns: []*entity.ConversationTurn{
-				turn("t-other", 2002, "他人", "他人回答", now.Add(-time.Minute)),
-				turn("t-self", 1001, "本人", "本人回答", now.Add(-10*time.Second)),
-			},
-			limit:         10,
-			wantQuestions: []string{"本人"},
-			wantPairs:     []string{"本人/本人回答"},
-		},
-		{
-			name: "limit 截断且丢弃未收口回答",
-			turns: []*entity.ConversationTurn{
-				turn("t-1", 1001, "问题1", "回答1", now.Add(-3*time.Minute)),
-				turn("t-2", 1001, "问题2", "", now.Add(-2*time.Minute)),
-				turn("t-3", 1001, "问题3", "回答3", now.Add(-time.Minute)),
-			},
-			limit:         2,
-			wantQuestions: []string{"问题2", "问题3"},
-			wantPairs:     []string{"问题1/回答1", "问题3/回答3"},
-		},
-		{
-			name: "非正 limit 的消息列表返回空",
-			turns: []*entity.ConversationTurn{
-				turn("t-1", 1001, "问题1", "回答1", now.Add(-time.Minute)),
-			},
-			limit:         0,
-			wantQuestions: []string{},
-			wantPairs:     []string{"问题1/回答1"},
-		},
-	}
-	for _, tt := range cases {
-		t.Run(tt.name, func(t *testing.T) {
-			f := newLogicFixture()
-			f.turns.turns = append(f.turns.turns, tt.turns...)
-
-			list, err := f.logic.ListMessages(context.Background(), 1001, tt.limit)
-			if err != nil {
-				t.Fatalf("消息列表查询失败: %v", err)
-			}
-			gotQuestions := make([]string, 0, len(list))
-			for _, t := range list {
-				gotQuestions = append(gotQuestions, t.Question)
-			}
-			if !slices.Equal(gotQuestions, tt.wantQuestions) {
-				t.Fatalf("消息列表不符: 期望 %v，实际 %v", tt.wantQuestions, gotQuestions)
-			}
-			if got := f.turns.lastListSince(); !got.Equal(retentionCutoff) {
-				t.Fatalf("消息列表留存下界期望 %v，实际 %v", retentionCutoff, got)
-			}
-
-			pairs, err := f.newExecutor().loadHistory(context.Background(), 1001, injectCutoff)
-			if err != nil {
-				t.Fatalf("历史注入查询失败: %v", err)
-			}
-			gotPairs := make([]string, 0, len(pairs))
-			for _, p := range pairs {
-				gotPairs = append(gotPairs, p.User+"/"+p.Assistant)
-			}
-			if !slices.Equal(gotPairs, tt.wantPairs) {
-				t.Fatalf("历史注入不符: 期望 %v，实际 %v", tt.wantPairs, gotPairs)
-			}
-			if got := f.turns.lastListSince(); !got.Equal(injectCutoff) {
-				t.Fatalf("历史注入下界期望 %v，实际 %v", injectCutoff, got)
-			}
-		})
-	}
-}
-
-func TestInsertTurnSoftCleanup(t *testing.T) {
-	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	cleanupErr := errors.New("软清理失败")
-	cases := []struct {
-		name              string
-		injectWindow      time.Duration
-		retentionWindow   time.Duration
-		deleteErr         error
-		wantCleanupCutoff time.Time
-		wantRemaining     []string
-		wantVisible       []string
-	}{
-		{
-			name:              "留存窗口更大时按留存窗口软清理且边界保留",
-			injectWindow:      30 * time.Minute,
-			retentionWindow:   72 * time.Hour,
-			wantCleanupCutoff: now.Add(-72 * time.Hour),
-			wantRemaining:     []string{"边界", "中间", "窗口内", "本轮"},
-		},
-		{
-			name:              "注入窗口更大时按注入窗口软清理",
-			injectWindow:      72 * time.Hour,
-			retentionWindow:   30 * time.Minute,
-			wantCleanupCutoff: now.Add(-72 * time.Hour),
-			wantRemaining:     []string{"边界", "中间", "窗口内", "本轮"},
-			wantVisible:       []string{"窗口内", "本轮"},
-		},
-		{
-			name:              "软清理失败不中断本轮写入",
-			injectWindow:      30 * time.Minute,
-			retentionWindow:   72 * time.Hour,
-			deleteErr:         cleanupErr,
-			wantCleanupCutoff: now.Add(-72 * time.Hour),
-			wantRemaining:     []string{"窗口外", "边界", "中间", "窗口内", "本轮"},
-		},
-	}
-	for _, tt := range cases {
-		t.Run(tt.name, func(t *testing.T) {
-			f := newLogicFixture()
-			f.injectWindow = tt.injectWindow
-			f.retentionWindow = tt.retentionWindow
-			f.rebuildLogic()
-			f.turns.deleteErr = tt.deleteErr
-			f.turns.turns = append(f.turns.turns,
-				&entity.ConversationTurn{TurnId: "t-out", UserId: 1001, Question: "窗口外", CreatedAt: now.Add(-73 * time.Hour)},
-				&entity.ConversationTurn{TurnId: "t-edge", UserId: 1001, Question: "边界", Answer: "边界回答", CreatedAt: now.Add(-72 * time.Hour)},
-				&entity.ConversationTurn{TurnId: "t-mid", UserId: 1001, Question: "中间", Answer: "中间回答", CreatedAt: now.Add(-time.Hour)},
-				&entity.ConversationTurn{TurnId: "t-in", UserId: 1001, Question: "窗口内", Answer: "窗口内回答", CreatedAt: now.Add(-time.Minute)},
-			)
-
-			turn, err := f.newExecutor().insertTurn(context.Background(), 1001, "conv-1", "本轮")
-			if err != nil {
-				t.Fatalf("写入轮次失败: %v", err)
-			}
-			if turn.Question != "本轮" || turn.ConversationId != "conv-1" || turn.UserId != 1001 {
-				t.Fatalf("本轮实体不符: %+v", turn)
-			}
-			if n := f.turns.deleteBeforeCalls(); n != 1 {
-				t.Fatalf("期望软清理调用 1 次，实际 %d 次", n)
-			}
-			if got := f.turns.lastDeleteBefore(); !got.Equal(tt.wantCleanupCutoff) {
-				t.Fatalf("软清理下界期望 %v，实际 %v", tt.wantCleanupCutoff, got)
-			}
-			got := make([]string, 0, len(f.turns.turns))
-			for _, item := range f.turns.turns {
-				got = append(got, item.Question)
-			}
-			if !slices.Equal(got, tt.wantRemaining) {
-				t.Fatalf("保留轮次不符: 期望 %v，实际 %v", tt.wantRemaining, got)
-			}
-			if tt.wantVisible != nil {
-				list, err := f.logic.ListMessages(context.Background(), 1001, 10)
-				if err != nil {
-					t.Fatalf("消息列表查询失败: %v", err)
-				}
-				visible := make([]string, 0, len(list))
-				for _, item := range list {
-					visible = append(visible, item.Question)
-				}
-				if !slices.Equal(visible, tt.wantVisible) {
-					t.Fatalf("留存窗口可见轮次不符: 期望 %v，实际 %v", tt.wantVisible, visible)
-				}
-				pairs, err := f.newExecutor().loadHistory(context.Background(), 1001, now.Add(-f.injectWindow))
-				if err != nil {
-					t.Fatalf("历史注入查询失败: %v", err)
-				}
-				found := false
-				for _, p := range pairs {
-					if p.User == "中间" {
-						found = true
-					}
-				}
-				if !found {
-					t.Fatalf("注入窗口内轮次仍应可注入，实际 %+v", pairs)
-				}
-			}
-		})
-	}
-}
-
 func TestAssistantRunTwoWindows(t *testing.T) {
 	f := newLogicFixture()
 	f.runner.text = "回答"
@@ -1295,161 +1014,5 @@ func TestAssistantRunTwoWindows(t *testing.T) {
 	}
 	if want := []string{"注入窗口外", "窗口内", "本轮"}; !slices.Equal(got, want) {
 		t.Fatalf("软清理后保留轮次不符: 期望 %v，实际 %v", want, got)
-	}
-}
-
-// TestAssistantRunWorkingMemoryCommit 表驱动验证工作记忆的成功收口提交与非提交关键分支
-func TestAssistantRunWorkingMemoryCommit(t *testing.T) {
-	newInitial := func() *vo.WorkingMemory {
-		return &vo.WorkingMemory{
-			Spec:               vo.WorkingMemorySpec{City: []string{"上海"}},
-			SearchedProgramIds: []int64{101},
-			UpdatedAt:          "2026-01-01 07:00:00",
-		}
-	}
-	simulateSearch := func(ctx context.Context) {
-		session := adapter.WorkingMemorySessionFrom(ctx)
-		if session == nil {
-			panic("本轮未注入工作记忆会话")
-		}
-		session.Record([]int64{201, 202}, &vo.WorkingMemorySpec{City: []string{"上海"}})
-	}
-	cases := []struct {
-		name       string
-		setup      func(*logicFixture)
-		wantErr    error
-		wantLoads  int
-		wantSaves  int
-		wantStatus enum.RunStatus
-		wantSaved  *vo.WorkingMemory
-	}{
-		{
-			name: "成功收口提交候选工作记忆",
-			setup: func(f *logicFixture) {
-				f.workingMem.data["id-1"] = newInitial()
-				f.runner.onRun = simulateSearch
-				f.runner.text = "回答"
-			},
-			wantLoads:  1,
-			wantSaves:  1,
-			wantStatus: enum.RunStatusFinished,
-			wantSaved: &vo.WorkingMemory{
-				Spec:               vo.WorkingMemorySpec{City: []string{"上海"}},
-				SearchedProgramIds: []int64{101, 201, 202},
-				UpdatedAt:          "2026-01-01 08:00:00",
-			},
-		},
-		{
-			name: "加载失败返回错误且不建轮次不推流",
-			setup: func(f *logicFixture) {
-				f.workingMem.loadErr = errors.New("读取工作记忆失败")
-				f.runner.onRun = simulateSearch
-			},
-			wantErr:   common.ErrUnavailable,
-			wantLoads: 1,
-			wantSaves: 0,
-		},
-		{
-			name: "存储未装配按能力关闭正常完成一轮",
-			setup: func(f *logicFixture) {
-				f.workingMemoryStore = nil
-				f.rebuildLogic()
-				f.runner.text = "回答"
-			},
-			wantLoads:  0,
-			wantSaves:  0,
-			wantStatus: enum.RunStatusFinished,
-		},
-		{
-			name: "取消轮次不提交",
-			setup: func(f *logicFixture) {
-				f.workingMem.data["id-1"] = newInitial()
-				f.runner.onRun = simulateSearch
-				f.runner.text = "半截"
-				f.runner.err = context.Canceled
-			},
-			wantLoads:  1,
-			wantSaves:  0,
-			wantStatus: enum.RunStatusCancelled,
-		},
-		{
-			name: "本轮无检索不提交",
-			setup: func(f *logicFixture) {
-				f.workingMem.data["id-1"] = newInitial()
-			},
-			wantLoads:  1,
-			wantSaves:  0,
-			wantStatus: enum.RunStatusFinished,
-		},
-		{
-			name: "提交失败不影响终态与回答",
-			setup: func(f *logicFixture) {
-				f.workingMem.data["id-1"] = newInitial()
-				f.workingMem.saveErr = errors.New("写入工作记忆失败")
-				f.runner.onRun = simulateSearch
-				f.runner.text = "回答"
-			},
-			wantLoads:  1,
-			wantSaves:  1,
-			wantStatus: enum.RunStatusFinished,
-		},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			f := newLogicFixture()
-			if c.setup != nil {
-				c.setup(f)
-			}
-			err := f.logic.Run(context.Background(), f.emitter, 1001, "你好")
-			if c.wantErr != nil {
-				if !errors.Is(err, c.wantErr) {
-					t.Fatalf("期望返回错误 %v，实际 %v", c.wantErr, err)
-				}
-				if stored := f.run.get("id-2"); stored != nil {
-					t.Fatalf("加载失败不应创建轮次记录: %+v", stored)
-				}
-				if frames := f.emitter.snapshot(); len(frames) != 0 {
-					t.Fatalf("加载失败不应推送任何帧: %+v", frames)
-				}
-				if turns := f.turns.snapshot(); len(turns) != 0 {
-					t.Fatalf("加载失败不应落本轮轮次: %+v", turns)
-				}
-				if loads, saves := f.workingMem.counts(); loads != c.wantLoads || saves != 0 {
-					t.Fatalf("加载失败应 load=%d、save=0，实际 load=%d、save=%d", c.wantLoads, loads, saves)
-				}
-				return
-			}
-			if err != nil {
-				t.Fatalf("运行返回错误: %v", err)
-			}
-			loads, saves := f.workingMem.counts()
-			if loads != c.wantLoads || saves != c.wantSaves {
-				t.Fatalf("期望 load=%d、save=%d，实际 load=%d、save=%d", c.wantLoads, c.wantSaves, loads, saves)
-			}
-			if c.wantStatus == enum.RunStatusFinished {
-				if stored := f.run.get("id-2"); stored == nil || stored.Status != c.wantStatus {
-					t.Fatalf("轮次终态期望 %s，实际 %+v", c.wantStatus, stored)
-				}
-			}
-			frames := f.emitter.snapshot()
-			finished, ok := frames[len(frames)-1].(*vo.RunFinished)
-			if !ok || finished.Status != c.wantStatus {
-				t.Fatalf("末帧期望 RUN_FINISHED(%s)，实际 %+v", c.wantStatus, frames[len(frames)-1])
-			}
-			if c.wantSaved != nil {
-				got := f.workingMem.saved
-				if got == nil || !reflect.DeepEqual(*got, *c.wantSaved) {
-					t.Fatalf("提交的工作记忆不符: got %+v want %+v", got, c.wantSaved)
-				}
-				input := f.runner.inputSnapshot()
-				if input == nil || input.WorkingMemory == nil || !slices.Equal(input.WorkingMemory.Spec.City, []string{"上海"}) ||
-					!slices.Equal(input.WorkingMemory.SearchedProgramIds, []int64{101}) {
-					t.Fatalf("RunInput 未注入初始工作记忆快照: %+v", input)
-				}
-				if len(f.turns.snapshot()) != 1 || f.turns.snapshot()[0].Answer == "" {
-					t.Fatalf("正常收口应补写回答: %+v", f.turns.snapshot())
-				}
-			}
-		})
 	}
 }

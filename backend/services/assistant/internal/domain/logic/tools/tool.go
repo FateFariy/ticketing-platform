@@ -25,7 +25,7 @@ type Tool[I any, O any] interface {
 // ToolOutput 工具双视图：ModelView 回灌模型，Result 结构化下发前端
 type ToolOutput struct {
 	ModelView string               `json:"modelView"` // 模型可见文本
-	Result    vo.ToolResultPayload `json:"result"`    // 结构化结果，随 tool.result 帧下发
+	Result    vo.ToolResultPayload `json:"result"`    // 结构化结果，随 TOOL_CALL_RESULT 帧下发
 }
 
 // NewToolOutput 由结构化结果派生模型可见文本，保证两份视图恒出一源

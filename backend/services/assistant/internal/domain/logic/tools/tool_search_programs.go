@@ -33,10 +33,10 @@ type SearchProgramsInput struct {
 	Mode              string     `json:"mode,omitempty" jsonschema:"enum=search,enum=similar" jsonschema_description:"检索模式：search 普通检索（默认），similar 相似推荐"`
 }
 
-// SearchProgramsOutput 模型可见视图：模型节目卡、放宽事实与终答转述依据
+// SearchProgramsOutput 模型可见视图：模型节目卡、供给调节事实与终答转述依据
 type SearchProgramsOutput struct {
 	ProgramCards       []*vo.ModelProgramCard `json:"programCards,omitempty"`
-	Relaxation         *vo.Relaxation         `json:"relaxation"`                   // 本轮供给调节结果，未放宽时 steps 为空数组
+	Relaxation         *vo.Relaxation         `json:"relaxation"`                   // 本轮供给调节结果，未触发调节时 steps 为空数组
 	DroppedConstraints []enum.Slot            `json:"droppedConstraints,omitempty"` // 终答据此确定性转述被丢弃的约束
 }
 
@@ -86,7 +86,7 @@ func (t *SearchProgramsTool) Invoke(ctx context.Context, in *SearchProgramsInput
 	return buildOutput(out, adapter.WorkingMemorySessionFrom(ctx), mode == search.ModeSimilar)
 }
 
-// buildOutput 构造双视图：由同一批命中投影事件卡与模型卡，事件侧携带工作记忆与排序解释，模型侧只投影模型节目卡、放宽事实与终答转述依据；
+// buildOutput 构造双视图：由同一批命中投影事件卡与模型卡，事件侧携带工作记忆与排序解释，模型侧只投影模型节目卡、供给调节事实与终答转述依据；
 // 最终展示卡确定后把展示 ID 与条件候选记入本轮会话，并把事件侧 searchedProgramIds 更新为会话累积列表
 func buildOutput(out *search.SearchOutput, session *adapter.WorkingMemorySession, similar bool) (*ToolOutput, error) {
 	eventCards := make([]*vo.ProgramCard, 0, len(out.Hits))

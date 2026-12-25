@@ -15,9 +15,6 @@ type AssistantLogic interface {
 	// GetRun 按归属查询轮次运行态
 	GetRun(ctx context.Context, userId int64, runId string) (*entity.AgentRun, error)
 
-	// CancelRun 取消运行中的轮次，幂等返回终态
-	CancelRun(ctx context.Context, userId int64, runId string) (*entity.AgentRun, error)
-
 	// ListMessages 按身份上下文列出当前用户会话最近轮次问答对，按创建时间升序返回
 	ListMessages(ctx context.Context, userId int64, limit int) ([]*entity.ConversationTurn, error)
 

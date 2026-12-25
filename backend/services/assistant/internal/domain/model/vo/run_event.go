@@ -1,113 +1,167 @@
-// Package vo 定义 assistant 领域值对象：按轮事件、模型入参与工具结果视图
 package vo
 
-import (
-	"github.com/swiftbit/ticketing-platform/services/assistant/internal/domain/model/enum"
+// 事件类型常量，与官方 AG-UI 事件 type 判别字段对齐
+const (
+	EventRunStarted         = "RUN_STARTED"          // 轮次开始
+	EventRunFinished        = "RUN_FINISHED"         // 轮次正常结束
+	EventRunError           = "RUN_ERROR"            // 轮次异常结束
+	EventTextMessageStart   = "TEXT_MESSAGE_START"   // 文本消息开始
+	EventTextMessageContent = "TEXT_MESSAGE_CONTENT" // 文本消息增量
+	EventTextMessageEnd     = "TEXT_MESSAGE_END"     // 文本消息结束
+	EventToolCallStart      = "TOOL_CALL_START"      // 工具调用开始
+	EventToolCallArgs       = "TOOL_CALL_ARGS"       // 工具入参增量
+	EventToolCallEnd        = "TOOL_CALL_END"        // 工具调用结束
+	EventToolCallResult     = "TOOL_CALL_RESULT"     // 工具调用结果
+	EventCustom             = "CUSTOM"               // 自定义事件帧
 )
 
-// Event 按轮事件：实现者以 Name 暴露 SSE 事件名
+// ProgramCardEventName program.card 自定义事件的事件名
+const ProgramCardEventName = "program.card"
+
+// Event 事件统一接口，Name 返回事件类型判别值
 type Event interface {
-	// Name 返回 SSE 帧的事件名
 	Name() string
 }
 
-// RunStarted 轮次开始，携带本次运行与会话标识
+// eventBase 事件公共判别字段
+type eventBase struct {
+	Type string `json:"type"` // 事件类型，由构造函数写入对应常量
+}
+
+// Name 返回事件类型
+func (b eventBase) Name() string { return b.Type }
+
+// RunStarted 轮次开始事件，携带服务端下发的会话标识与运行标识
 type RunStarted struct {
-	RunId          string `json:"runId"`
-	ConversationId string `json:"conversationId"`
+	eventBase
+	ConversationId string `json:"conversationId"` // 会话标识
+	RunId          string `json:"runId"`          // 轮次运行标识
 }
 
-// Name 返回事件名 RUN_STARTED
-func (*RunStarted) Name() string { return "RUN_STARTED" }
-
-// StateSnapshot 全量状态快照，前端据此覆盖本地视图
-type StateSnapshot struct {
-	Status             enum.RunStatus `json:"status"`
-	ProgramCards       []*ProgramCard `json:"programCards"`
-	DroppedConstraints []enum.Slot    `json:"droppedConstraints,omitempty"`
+// NewRunStarted 构造轮次开始事件
+func NewRunStarted(conversationId, runId string) *RunStarted {
+	return &RunStarted{eventBase: eventBase{Type: EventRunStarted}, ConversationId: conversationId, RunId: runId}
 }
 
-// Name 返回事件名 STATE_SNAPSHOT
-func (*StateSnapshot) Name() string { return "STATE_SNAPSHOT" }
-
-// TextMessageStart 文本消息开始
-type TextMessageStart struct {
-	MessageId string `json:"messageId"`
-	Role      string `json:"role"`
-}
-
-// Name 返回事件名 TEXT_MESSAGE_START
-func (*TextMessageStart) Name() string { return "TEXT_MESSAGE_START" }
-
-// TextMessageContent 文本增量片段
-type TextMessageContent struct {
-	MessageId string `json:"messageId"`
-	Delta     string `json:"delta"`
-}
-
-// Name 返回事件名 TEXT_MESSAGE_CONTENT
-func (*TextMessageContent) Name() string { return "TEXT_MESSAGE_CONTENT" }
-
-// TextMessageEnd 文本消息结束
-type TextMessageEnd struct {
-	MessageId string `json:"messageId"`
-}
-
-// Name 返回事件名 TEXT_MESSAGE_END
-func (*TextMessageEnd) Name() string { return "TEXT_MESSAGE_END" }
-
-// ToolCallStart 工具调用开始；ToolName 因与 Event.Name 方法同名而改字段名，JSON key 仍为 name
-type ToolCallStart struct {
-	ToolCallId string `json:"toolCallId"`
-	ToolName   string `json:"name"`
-}
-
-// Name 返回事件名 TOOL_CALL_START
-func (*ToolCallStart) Name() string { return "TOOL_CALL_START" }
-
-// ToolCallArgs 工具入参增量片段
-type ToolCallArgs struct {
-	ToolCallId string `json:"toolCallId"`
-	Delta      string `json:"delta"`
-}
-
-// Name 返回事件名 TOOL_CALL_ARGS
-func (*ToolCallArgs) Name() string { return "TOOL_CALL_ARGS" }
-
-// ToolCallEnd 工具调用结束
-type ToolCallEnd struct {
-	ToolCallId string `json:"toolCallId"`
-}
-
-// Name 返回事件名 TOOL_CALL_END
-func (*ToolCallEnd) Name() string { return "TOOL_CALL_END" }
-
-// ToolResult 工具结果事件，固定以 CUSTOM 帧下发；
-// EventName 取值固定 "tool.result"（因与 Event.Name 方法同名而改字段名，JSON key 仍为 name），
-// 具体工具名在 Value 载荷的 tool 字段
-type ToolResult struct {
-	EventName string            `json:"name"`
-	Value     ToolResultPayload `json:"value"`
-}
-
-// Name 返回事件名 CUSTOM
-func (*ToolResult) Name() string { return "CUSTOM" }
-
-// RunError 轮次异常结束，Code 为业务错误码
-type RunError struct {
-	Code int32  `json:"code"`
-	Msg  string `json:"msg"`
-}
-
-// Name 返回事件名 RUN_ERROR
-func (*RunError) Name() string { return "RUN_ERROR" }
-
-// RunFinished 轮次正常结束，Status 为终态
+// RunFinished 轮次正常收口事件（含取消），仅含 type 字段
 type RunFinished struct {
-	RunId          string         `json:"runId"`
-	ConversationId string         `json:"conversationId"`
-	Status         enum.RunStatus `json:"status"`
+	eventBase
 }
 
-// Name 返回事件名 RUN_FINISHED
-func (*RunFinished) Name() string { return "RUN_FINISHED" }
+// NewRunFinished 构造轮次正常收口事件
+func NewRunFinished() *RunFinished {
+	return &RunFinished{eventBase: eventBase{Type: EventRunFinished}}
+}
+
+// RunError 轮次异常收口事件
+type RunError struct {
+	eventBase
+	Message string `json:"message"` // 服务端错误提示
+}
+
+// NewRunError 构造轮次异常收口事件
+func NewRunError(message string) *RunError {
+	return &RunError{eventBase: eventBase{Type: EventRunError}, Message: message}
+}
+
+// TextMessageStart 文本消息开始事件
+type TextMessageStart struct {
+	eventBase
+	MessageId string `json:"messageId"` // 本轮固定消息标识
+}
+
+// NewTextMessageStart 构造文本消息开始事件
+func NewTextMessageStart(messageId string) *TextMessageStart {
+	return &TextMessageStart{eventBase: eventBase{Type: EventTextMessageStart}, MessageId: messageId}
+}
+
+// TextMessageContent 文本增量事件
+type TextMessageContent struct {
+	eventBase
+	MessageId string `json:"messageId"` // 本轮固定消息标识
+	Delta     string `json:"delta"`     // 文本增量
+}
+
+// NewTextMessageContent 构造文本增量事件
+func NewTextMessageContent(messageId, delta string) *TextMessageContent {
+	return &TextMessageContent{eventBase: eventBase{Type: EventTextMessageContent}, MessageId: messageId, Delta: delta}
+}
+
+// TextMessageEnd 文本消息结束事件
+type TextMessageEnd struct {
+	eventBase
+	MessageId string `json:"messageId"` // 本轮固定消息标识
+}
+
+// NewTextMessageEnd 构造文本消息结束事件
+func NewTextMessageEnd(messageId string) *TextMessageEnd {
+	return &TextMessageEnd{eventBase: eventBase{Type: EventTextMessageEnd}, MessageId: messageId}
+}
+
+// ToolCallStart 工具调用开始事件
+type ToolCallStart struct {
+	eventBase
+	ToolCallId   string `json:"toolCallId"`   // 工具调用标识
+	ToolCallName string `json:"toolCallName"` // 工具名
+}
+
+// NewToolCallStart 构造工具调用开始事件
+func NewToolCallStart(toolCallId, toolCallName string) *ToolCallStart {
+	return &ToolCallStart{eventBase: eventBase{Type: EventToolCallStart}, ToolCallId: toolCallId, ToolCallName: toolCallName}
+}
+
+// ToolCallArgs 工具入参增量事件
+type ToolCallArgs struct {
+	eventBase
+	ToolCallId string `json:"toolCallId"` // 工具调用标识
+	Delta      string `json:"delta"`      // 入参增量
+}
+
+// NewToolCallArgs 构造工具入参增量事件
+func NewToolCallArgs(toolCallId, delta string) *ToolCallArgs {
+	return &ToolCallArgs{eventBase: eventBase{Type: EventToolCallArgs}, ToolCallId: toolCallId, Delta: delta}
+}
+
+// ToolCallEnd 工具调用结束事件
+type ToolCallEnd struct {
+	eventBase
+	ToolCallId string `json:"toolCallId"` // 工具调用标识
+}
+
+// NewToolCallEnd 构造工具调用结束事件
+func NewToolCallEnd(toolCallId string) *ToolCallEnd {
+	return &ToolCallEnd{eventBase: eventBase{Type: EventToolCallEnd}, ToolCallId: toolCallId}
+}
+
+// ToolCallResult 工具结果事件，content 为结构化载荷的 JSON 字符串
+type ToolCallResult struct {
+	eventBase
+	ToolCallId string `json:"toolCallId"` // 工具调用标识
+	Content    string `json:"content"`    // 结构化载荷的 JSON 字符串
+}
+
+// NewToolCallResult 构造工具结果事件
+func NewToolCallResult(toolCallId, content string) *ToolCallResult {
+	return &ToolCallResult{eventBase: eventBase{Type: EventToolCallResult}, ToolCallId: toolCallId, Content: content}
+}
+
+// ProgramCardMarkValue program.card 自定义事件载荷：programId 为十进制字符串
+type ProgramCardMarkValue struct {
+	ProgramId string `json:"programId"` // 节目 ID 十进制字符串
+}
+
+// CustomProgramCard 自定义事件，name 固定 program.card
+type CustomProgramCard struct {
+	eventBase
+	EventName string                `json:"name"`  // 事件名，固定 program.card
+	Value     *ProgramCardMarkValue `json:"value"` // 载荷值
+}
+
+// NewCustomProgramCard 构造 program.card 自定义事件
+func NewCustomProgramCard(programId string) *CustomProgramCard {
+	return &CustomProgramCard{
+		eventBase: eventBase{Type: EventCustom},
+		EventName: ProgramCardEventName,
+		Value:     &ProgramCardMarkValue{ProgramId: programId},
+	}
+}

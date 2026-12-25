@@ -51,7 +51,7 @@ func TestNewToolOutputWithModel_Separation(t *testing.T) {
 		t.Fatalf("模型视图应保留节目卡且事件视图保留完整载荷: %s", out.ModelView)
 	}
 	if !strings.Contains(out.ModelView, `"relaxation"`) || !strings.Contains(out.ModelView, `"cities":["上海","苏州"]`) {
-		t.Fatalf("模型视图应携带放宽事实: %s", out.ModelView)
+		t.Fatalf("模型视图应携带供给调节事实: %s", out.ModelView)
 	}
 }
 

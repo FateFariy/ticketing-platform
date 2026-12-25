@@ -50,7 +50,7 @@ func (s *SearchSpec) ToWorkingMemory(now time.Time) *vo.WorkingMemory {
 	}
 }
 
-// Clone 复制规格，避免放宽与排除改写调用方数据
+// Clone 复制规格，避免扩大与排除改写调用方数据
 func (s *SearchSpec) Clone() *SearchSpec {
 	if s == nil {
 		return nil

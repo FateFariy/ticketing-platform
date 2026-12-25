@@ -269,7 +269,7 @@ func TestSearchPrograms_PushdownPriceMax(t *testing.T) {
 	}
 }
 
-// TestSearchPrograms_RelaxationSteps 验证低于阈值先翻倍重查，仍不足再放宽并在达到阈值时停止
+// TestSearchPrograms_RelaxationSteps 验证低于阈值先翻倍重查，仍不足再扩大并在达到阈值时停止
 func TestSearchPrograms_RelaxationSteps(t *testing.T) {
 	soldOutHit := func(programId int64) *vo.ProgramHit {
 		hit := toolHit(programId, []string{"悬疑"}, nil)
@@ -297,21 +297,21 @@ func TestSearchPrograms_RelaxationSteps(t *testing.T) {
 	}
 	result := searchPayload(t, out)
 	if len(result.ProgramCards) != 3 {
-		t.Fatalf("放宽后应返回 3 张节目卡: %+v", result.ProgramCards)
+		t.Fatalf("扩大后应返回 3 张节目卡: %+v", result.ProgramCards)
 	}
 	if len(result.RankReasons) != len(result.ProgramCards) {
 		t.Fatalf("排序解释应与节目卡同序: %d vs %d", len(result.RankReasons), len(result.ProgramCards))
 	}
 	relaxation := result.Relaxation
 	if relaxation == nil || relaxation.Threshold != 3 || relaxation.Outcome != search.RelaxOutcomeMet {
-		t.Fatalf("放宽事实不符: %+v", relaxation)
+		t.Fatalf("供给调节事实不符: %+v", relaxation)
 	}
 	if len(relaxation.Steps) != 1 || relaxation.Steps[0].Dim != "genre_preference" ||
 		relaxation.Steps[0].Before != 0 || relaxation.Steps[0].After != 3 {
-		t.Fatalf("应只记录达到阈值的类型放宽步骤: %+v", relaxation.Steps)
+		t.Fatalf("应只记录达到阈值的类型供给调节步骤: %+v", relaxation.Steps)
 	}
 	if len(query.queries) != 3 {
-		t.Fatalf("应为初始、翻倍与一次放宽共三次检索，实际 %d", len(query.queries))
+		t.Fatalf("应为初始、翻倍与一次扩大共三次检索，实际 %d", len(query.queries))
 	}
 }
 
@@ -382,7 +382,7 @@ func TestSearchPrograms_DoublingRetry(t *testing.T) {
 	}
 }
 
-// TestSearchPrograms_BelowThresholdDoublesAndReturns 验证低于阈值先翻倍重查，无可用放宽维度时按原结果返回
+// TestSearchPrograms_BelowThresholdDoublesAndReturns 验证低于阈值先翻倍重查，无可用调节维度时按原结果返回
 func TestSearchPrograms_BelowThresholdDoublesAndReturns(t *testing.T) {
 	query := &toolFakeQuery{respond: func(_ *vo.ProgramQuery) ([]*vo.ProgramHit, error) {
 		return []*vo.ProgramHit{toolHit(1, []string{"话剧"}, nil), toolHit(2, []string{"话剧"}, nil)}, nil
@@ -398,11 +398,11 @@ func TestSearchPrograms_BelowThresholdDoublesAndReturns(t *testing.T) {
 	}
 	result := searchPayload(t, out)
 	if len(result.ProgramCards) != 2 {
-		t.Fatalf("无可用放宽维度时应返回原结果: %+v", result)
+		t.Fatalf("无可用调节维度时应返回原结果: %+v", result)
 	}
 	if result.Relaxation == nil || result.Relaxation.Outcome != search.RelaxOutcomeNoRelaxableDimension ||
 		len(result.Relaxation.Steps) != 0 {
-		t.Fatalf("无可用放宽维度时应记录 no_relaxable_dimension: %+v", result.Relaxation)
+		t.Fatalf("无可用调节维度时应记录 no_relaxable_dimension: %+v", result.Relaxation)
 	}
 }
 
@@ -452,7 +452,7 @@ func TestSearchPrograms_ViewSeparation(t *testing.T) {
 		t.Fatalf("模型视图应含 5 张节目卡: %s", out.ModelView)
 	}
 	if view.Relaxation == nil || view.Relaxation.Outcome != search.RelaxOutcomeMet || len(view.Relaxation.Steps) != 0 {
-		t.Fatalf("模型视图应携带与事件同源的放宽事实: %s", out.ModelView)
+		t.Fatalf("模型视图应携带与事件同源的供给调节事实: %s", out.ModelView)
 	}
 	for i, card := range view.ProgramCards {
 		shared := result.ProgramCards[i]
@@ -631,7 +631,7 @@ func TestSearchPrograms_SimilarRecommend(t *testing.T) {
 	}
 	if result.Relaxation == nil || result.Relaxation.Outcome != search.RelaxOutcomeMet ||
 		len(result.Relaxation.Steps) != 0 {
-		t.Fatalf("相似推荐不参与阈值调节，放宽步骤应为空数组: %+v", result.Relaxation)
+		t.Fatalf("相似推荐不参与阈值调节，供给调节步骤应为空数组: %+v", result.Relaxation)
 	}
 	second := query.queries[1]
 	if len(second.IncludeTags) != 1 || second.IncludeTags[0].Kind != enum.TagKindGenre {
@@ -645,7 +645,7 @@ func TestSearchPrograms_SimilarRecommend(t *testing.T) {
 	}
 }
 
-// TestSearchPrograms_RebatchUsesNormalFlowAndExcludesEveryStage 验证换一批走普通检索：排除在初始、翻倍与放宽每步生效，并可经放宽达到阈值
+// TestSearchPrograms_RebatchUsesNormalFlowAndExcludesEveryStage 验证换一批走普通检索：排除在初始、翻倍与供给调节每步生效，并可经扩大达到阈值
 func TestSearchPrograms_RebatchUsesNormalFlowAndExcludesEveryStage(t *testing.T) {
 	query := &toolFakeQuery{respond: func(q *vo.ProgramQuery) ([]*vo.ProgramHit, error) {
 		if slices.Contains(q.Cities, "苏州") {
@@ -682,19 +682,19 @@ func TestSearchPrograms_RebatchUsesNormalFlowAndExcludesEveryStage(t *testing.T)
 		got = append(got, card.ProgramId)
 	}
 	if want := []int64{3, 4, 5}; !slices.Equal(got, want) {
-		t.Fatalf("换一批应走普通放宽流程并全程排除已展示节目: got %v want %v", got, want)
+		t.Fatalf("换一批应走普通供给调节流程并全程排除已展示节目: got %v want %v", got, want)
 	}
 	if result.Relaxation == nil || result.Relaxation.Threshold != 3 ||
 		result.Relaxation.Outcome != search.RelaxOutcomeMet {
-		t.Fatalf("放宽阈值与结果状态不符: %+v", result.Relaxation)
+		t.Fatalf("供给调节阈值与结果状态不符: %+v", result.Relaxation)
 	}
 	wantDims := []string{"genre_preference", "hot_cities"}
 	if len(result.Relaxation.Steps) != len(wantDims) {
-		t.Fatalf("放宽步骤不符: %+v", result.Relaxation.Steps)
+		t.Fatalf("供给调节步骤不符: %+v", result.Relaxation.Steps)
 	}
 	for i, dim := range wantDims {
 		if result.Relaxation.Steps[i].Dim != dim {
-			t.Fatalf("第 %d 步放宽维度应为 %s: %+v", i+1, dim, result.Relaxation.Steps)
+			t.Fatalf("第 %d 步调节维度应为 %s: %+v", i+1, dim, result.Relaxation.Steps)
 		}
 	}
 	wantPages := []int{22, 44, 22, 22}

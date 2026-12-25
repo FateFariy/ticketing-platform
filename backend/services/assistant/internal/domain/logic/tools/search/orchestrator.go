@@ -1,4 +1,4 @@
-// Package search 实现演出检索推荐流水线：规格合成、行为信号、硬约束过滤、三级放宽与七信号排序
+// Package search 实现演出检索推荐流水线：规格合成、行为信号、硬约束过滤、三级供给调节与七信号排序
 package search
 
 import (
@@ -73,9 +73,9 @@ type Orchestrator struct {
 	specs          *SpecAssembler             // 检索规格装配器
 	filter         *ConstraintFilter          // 硬约束过滤器
 	ranker         *Ranker                    // 七信号排序器
-	relaxer        *Relaxer                   // 三级放宽器
+	relaxer        *Relaxer                   // 三级供给调节器
 	weights        *RankWeights               // 七信号排序权重
-	dateWidenDays  int                        // 放宽时时间窗前后扩展天数
+	dateWidenDays  int                        // 时间窗扩大天数
 	hotCities      []string                   // 热门城市池
 	searchLimit    int                        // 初始检索条数
 	searchMaxLimit int                        // 翻倍重查上限
@@ -200,10 +200,10 @@ func (m *Orchestrator) runStages(ctx context.Context, stages []searchStage,
 	return hits, reasons, relaxation, nil
 }
 
-// finalizeRanking 排序后处理：热门城市放宽时按本城优先稳定分组，再截断到本轮检索条数上限
+// finalizeRanking 排序后处理：热门城市扩大时按本城优先稳定分组，再截断到本轮检索条数上限
 func (m *Orchestrator) finalizeRanking(hits []*vo.ProgramHit, reasons []*vo.RankReason,
 	spec *SearchSpec, relaxation *vo.Relaxation) ([]*vo.ProgramHit, []*vo.RankReason) {
-	// 热门城市放宽时本城优先分组
+	// 热门城市扩大时本城优先分组
 	if slices.ContainsFunc(relaxation.Steps, func(step *vo.RelaxStep) bool {
 		return step.Dim == relaxHotCities
 	}) {
@@ -212,8 +212,8 @@ func (m *Orchestrator) finalizeRanking(hits []*vo.ProgramHit, reasons []*vo.Rank
 	return utils.Limit(hits, m.searchLimit), utils.Limit(reasons, m.searchLimit)
 }
 
-// runSearch 下推检索并按阈值判定供给：低于阈值先翻倍重查到上限，仍不足才逐级放宽；
-// 初始与放宽按排除数扩页，minResults 为 0 表示不参与阈值调节，只按原条件检索一次
+// runSearch 下推检索并按阈值判定供给：低于阈值先翻倍重查到上限，仍不足才逐级扩大；
+// 初始与供给调节按排除数扩页，minResults 为 0 表示不参与阈值调节，只按原条件检索一次
 func (m *Orchestrator) runSearch(ctx context.Context, spec *SearchSpec,
 	now time.Time, minResults int) ([]*vo.ProgramHit, *vo.Relaxation, error) {
 	pageSize := min(m.searchLimit+len(spec.ExcludeProgramIds), m.searchMaxLimit)
@@ -247,7 +247,7 @@ func (m *Orchestrator) runSearch(ctx context.Context, spec *SearchSpec,
 	return passed, relaxation, nil
 }
 
-// metRelaxation 返回未发生放宽时的供给事实：达到阈值且步骤为空数组
+// metRelaxation 返回未触发供给调节时的供给事实：达到阈值且步骤为空数组
 func metRelaxation(threshold int) *vo.Relaxation {
 	return &vo.Relaxation{Threshold: threshold, Outcome: RelaxOutcomeMet, Steps: []*vo.RelaxStep{}}
 }

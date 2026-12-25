@@ -32,8 +32,8 @@ type ConversationTurnRepository interface {
 	// InsertTurn 写入一轮问答，answer 留空等待成功收口补写
 	InsertTurn(ctx context.Context, turn *entity.ConversationTurn) error
 
-	// UpdateTurnAnswer 按轮次 ID 与会话 ID 补写助手回答
-	UpdateTurnAnswer(ctx context.Context, conversationId, turnId, answer string) error
+	// UpdateTurnContent 以轮次实体按轮次 ID 与会话 ID 一次补写助手回答、节目卡快照与插入位置
+	UpdateTurnContent(ctx context.Context, turn *entity.ConversationTurn) error
 
 	// ListTurnByUser 按用户归属列出 created_at 不早于 since 的最近轮次，按 created_at 倒序返回；limit <= 0 时返回空切片
 	ListTurnByUser(ctx context.Context, userId int64, limit int, since time.Time) ([]*entity.ConversationTurn, error)
@@ -52,9 +52,6 @@ type AgentRunRepository interface {
 
 	// UpdateAgentRunTerminal 以运行实体更新终态：仅当该轮仍为 running 时按实体状态、最终文本、步数与结束时间条件更新，返回受影响行数
 	UpdateAgentRunTerminal(ctx context.Context, run *entity.AgentRun) (int64, error)
-
-	// UpdateAgentRunPartial 补写取消轮次的半截文本与步数：仅当状态为 cancelled 且 final_text 为空时生效
-	UpdateAgentRunPartial(ctx context.Context, run *entity.AgentRun) (int64, error)
 }
 
 // UserPreferenceRepository 长期记忆偏好仓储

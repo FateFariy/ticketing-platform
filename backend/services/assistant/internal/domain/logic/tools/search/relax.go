@@ -12,31 +12,31 @@ import (
 	"github.com/swiftbit/ticketing-platform/services/assistant/internal/domain/model/vo"
 )
 
-// 放宽结果状态取值
+// 供给调节结果状态取值
 const (
 	RelaxOutcomeMet                  = "met"                    // 达到阈值
 	RelaxOutcomeExhausted            = "exhausted"              // 可用步骤执行完仍不足
 	RelaxOutcomeNoRelaxableDimension = "no_relaxable_dimension" // 低于阈值但没有可用维度
 )
 
-// 放宽维度取值域，顺序固定
+// 调节维度取值域，顺序固定
 const (
 	relaxDateWindow      = "date_window"      // 时间窗前后扩展
 	relaxGenrePreference = "genre_preference" // 去掉类型 include 标签
 	relaxHotCities       = "hot_cities"       // 扩展到热门城市池
 )
 
-// MaxQueryCities 单次检索参与的城市数上限，用户城市与热门城市放宽共用
+// MaxQueryCities 单次检索参与的城市数上限，用户城市与热门城市扩大共用
 const MaxQueryCities = 8
 
-// RelaxResult 放宽结果：通过节目、逐步放宽事实与结果状态
+// RelaxResult 供给调节结果：通过节目、逐步供给调节事实与结果状态
 type RelaxResult struct {
-	Passed  []*vo.ProgramHit // 放宽后可见节目，全部步骤无命中时为 nil
+	Passed  []*vo.ProgramHit // 扩大后可见节目，全部步骤无命中时为 nil
 	Steps   []*vo.RelaxStep  // 按执行顺序排列的已执行步骤
 	Outcome string           // met | exhausted | no_relaxable_dimension
 }
 
-// Relaxer 供给不足三级放宽：时间窗 → 类型偏好 → 热门城市，预算与避雷不放宽
+// Relaxer 供给不足三级供给调节：时间窗 → 类型偏好 → 热门城市，预算与避雷不参与调节
 type Relaxer struct {
 	query         adapter.ProgramQueryClient // 节目检索端口
 	filter        *ConstraintFilter          // 硬约束过滤器
@@ -44,7 +44,7 @@ type Relaxer struct {
 	hotCities     []string                   // 热门城市池，已归一并封顶
 }
 
-// NewRelaxer 构造放宽器；日期扩展天数小于 0 时按 0 处理，热门城市去空白、忽略空值并截取前 MaxQueryCities 个
+// NewRelaxer 构造供给调节器；日期扩展天数小于 0 时按 0 处理，热门城市去空白、忽略空值并截取前 MaxQueryCities 个
 func NewRelaxer(query adapter.ProgramQueryClient, filter *ConstraintFilter, dateWidenDays int, hotCities []string) *Relaxer {
 	return &Relaxer{
 		query:         query,
@@ -54,9 +54,9 @@ func NewRelaxer(query adapter.ProgramQueryClient, filter *ConstraintFilter, date
 	}
 }
 
-// Apply 按固定顺序逐级放宽，每步重查并过滤，达到阈值即停；
-// spec 为本轮生效规格，pageSize 为单次检索条数；threshold 为本轮供给阈值，startCount 为放宽起点的通过数；
-// 放宽在 spec 的副本上进行，不污染调用方数据；不可用步骤直接跳过
+// Apply 按固定顺序逐级扩大，每步重查并过滤，达到阈值即停；
+// spec 为本轮生效规格，pageSize 为单次检索条数；threshold 为本轮供给阈值，startCount 为调节起点的通过数；
+// 供给调节在 spec 的副本上进行，不污染调用方数据；不可用步骤直接跳过
 func (r *Relaxer) Apply(ctx context.Context, spec *SearchSpec, pageSize int, now time.Time, threshold, startCount int) *RelaxResult {
 	spec = spec.Clone()
 	result := &RelaxResult{Steps: []*vo.RelaxStep{}}
@@ -79,8 +79,8 @@ func (r *Relaxer) Apply(ctx context.Context, spec *SearchSpec, pageSize int, now
 		attempted = true
 		hits, err := r.query.SearchPrograms(ctx, buildProgramQuery(spec, pageSize))
 		if err != nil {
-			// 单次多城检索失败视为该步未应用，不记录该步并停止放宽
-			logx.Errorf("assistant 放宽 %s 重查失败: %v", step.name, err)
+			// 单次多城检索失败视为该步未应用，不记录该步并停止供给调节
+			logx.Errorf("assistant 供给调节 %s 重查失败: %v", step.name, err)
 			result.Outcome = RelaxOutcomeExhausted
 			return result
 		}
@@ -103,7 +103,7 @@ func (r *Relaxer) Apply(ctx context.Context, spec *SearchSpec, pageSize int, now
 	return result
 }
 
-// newRelaxStep 构造单步放宽事实：时间窗取放宽后的绝对时间，热门城市取参与检索的城市集合（原城市在前）
+// newRelaxStep 构造单步供给调节事实：时间窗取扩大后的绝对时间，热门城市取参与检索的城市集合（原城市在前）
 func newRelaxStep(dim string, before, after int, spec *SearchSpec) *vo.RelaxStep {
 	step := &vo.RelaxStep{Dim: dim, Before: before, After: after}
 	switch dim {

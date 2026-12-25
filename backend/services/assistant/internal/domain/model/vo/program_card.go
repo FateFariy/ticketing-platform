@@ -19,7 +19,13 @@ type ProgramCardBase struct {
 	HasRemain   bool            `json:"hasRemain"`
 }
 
-// ProgramCard 事件卡：随 tool.result 下发前端的精简视图
+// CardMarker 历史轮次中卡片段的插入位置：Offset 为干净回答文本的 rune 计数偏移
+type CardMarker struct {
+	ProgramId string `json:"programId"` // 节目 ID 十进制字符串
+	Offset    int    `json:"offset"`    // 干净回答文本中的 rune 偏移
+}
+
+// ProgramCard 事件卡：随 TOOL_CALL_RESULT 下发前端的精简视图
 type ProgramCard struct {
 	*ProgramCardBase
 	ImageUrl string `json:"imageUrl"` // 节目海报图 URL

@@ -20,7 +20,7 @@ func runSearchTestSpec() *SearchSpec {
 	}
 }
 
-// TestOrchestrator_RunSearchThreshold 覆盖初始达标、翻倍达标、翻倍后进入放宽与放宽耗尽四条分支
+// TestOrchestrator_RunSearchThreshold 覆盖初始达标、翻倍达标、翻倍后进入扩大与调节耗尽四条分支
 func TestOrchestrator_RunSearchThreshold(t *testing.T) {
 	tests := []struct {
 		name        string
@@ -53,7 +53,7 @@ func TestOrchestrator_RunSearchThreshold(t *testing.T) {
 			wantPassed:  4,
 		},
 		{
-			name: "翻倍后仍不足进入放宽",
+			name: "翻倍后仍不足进入扩大",
 			respond: func(q *vo.ProgramQuery) ([]*vo.ProgramHit, error) {
 				if q.PageSize == 40 || len(q.IncludeTags) > 0 {
 					return relaxHits(1, 2), nil
@@ -66,7 +66,7 @@ func TestOrchestrator_RunSearchThreshold(t *testing.T) {
 			wantPassed:  3,
 		},
 		{
-			name:      "放宽耗尽",
+			name:      "调节耗尽",
 			hotCities: []string{"苏州"},
 			respond: func(_ *vo.ProgramQuery) ([]*vo.ProgramHit, error) {
 				return relaxHits(1, 2), nil
@@ -102,10 +102,10 @@ func TestOrchestrator_RunSearchThreshold(t *testing.T) {
 				t.Fatalf("通过条数不符: got %d want %d", len(passed), testCase.wantPassed)
 			}
 			if relaxation.Threshold != 3 || relaxation.Outcome != testCase.wantOutcome {
-				t.Fatalf("放宽事实不符: %+v", relaxation)
+				t.Fatalf("供给调节事实不符: %+v", relaxation)
 			}
 			if got := relaxStepDims(relaxation.Steps); !slices.Equal(got, testCase.wantDims) {
-				t.Fatalf("放宽维度不符: got %v want %v", got, testCase.wantDims)
+				t.Fatalf("调节维度不符: got %v want %v", got, testCase.wantDims)
 			}
 		})
 	}

@@ -45,7 +45,7 @@ func (f *relaxFakeQuery) calls() []*vo.ProgramQuery {
 	return append([]*vo.ProgramQuery(nil), f.queries...)
 }
 
-// newTestRelaxer 构造携带 fake 检索端口与过滤器的放宽器，返回二者便于断言检索入参
+// newTestRelaxer 构造携带 fake 检索端口与过滤器的供给调节器，返回二者便于断言检索入参
 func newTestRelaxer(respond func(*vo.ProgramQuery) ([]*vo.ProgramHit, error), dateWidenDays int,
 	hotCities []string) (*Relaxer, *relaxFakeQuery) {
 	query := &relaxFakeQuery{respond: respond}
@@ -68,7 +68,7 @@ func relaxHit(programId int64, genres []string, showTime time.Time) *vo.ProgramH
 	}
 }
 
-// relaxHits 构造指定 ID 的节目集合，场次时间统一在放宽后的时间窗内
+// relaxHits 构造指定 ID 的节目集合，场次时间统一在扩大后的时间窗内
 func relaxHits(ids ...int64) []*vo.ProgramHit {
 	hits := make([]*vo.ProgramHit, 0, len(ids))
 	for _, id := range ids {
@@ -103,7 +103,7 @@ func relaxStepDims(steps []*vo.RelaxStep) []string {
 	return dims
 }
 
-// TestRelaxer_DateWindowFirst 验证时间窗达到阈值即停，步骤记录前后通过数与放宽后的绝对时间
+// TestRelaxer_DateWindowFirst 验证时间窗达到阈值即停，步骤记录前后通过数与扩大后的绝对时间
 func TestRelaxer_DateWindowFirst(t *testing.T) {
 	relaxer, query := newTestRelaxer(func(_ *vo.ProgramQuery) ([]*vo.ProgramHit, error) {
 		return relaxHits(1, 2, 3), nil
@@ -122,7 +122,7 @@ func TestRelaxer_DateWindowFirst(t *testing.T) {
 		t.Fatalf("前后通过数不符: %+v", step)
 	}
 	if step.DateFrom != "2026-07-01 00:00:00" || step.DateTo != "2026-07-08 23:59:59" {
-		t.Fatalf("放宽后的时间窗不符: %+v", step)
+		t.Fatalf("扩大后的时间窗不符: %+v", step)
 	}
 	calls := query.calls()
 	if len(calls) != 1 || len(result.Passed) != 3 {
@@ -146,7 +146,7 @@ func TestRelaxer_IncrementalAndSkip(t *testing.T) {
 
 	want := []string{relaxDateWindow, relaxGenrePreference, relaxHotCities}
 	if dims := relaxStepDims(result.Steps); !slices.Equal(dims, want) {
-		t.Fatalf("放宽维度不符: got %v want %v", dims, want)
+		t.Fatalf("调节维度不符: got %v want %v", dims, want)
 	}
 	if result.Outcome != RelaxOutcomeMet {
 		t.Fatalf("热门城市达到阈值应为 met，实际 %q", result.Outcome)
@@ -154,13 +154,13 @@ func TestRelaxer_IncrementalAndSkip(t *testing.T) {
 	if calls := query.calls(); len(calls) != 3 {
 		t.Fatalf("三步应各检索一次，实际 %d", len(calls))
 	}
-	// 第二步应保留第一步放宽后的时间窗，且去掉类型 include 标签
+	// 第二步应保留第一步扩大后的时间窗，且去掉类型 include 标签
 	genreCall := relaxGenreCall(query.calls())
 	if genreCall == nil {
-		t.Fatal("缺少类型放宽后的检索入参")
+		t.Fatal("缺少类型扩大后的检索入参")
 	}
 	if genreCall.DateFrom == nil || !genreCall.DateFrom.Before(*relaxSpec().DateFrom) {
-		t.Fatalf("第二步未基于放宽后的时间窗: %+v", genreCall.DateFrom)
+		t.Fatalf("第二步未基于扩大后的时间窗: %+v", genreCall.DateFrom)
 	}
 	if slices.ContainsFunc(genreCall.IncludeTags, func(tag *vo.TagCondition) bool { return tag.Kind == enum.TagKindGenre }) {
 		t.Fatalf("第二步应去掉类型 include 标签: %+v", genreCall.IncludeTags)
@@ -201,7 +201,7 @@ func TestRelaxer_SkipWhenNotApplicable(t *testing.T) {
 		t.Fatalf("不可应用的步骤应全部跳过，实际 steps=%v calls=%d", relaxStepDims(result.Steps), len(query.calls()))
 	}
 	if result.Steps == nil {
-		t.Fatal("未放宽时步骤应为空数组而非 nil")
+		t.Fatal("未触发调节时步骤应为空数组而非 nil")
 	}
 }
 
@@ -211,16 +211,16 @@ func TestRelaxer_DateWidenDisabled(t *testing.T) {
 	result := relaxer.Apply(context.Background(), relaxSpec(), 20, relaxTestNow, 3, 0)
 
 	if dims := relaxStepDims(result.Steps); !slices.Equal(dims, []string{relaxGenrePreference}) {
-		t.Fatalf("日期扩展为 0 时不应执行时间窗放宽，实际 %v", dims)
+		t.Fatalf("日期扩展为 0 时不应执行时间窗扩大，实际 %v", dims)
 	}
 	if result.Outcome != RelaxOutcomeExhausted {
 		t.Fatalf("可用步骤执行完仍不足应为 exhausted，实际 %q", result.Outcome)
 	}
 }
 
-// TestRelaxer_BudgetAndExcludeKept 验证预算与避雷不放宽，全部放宽后仍为空
+// TestRelaxer_BudgetAndExcludeKept 验证预算与避雷不参与调节，全部扩大后仍为空
 func TestRelaxer_BudgetAndExcludeKept(t *testing.T) {
-	// 节目命中避雷艺人，任何放宽都不应让它出现
+	// 节目命中避雷艺人，任何扩大都不应让它出现
 	hit := relaxHit(1, []string{"话剧"}, time.Date(2026, 7, 7, 19, 30, 0, 0, relaxTestNow.Location()))
 	hit.Artists = []string{"某艺人"}
 	relaxer, _ := newTestRelaxer(func(_ *vo.ProgramQuery) ([]*vo.ProgramHit, error) {
@@ -230,17 +230,17 @@ func TestRelaxer_BudgetAndExcludeKept(t *testing.T) {
 	result := relaxer.Apply(context.Background(), relaxSpec(), 20, relaxTestNow, 3, 0)
 
 	if len(result.Passed) != 0 {
-		t.Fatalf("避雷条件不得放宽，实际返回 %d 条", len(result.Passed))
+		t.Fatalf("避雷条件不得参与调节，实际返回 %d 条", len(result.Passed))
 	}
 	if dims := relaxStepDims(result.Steps); len(dims) != 3 {
 		t.Fatalf("三步应全部尝试，实际 %v", dims)
 	}
 	if result.Outcome != RelaxOutcomeExhausted {
-		t.Fatalf("放宽耗尽应为 exhausted，实际 %q", result.Outcome)
+		t.Fatalf("调节耗尽应为 exhausted，实际 %q", result.Outcome)
 	}
 }
 
-// TestRelaxer_QueryError 验证重查失败视为该步未应用并停止放宽且不返回错误
+// TestRelaxer_QueryError 验证重查失败视为该步未应用并停止扩大且不返回错误
 func TestRelaxer_QueryError(t *testing.T) {
 	relaxer, query := newTestRelaxer(func(_ *vo.ProgramQuery) ([]*vo.ProgramHit, error) {
 		return nil, errors.New("下游不可用")
@@ -254,7 +254,7 @@ func TestRelaxer_QueryError(t *testing.T) {
 		t.Fatalf("失败应按 exhausted 收敛，实际 outcome=%q passed=%d", result.Outcome, len(result.Passed))
 	}
 	if len(query.calls()) != 1 {
-		t.Fatalf("失败后应停止放宽，实际检索 %d 次", len(query.calls()))
+		t.Fatalf("失败后应停止供给调节，实际检索 %d 次", len(query.calls()))
 	}
 }
 
@@ -265,7 +265,7 @@ func TestRelaxer_HotCitiesAppliesToAnyCity(t *testing.T) {
 	result := relaxer.Apply(context.Background(), &SearchSpec{Cities: []string{"北京"}}, 20, relaxTestNow, 3, 0)
 
 	if dims := relaxStepDims(result.Steps); !slices.Equal(dims, []string{relaxHotCities}) {
-		t.Fatalf("任何城市都应放宽热门城市，实际 %v", dims)
+		t.Fatalf("任何城市都应扩大到热门城市，实际 %v", dims)
 	}
 	want := []string{"北京", "上海", "广州"}
 	if !slices.Equal(result.Steps[0].Cities, want) {
@@ -312,7 +312,7 @@ func TestRelaxer_HotCitiesUsesNormalizedCity(t *testing.T) {
 	result := relaxer.Apply(context.Background(), &SearchSpec{Cities: []string{"上海"}}, 20, relaxTestNow, 3, 0)
 
 	if len(result.Steps) != 1 || result.Steps[0].Dim != relaxHotCities {
-		t.Fatalf("查询城市应使用规范值并放宽热门城市，实际 %v", relaxStepDims(result.Steps))
+		t.Fatalf("查询城市应使用规范值并扩大到热门城市，实际 %v", relaxStepDims(result.Steps))
 	}
 	if !slices.Equal(result.Steps[0].Cities, []string{"上海", "苏州"}) {
 		t.Fatalf("查询城市应使用规范值且原城市在前: %v", result.Steps[0].Cities)
@@ -329,7 +329,7 @@ func TestRelaxer_HotCitiesWithoutCity(t *testing.T) {
 	result := relaxer.Apply(context.Background(), &SearchSpec{}, 20, relaxTestNow, 3, 0)
 
 	if dims := relaxStepDims(result.Steps); !slices.Equal(dims, []string{relaxHotCities}) {
-		t.Fatalf("未指定城市也应兜底放宽热门城市，实际 %v", dims)
+		t.Fatalf("未指定城市也应兜底扩大到热门城市，实际 %v", dims)
 	}
 	if want := []string{"北京", "上海"}; !slices.Equal(result.Steps[0].Cities, want) {
 		t.Fatalf("兜底城市应为热门城市池: %v", result.Steps[0].Cities)
@@ -361,7 +361,7 @@ func TestRelaxer_HotCitiesCapWithUserCities(t *testing.T) {
 	spec := &SearchSpec{Cities: userCities}
 	relaxer, _ := newTestRelaxer(nil, 3, []string{"上海", "苏州", "嘉兴", "南京", "杭州", "成都", "武汉", "天津", "重庆"})
 	if !relaxer.applyRelaxHotCities(spec) {
-		t.Fatalf("热门城市池非空时应适用放宽")
+		t.Fatalf("热门城市池非空时应适用扩大")
 	}
 	want := []string{"上海", "北京", "广州", "苏州", "嘉兴", "南京", "杭州", "成都"}
 	if !slices.Equal(spec.Cities, want) {

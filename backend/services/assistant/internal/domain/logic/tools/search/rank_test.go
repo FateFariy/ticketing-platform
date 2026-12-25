@@ -612,7 +612,7 @@ func TestWatchHistoryIntegration_FromPaidOrders(t *testing.T) {
 	}
 }
 
-// TestFinalizeRankingMainCityFirstAndTruncate 断言热门城市放宽时本城节目前置、同城保持原序并按条数上界截断
+// TestFinalizeRankingMainCityFirstAndTruncate 断言热门城市扩大时本城节目前置、同城保持原序并按条数上界截断
 func TestFinalizeRankingMainCityFirstAndTruncate(t *testing.T) {
 	// 交错排列：邻城、本城、邻城、本城、邻城、本城、邻城、邻城
 	cities := []string{"苏州", "上海", "嘉兴", "上海", "南通", "上海", "杭州", "宁波"}
