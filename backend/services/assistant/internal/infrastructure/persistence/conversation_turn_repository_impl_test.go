@@ -2,6 +2,7 @@ package persistence
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/swiftbit/ticketing-platform/pkg/infra"
 	"github.com/swiftbit/ticketing-platform/services/assistant/internal/domain/model/entity"
+	"github.com/swiftbit/ticketing-platform/services/assistant/internal/domain/model/vo"
 )
 
 func TestInsertTurn_WritesQuestionAndAnswer(t *testing.T) {
@@ -37,17 +39,33 @@ func TestInsertTurn_WritesQuestionAndAnswer(t *testing.T) {
 	}
 }
 
-func TestUpdateTurnAnswer_ConditionsOnTurnAndConversation(t *testing.T) {
+func TestUpdateTurnContent_ConditionsOnTurnAndConversation(t *testing.T) {
 	db, mock, captured := newMockDB(t)
-	mock.ExpectExec(".*").WillReturnResult(sqlmock.NewResult(0, 1))
+	cardsJson, err := json.Marshal([]*vo.ProgramCard{{ProgramCardBase: &vo.ProgramCardBase{ProgramId: 1001, Title: "话剧"}}})
+	if err != nil {
+		t.Fatalf("序列化节目卡失败: %v", err)
+	}
+	markersJson, err := json.Marshal([]*vo.CardMarker{{ProgramId: "1001", Offset: 3}})
+	if err != nil {
+		t.Fatalf("序列化卡片段位置失败: %v", err)
+	}
+	mock.ExpectExec(".*").
+		WithArgs(sqlmock.AnyArg(), "回答", string(cardsJson), string(markersJson), "t-1", "c-1", sqlmock.AnyArg()).
+		WillReturnResult(sqlmock.NewResult(0, 1))
 
 	repo := NewConversationTurnRepository(infra.NewTxManager(db))
-	if err := repo.UpdateTurnAnswer(context.Background(), "c-1", "t-1", "回答"); err != nil {
+	if err := repo.UpdateTurnContent(context.Background(), &entity.ConversationTurn{
+		TurnId:         "t-1",
+		ConversationId: "c-1",
+		Answer:         "回答",
+		ProgramCards:   []*vo.ProgramCard{{ProgramCardBase: &vo.ProgramCardBase{ProgramId: 1001, Title: "话剧"}}},
+		CardMarkers:    []*vo.CardMarker{{ProgramId: "1001", Offset: 3}},
+	}); err != nil {
 		t.Fatalf("补写回答失败: %v", err)
 	}
 
 	sql := (*captured)[0]
-	assertSQLContains(t, sql, "UPDATE", "`conversation_turn`", "`answer`", "turn_id = ?", "conversation_id = ?")
+	assertSQLContains(t, sql, "UPDATE", "`conversation_turn`", "`answer`", "`program_cards`", "`card_markers`", "turn_id = ?", "conversation_id = ?")
 	if strings.Contains(sql, "`question`") {
 		t.Fatalf("补写回答不应改动 question 列，实际: %s", sql)
 	}
@@ -58,9 +76,17 @@ func TestUpdateTurnAnswer_ConditionsOnTurnAndConversation(t *testing.T) {
 
 func TestListTurnByUser_CreatedAtLowerBound(t *testing.T) {
 	db, mock, captured := newMockDB(t)
+	cardsJson, err := json.Marshal([]*vo.ProgramCard{{ProgramCardBase: &vo.ProgramCardBase{ProgramId: 101, Title: "甲"}}})
+	if err != nil {
+		t.Fatalf("序列化节目卡失败: %v", err)
+	}
+	markersJson, err := json.Marshal([]*vo.CardMarker{{ProgramId: "101", Offset: 2}})
+	if err != nil {
+		t.Fatalf("序列化卡片段位置失败: %v", err)
+	}
 	mock.ExpectQuery(".*").WillReturnRows(sqlmock.NewRows([]string{
-		"turn_id", "conversation_id", "user_id", "question", "answer", "created_at",
-	}))
+		"turn_id", "conversation_id", "user_id", "question", "answer", "created_at", "program_cards", "card_markers",
+	}).AddRow("t-1", "c-1", int64(1001), "问题", "回答", time.Date(2026, 7, 2, 10, 0, 0, 0, time.UTC), string(cardsJson), string(markersJson)))
 
 	since := time.Date(2026, 7, 1, 10, 0, 0, 0, time.UTC)
 	repo := NewConversationTurnRepository(infra.NewTxManager(db))
@@ -68,8 +94,9 @@ func TestListTurnByUser_CreatedAtLowerBound(t *testing.T) {
 	if err != nil {
 		t.Fatalf("查询轮次失败: %v", err)
 	}
-	if list == nil || len(list) != 0 {
-		t.Fatalf("空结果应返回空切片，实际: %+v", list)
+	if len(list) != 1 || len(list[0].ProgramCards) != 1 || list[0].ProgramCards[0].ProgramId != 101 ||
+		len(list[0].CardMarkers) != 1 || list[0].CardMarkers[0].Offset != 2 {
+		t.Fatalf("JSON 列应反序列化为切片，实际: %+v", list)
 	}
 
 	sql := (*captured)[0]

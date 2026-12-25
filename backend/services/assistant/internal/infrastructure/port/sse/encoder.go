@@ -44,17 +44,21 @@ func (e *Encoder) LastWriteAt() time.Time {
 }
 
 // WriteJSON 序列化载荷并写成帧；序列化失败时不写入任何字节
-func (e *Encoder) WriteJSON(name string, payload any) error {
+func (e *Encoder) WriteJSON(payload any) error {
 	data, err := json.Marshal(payload)
 	if err != nil {
-		return fmt.Errorf("序列化 SSE 事件 %s: %w", name, err)
+		return fmt.Errorf("序列化 SSE 事件: %w", err)
 	}
-	return e.WriteFrame(name, data)
+	return e.WriteFrame(data)
 }
 
-// WriteFrame 写 "event: <name>\ndata: <data>\n\n"
-func (e *Encoder) WriteFrame(name string, data []byte) error {
-	return e.write([]byte(fmt.Sprintf("event: %s\ndata: %s\n\n", name, data)))
+// WriteFrame 写 "data: <data>\n\n"
+func (e *Encoder) WriteFrame(data []byte) error {
+	frame := make([]byte, 0, len(data)+8)
+	frame = append(frame, "data: "...)
+	frame = append(frame, data...)
+	frame = append(frame, "\n\n"...)
+	return e.write(frame)
 }
 
 // WriteComment 写注释行 ": <text>\n\n"，用于空闲心跳

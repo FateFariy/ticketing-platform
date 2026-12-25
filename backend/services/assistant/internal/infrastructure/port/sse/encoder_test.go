@@ -36,11 +36,11 @@ func TestWriteFrame(t *testing.T) {
 		t.Fatalf("构造编码器失败: %v", err)
 	}
 
-	if err := enc.WriteFrame("done", []byte(`{"ok":true}`)); err != nil {
+	if err := enc.WriteFrame([]byte(`{"ok":true}`)); err != nil {
 		t.Fatalf("写帧失败: %v", err)
 	}
 
-	want := "event: done\ndata: {\"ok\":true}\n\n"
+	want := "data: {\"ok\":true}\n\n"
 	if got := rec.Body.String(); got != want {
 		t.Fatalf("帧文本不符，期望 %q，实际 %q", want, got)
 	}
@@ -57,11 +57,11 @@ func TestWriteJSON(t *testing.T) {
 		Text string `json:"text"`
 	}{Text: "你好"}
 
-	if err := enc.WriteJSON("message", payload); err != nil {
+	if err := enc.WriteJSON(payload); err != nil {
 		t.Fatalf("写 JSON 帧失败: %v", err)
 	}
 
-	want := "event: message\ndata: {\"text\":\"你好\"}\n\n"
+	want := "data: {\"text\":\"你好\"}\n\n"
 	if got := rec.Body.String(); got != want {
 		t.Fatalf("帧文本不符，期望 %q，实际 %q", want, got)
 	}
@@ -74,7 +74,7 @@ func TestWriteJSONMarshalErrorWritesNothing(t *testing.T) {
 		t.Fatalf("构造编码器失败: %v", err)
 	}
 
-	if err := enc.WriteJSON("bad", unsupportedPayload{Ch: make(chan int)}); err == nil {
+	if err := enc.WriteJSON(unsupportedPayload{Ch: make(chan int)}); err == nil {
 		t.Fatal("序列化失败时期望返回错误")
 	}
 	if rec.Body.Len() != 0 {
@@ -151,7 +151,7 @@ func TestConcurrentWriteFrameNotInterleaved(t *testing.T) {
 	for i := 0; i < workers; i++ {
 		go func() {
 			defer wg.Done()
-			if err := enc.WriteFrame("tick", []byte(`{"n":1}`)); err != nil {
+			if err := enc.WriteFrame([]byte(`{"n":1}`)); err != nil {
 				t.Errorf("并发写帧失败: %v", err)
 			}
 		}()
@@ -163,8 +163,11 @@ func TestConcurrentWriteFrameNotInterleaved(t *testing.T) {
 	if len(frames) != workers {
 		t.Fatalf("期望 %d 帧，实际 %d", workers, len(frames))
 	}
+	if strings.Contains(body, "event:") {
+		t.Fatalf("并发帧不应包含 event 行，实际 %q", body)
+	}
 	for _, frame := range frames {
-		if frame != "event: tick\ndata: {\"n\":1}" {
+		if frame != "data: {\"n\":1}" {
 			t.Fatalf("帧被交错，实际 %q", frame)
 		}
 	}

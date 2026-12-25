@@ -2,8 +2,10 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -110,6 +112,11 @@ func newRunnerStubTools(t *testing.T, stub *runnerStubTool) []tool.BaseTool {
 	return []tool.BaseTool{bridged}
 }
 
+// runnerInput 构造只含一条当前用户提问的模型入参
+func runnerInput(question string) *vo.RunInput {
+	return &vo.RunInput{Message: question}
+}
+
 // newTestRunner 构造运行器并断言装配成功
 func newTestRunner(t *testing.T, cfg *EinoRunnerConfig, opts ...common.Option) *EinoRunner {
 	t.Helper()
@@ -201,6 +208,26 @@ func (m *runnerBlockingModel) Stream(ctx context.Context, _ []*schema.Message, _
 	return stream, nil
 }
 
+// runnerErrorModel 流式阶段返回模型错误的假模型
+type runnerErrorModel struct {
+	err error
+}
+
+var _ model.BaseModel[*schema.Message] = (*runnerErrorModel)(nil)
+
+func (m *runnerErrorModel) Generate(_ context.Context, _ []*schema.Message, _ ...model.Option) (*schema.Message, error) {
+	return nil, errors.New("runner: 仅使用流式")
+}
+
+func (m *runnerErrorModel) Stream(_ context.Context, _ []*schema.Message, _ ...model.Option) (*schema.StreamReader[*schema.Message], error) {
+	stream, writer := schema.Pipe[*schema.Message](1)
+	go func() {
+		writer.Send(nil, m.err)
+		writer.Close()
+	}()
+	return stream, nil
+}
+
 // TestRunnerToolThenAnswer 验证「推理 → 工具 → 再推理」闭环与 RunResult 回填
 func TestRunnerToolThenAnswer(t *testing.T) {
 	stub := &runnerStubTool{}
@@ -213,7 +240,7 @@ func TestRunnerToolThenAnswer(t *testing.T) {
 	})
 	emitter := &runnerFakeEmitter{}
 
-	result, err := runner.AgentRun(context.Background(), &vo.RunInput{Message: "你好"}, emitter)
+	result, err := runner.AgentRun(context.Background(), runnerInput("你好"), emitter)
 	if err != nil {
 		t.Fatalf("运行失败: %v", err)
 	}
@@ -224,9 +251,19 @@ func TestRunnerToolThenAnswer(t *testing.T) {
 		t.Fatalf("终答与增量不一致: %q", result.FinalText)
 	}
 	var streamed string
+	var toolStart *vo.ToolCallStart
+	var toolResult *vo.ToolCallResult
 	for _, event := range emitter.events() {
-		if content, ok := event.(*vo.TextMessageContent); ok {
-			streamed += content.Delta
+		switch ev := event.(type) {
+		case *vo.TextMessageContent:
+			if ev.MessageId != "msg_fixed" {
+				t.Fatalf("文本帧 messageId 不符: %q", ev.MessageId)
+			}
+			streamed += ev.Delta
+		case *vo.ToolCallStart:
+			toolStart = ev
+		case *vo.ToolCallResult:
+			toolResult = ev
 		}
 	}
 	if streamed != result.FinalText {
@@ -241,14 +278,33 @@ func TestRunnerToolThenAnswer(t *testing.T) {
 	if emitter.countOf("TOOL_CALL_START") != 1 || emitter.countOf("TOOL_CALL_END") != 1 {
 		t.Fatalf("工具调用帧不成对，实际帧序: %v", emitter.names())
 	}
-	if emitter.countOf("CUSTOM") != 1 {
-		t.Fatalf("期望 1 个 tool.result 帧，实际帧序: %v", emitter.names())
+	if emitter.countOf("TOOL_CALL_RESULT") != 1 {
+		t.Fatalf("期望 1 个 TOOL_CALL_RESULT 帧，实际帧序: %v", emitter.names())
 	}
-	if emitter.indexOf("TOOL_CALL_END") > emitter.indexOf("CUSTOM") {
-		t.Fatalf("tool.result 必须晚于 TOOL_CALL_END，实际帧序: %v", emitter.names())
+	if emitter.indexOf("TOOL_CALL_END") > emitter.indexOf("TOOL_CALL_RESULT") {
+		t.Fatalf("TOOL_CALL_RESULT 必须晚于 TOOL_CALL_END，实际帧序: %v", emitter.names())
 	}
 	if emitter.indexOf("TEXT_MESSAGE_END") != len(emitter.names())-1 {
 		t.Fatalf("TEXT_MESSAGE_END 必须最后发出，实际帧序: %v", emitter.names())
+	}
+	if toolStart == nil || toolStart.Type != vo.EventToolCallStart || toolStart.ToolCallName != "runner_stub" || toolStart.ToolCallId != "call_1" {
+		t.Fatalf("TOOL_CALL_START 字段不符: %+v", toolStart)
+	}
+	if toolResult == nil || toolResult.Type != vo.EventToolCallResult || toolResult.ToolCallId != toolStart.ToolCallId {
+		t.Fatalf("TOOL_CALL_RESULT 字段不符: %+v", toolResult)
+	}
+	if toolResult.Content == "" || !strings.Contains(toolResult.Content, `"tool":"runner_stub"`) {
+		t.Fatalf("TOOL_CALL_RESULT.content 应为载荷 JSON 字符串: %q", toolResult.Content)
+	}
+	var payload vo.SearchProgramsResult
+	if err := json.Unmarshal([]byte(toolResult.Content), &payload); err != nil {
+		t.Fatalf("TOOL_CALL_RESULT.content 反序列化失败: %v, content=%q", err, toolResult.Content)
+	}
+	if payload.ToolName() != "runner_stub" {
+		t.Fatalf("工具结果载荷 tool 字段不符: %q", payload.ToolName())
+	}
+	if payload.ProgramCards == nil {
+		t.Fatal("工具结果载荷必须下发 programCards 而非 null")
 	}
 }
 
@@ -264,7 +320,7 @@ func TestRunnerMaxStep(t *testing.T) {
 	})
 	emitter := &runnerFakeEmitter{}
 
-	result, err := runner.AgentRun(context.Background(), &vo.RunInput{Message: "你好"}, emitter)
+	result, err := runner.AgentRun(context.Background(), runnerInput("你好"), emitter)
 	if err != nil {
 		t.Fatalf("步数触顶不应返回错误: %v", err)
 	}
@@ -290,7 +346,7 @@ func TestRunnerCancel(t *testing.T) {
 			time.Sleep(20 * time.Millisecond)
 			cancel()
 		}()
-		_, err := runner.AgentRun(ctx, &vo.RunInput{Message: "你好"}, &runnerFakeEmitter{})
+		_, err := runner.AgentRun(ctx, runnerInput("你好"), &runnerFakeEmitter{})
 		if !errors.Is(err, context.Canceled) {
 			t.Fatalf("期望原样上抛 context.Canceled，实际 %v", err)
 		}
@@ -302,7 +358,7 @@ func TestRunnerCancel(t *testing.T) {
 	t.Run("调用超时", func(t *testing.T) {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
 		defer cancel()
-		_, err := runner.AgentRun(ctx, &vo.RunInput{Message: "你好"}, &runnerFakeEmitter{})
+		_, err := runner.AgentRun(ctx, runnerInput("你好"), &runnerFakeEmitter{})
 		if !errors.Is(err, context.DeadlineExceeded) {
 			t.Fatalf("期望原样上抛 context.DeadlineExceeded，实际 %v", err)
 		}
@@ -310,6 +366,24 @@ func TestRunnerCancel(t *testing.T) {
 			t.Fatalf("超时不应归为取消")
 		}
 	})
+}
+
+// TestRunnerModelError 验证模型流错误原样上抛且不返回运行结果
+func TestRunnerModelError(t *testing.T) {
+	wantErr := errors.New("模型调用失败")
+	runner := newTestRunner(t, &EinoRunnerConfig{
+		Model:       &runnerErrorModel{err: wantErr},
+		Instruction: "系统提示",
+		MaxStep:     4,
+		NewId:       func() string { return "msg_fixed" },
+	})
+	result, err := runner.AgentRun(context.Background(), runnerInput("你好"), &runnerFakeEmitter{})
+	if !errors.Is(err, wantErr) {
+		t.Fatalf("期望原样上抛模型错误 %v，实际 %v", wantErr, err)
+	}
+	if result != nil {
+		t.Fatalf("出错时不应返回运行结果: %+v", result)
+	}
 }
 
 // runnerTextModel 只产出文本、不发起工具调用的假模型
@@ -335,7 +409,7 @@ func TestRunnerZeroTools(t *testing.T) {
 	})
 	emitter := &runnerFakeEmitter{}
 
-	result, err := runner.AgentRun(context.Background(), &vo.RunInput{Message: "你好"}, emitter)
+	result, err := runner.AgentRun(context.Background(), runnerInput("你好"), emitter)
 	if err != nil {
 		t.Fatalf("零工具场景运行失败: %v", err)
 	}
@@ -345,7 +419,7 @@ func TestRunnerZeroTools(t *testing.T) {
 	if result.FinalText != "你好，我可以帮你找演出。" {
 		t.Fatalf("零工具场景终答不一致: %q", result.FinalText)
 	}
-	if emitter.countOf("TOOL_CALL_START") != 0 || emitter.countOf("CUSTOM") != 0 {
+	if emitter.countOf("TOOL_CALL_START") != 0 || emitter.countOf("TOOL_CALL_RESULT") != 0 {
 		t.Fatalf("零工具场景不应出现工具帧，实际帧序: %v", emitter.names())
 	}
 	if emitter.countOf("TEXT_MESSAGE_START") != 1 || emitter.countOf("TEXT_MESSAGE_END") != 1 {
@@ -405,7 +479,9 @@ func TestRunnerMemoryInstruction(t *testing.T) {
 				NewId:       func() string { return "msg_fixed" },
 			})
 
-			if _, err := runner.AgentRun(context.Background(), &vo.RunInput{Message: "你好", MemoryBlock: c.block}, &runnerFakeEmitter{}); err != nil {
+			input := runnerInput("你好")
+			input.MemoryBlock = c.block
+			if _, err := runner.AgentRun(context.Background(), input, &runnerFakeEmitter{}); err != nil {
 				t.Fatalf("运行失败: %v", err)
 			}
 			if got := fakeModel.systemMessage(t); got != c.wantText {
@@ -415,13 +491,34 @@ func TestRunnerMemoryInstruction(t *testing.T) {
 	}
 }
 
-// TestRunnerConcurrentIsolation 验证同一运行器并发两轮时事件互不串流
+// TestRunnerWorkingMemoryAndMemoryInstruction 验证工作记忆块与长期记忆块按固定顺序注入系统指令
+func TestRunnerWorkingMemoryAndMemoryInstruction(t *testing.T) {
+	fakeModel := &runnerCaptureModel{}
+	runner := newTestRunner(t, &EinoRunnerConfig{
+		Model:       fakeModel,
+		Instruction: "基础指令",
+		MaxStep:     4,
+		NewId:       func() string { return "msg_fixed" },
+	})
+	const workingMemoryBlock = "【会话工作记忆】上一轮生效条件仅供参考"
+	input := &vo.RunInput{Message: "你好", WorkingMemoryBlock: workingMemoryBlock, MemoryBlock: "长期偏好块"}
+	if _, err := runner.AgentRun(context.Background(), input, &runnerFakeEmitter{}); err != nil {
+		t.Fatalf("运行失败: %v", err)
+	}
+	want := "基础指令\n\n" + workingMemoryBlock + "\n\n长期偏好块"
+	if got := fakeModel.systemMessage(t); got != want {
+		t.Fatalf("系统指令顺序不符: got %q, want %q", got, want)
+	}
+}
+
+// TestRunnerConcurrentIsolation 验证同一运行器并发两轮时事件与消息标识互不串流
 func TestRunnerConcurrentIsolation(t *testing.T) {
+	var seq atomic.Int32
 	runner := newTestRunner(t, &EinoRunnerConfig{
 		Model:       &runnerTextModel{},
 		Instruction: "系统提示",
 		MaxStep:     4,
-		NewId:       func() string { return "msg_fixed" },
+		NewId:       func() string { return fmt.Sprintf("msg_%d", seq.Add(1)) },
 	})
 	emitters := []*runnerFakeEmitter{{}, {}}
 
@@ -430,17 +527,38 @@ func TestRunnerConcurrentIsolation(t *testing.T) {
 		wg.Add(1)
 		go func(e *runnerFakeEmitter) {
 			defer wg.Done()
-			if _, err := runner.AgentRun(context.Background(), &vo.RunInput{Message: "你好"}, e); err != nil {
+			if _, err := runner.AgentRun(context.Background(), runnerInput("你好"), e); err != nil {
 				t.Errorf("并发运行失败: %v", err)
 			}
 		}(emitter)
 	}
 	wg.Wait()
 
+	seenIds := make(map[string]struct{}, len(emitters))
 	for i, emitter := range emitters {
 		if emitter.countOf("TEXT_MESSAGE_START") != 1 || emitter.countOf("TEXT_MESSAGE_END") != 1 {
 			t.Fatalf("第 %d 轮帧序不完整: %v", i, emitter.names())
 		}
+		ids := make(map[string]struct{})
+		for _, event := range emitter.events() {
+			switch ev := event.(type) {
+			case *vo.TextMessageStart:
+				ids[ev.MessageId] = struct{}{}
+			case *vo.TextMessageContent:
+				ids[ev.MessageId] = struct{}{}
+			case *vo.TextMessageEnd:
+				ids[ev.MessageId] = struct{}{}
+			}
+		}
+		if len(ids) != 1 {
+			t.Fatalf("第 %d 轮应只有一个 messageId，实际 %v", i, ids)
+		}
+		for id := range ids {
+			seenIds[id] = struct{}{}
+		}
+	}
+	if len(seenIds) != len(emitters) {
+		t.Fatalf("并发轮次 messageId 应互不相同，实际 %v", seenIds)
 	}
 }
 
@@ -462,7 +580,7 @@ func TestRunnerWithToolsOption(t *testing.T) {
 	}, WithTools[runnerStubIn, runnerStubOut](stub))
 	emitter := &runnerFakeEmitter{}
 
-	result, err := runner.AgentRun(context.Background(), &vo.RunInput{Message: "你好"}, emitter)
+	result, err := runner.AgentRun(context.Background(), runnerInput("你好"), emitter)
 	if err != nil {
 		t.Fatalf("运行失败: %v", err)
 	}
@@ -472,10 +590,120 @@ func TestRunnerWithToolsOption(t *testing.T) {
 	if atomic.LoadInt32(&stub.calls) != 1 {
 		t.Fatalf("期望工具执行 1 次，实际 %d", stub.calls)
 	}
-	if emitter.countOf("CUSTOM") != 1 {
-		t.Fatalf("期望 1 个 tool.result 帧，实际帧序: %v", emitter.names())
+	if emitter.countOf("TOOL_CALL_RESULT") != 1 {
+		t.Fatalf("期望 1 个 TOOL_CALL_RESULT 帧，实际帧序: %v", emitter.names())
 	}
-	if emitter.indexOf("TOOL_CALL_END") > emitter.indexOf("CUSTOM") {
-		t.Fatalf("tool.result 必须晚于 TOOL_CALL_END，实际帧序: %v", emitter.names())
+	if emitter.indexOf("TOOL_CALL_END") > emitter.indexOf("TOOL_CALL_RESULT") {
+		t.Fatalf("TOOL_CALL_RESULT 必须晚于 TOOL_CALL_END，实际帧序: %v", emitter.names())
+	}
+}
+
+// runnerCardModel 产出含节目卡标记文本的假模型
+type runnerCardModel struct{}
+
+var _ model.BaseModel[*schema.Message] = (*runnerCardModel)(nil)
+
+func (m *runnerCardModel) Generate(_ context.Context, _ []*schema.Message, _ ...model.Option) (*schema.Message, error) {
+	return nil, errors.New("runner: 仅使用流式")
+}
+
+func (m *runnerCardModel) Stream(_ context.Context, _ []*schema.Message, _ ...model.Option) (*schema.StreamReader[*schema.Message], error) {
+	return schema.StreamReaderFromArray([]*schema.Message{schema.AssistantMessage("看看[[card:101]]这个", nil)}), nil
+}
+
+// TestRunnerCardMarkerRewrite 验证节目卡标记改写为 CUSTOM 且文本消息与终答不含标记
+func TestRunnerCardMarkerRewrite(t *testing.T) {
+	runner := newTestRunner(t, &EinoRunnerConfig{
+		Model:       &runnerCardModel{},
+		Instruction: "系统提示",
+		MaxStep:     4,
+		NewId:       func() string { return "msg_fixed" },
+	})
+	emitter := &runnerFakeEmitter{}
+
+	result, err := runner.AgentRun(context.Background(), runnerInput("你好"), emitter)
+	if err != nil {
+		t.Fatalf("运行失败: %v", err)
+	}
+	if result.FinalText != "看看这个" {
+		t.Fatalf("终答应剔除标记: %q", result.FinalText)
+	}
+	if strings.Contains(result.FinalText, "[[card:") {
+		t.Fatalf("终答不应包含标记: %q", result.FinalText)
+	}
+	if emitter.countOf("CUSTOM") != 1 || emitter.countOf("TEXT_MESSAGE_START") != 1 || emitter.countOf("TEXT_MESSAGE_END") != 1 {
+		t.Fatalf("帧序不符: %v", emitter.names())
+	}
+	for _, event := range emitter.events() {
+		if content, ok := event.(*vo.TextMessageContent); ok && strings.Contains(content.Delta, "[[card:") {
+			t.Fatalf("文本帧不应包含标记: %q", content.Delta)
+		}
+	}
+	var custom *vo.CustomProgramCard
+	for _, event := range emitter.events() {
+		if ev, ok := event.(*vo.CustomProgramCard); ok {
+			custom = ev
+		}
+	}
+	if custom == nil || custom.Type != vo.EventCustom || custom.EventName != vo.ProgramCardEventName || custom.Value == nil || custom.Value.ProgramId != "101" {
+		t.Fatalf("CUSTOM program.card 帧不符: %+v", custom)
+	}
+}
+
+// TestMessagesOf 验证历史问答成对注入、带创建时间时加时间前缀、无时间时不加前缀且最后附本轮 Message
+func TestMessagesOf(t *testing.T) {
+	cases := []struct {
+		name         string
+		input        *vo.RunInput
+		wantRoles    []schema.RoleType
+		wantContents []string
+	}{
+		{
+			name:         "无历史仅本轮提问",
+			input:        &vo.RunInput{Message: "本轮提问"},
+			wantRoles:    []schema.RoleType{schema.User},
+			wantContents: []string{"本轮提问"},
+		},
+		{
+			name: "历史带创建时间加前缀且成对保序",
+			input: &vo.RunInput{
+				History: []*vo.MessagePair{
+					{User: "第一问", Assistant: "第一答", CreatedAt: "2026-03-01 10:00:00"},
+					{User: "第二问", Assistant: "第二答", CreatedAt: "2026-03-01 10:05:00"},
+				},
+				Message: "本轮提问",
+			},
+			wantRoles: []schema.RoleType{schema.User, schema.Assistant, schema.User, schema.Assistant, schema.User},
+			wantContents: []string{
+				"[2026-03-01 10:00:00] 第一问", "第一答",
+				"[2026-03-01 10:05:00] 第二问", "第二答",
+				"本轮提问",
+			},
+		},
+		{
+			name: "历史无创建时间不加前缀",
+			input: &vo.RunInput{
+				History: []*vo.MessagePair{
+					{User: "上一问", Assistant: "上一答"},
+				},
+				Message: "本轮提问",
+			},
+			wantRoles:    []schema.RoleType{schema.User, schema.Assistant, schema.User},
+			wantContents: []string{"上一问", "上一答", "本轮提问"},
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			messages := messagesOf(c.input)
+			if len(messages) != len(c.wantRoles) {
+				t.Fatalf("消息条数 = %d, 期望 %d", len(messages), len(c.wantRoles))
+			}
+			for i, message := range messages {
+				if message.Role != c.wantRoles[i] || message.Content != c.wantContents[i] {
+					t.Fatalf("第 %d 条消息不符: got role=%q content=%q, want role=%q content=%q",
+						i, message.Role, message.Content, c.wantRoles[i], c.wantContents[i])
+				}
+			}
+		})
 	}
 }

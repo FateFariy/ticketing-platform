@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
 	"slices"
 	"strings"
 	"sync"
@@ -58,6 +59,27 @@ func mapperAssertNames(t *testing.T, frames []vo.Event, want ...string) {
 	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("帧序列不符，期望 %v，实际 %v", want, got)
+	}
+}
+
+// mapperAssertJSONKeys 断言事件序列化后的字段集合与协议约定完全一致
+func mapperAssertJSONKeys(t *testing.T, event vo.Event, want ...string) {
+	t.Helper()
+	encoded, err := json.Marshal(event)
+	if err != nil {
+		t.Fatalf("序列化事件 %s 失败: %v", event.Name(), err)
+	}
+	fields := make(map[string]json.RawMessage)
+	if err := json.Unmarshal(encoded, &fields); err != nil {
+		t.Fatalf("反序列化事件 %s 失败: %v", event.Name(), err)
+	}
+	if len(fields) != len(want) {
+		t.Fatalf("事件 %s 字段集合不符，期望 %v，实际 JSON %s", event.Name(), want, encoded)
+	}
+	for _, key := range want {
+		if _, ok := fields[key]; !ok {
+			t.Fatalf("事件 %s 缺少字段 %s，实际 JSON %s", event.Name(), key, encoded)
+		}
 	}
 }
 
@@ -123,13 +145,26 @@ func TestMapperTextLifecycle(t *testing.T) {
 				t.Fatalf("START/END 应各只一次，实际 %d/%d", len(starts), len(ends))
 			}
 			start, ok := starts[0].(*vo.TextMessageStart)
-			if !ok || start.Role != assistantMessageRole {
-				t.Fatalf("START 帧角色不符，实际 %#v", starts[0])
+			if !ok || start.Type != vo.EventTextMessageStart || start.MessageId != messageId {
+				t.Fatalf("START 帧字段不符，实际 %#v", starts[0])
 			}
+			mapperAssertJSONKeys(t, start, "type", "messageId")
+			end, ok := ends[0].(*vo.TextMessageEnd)
+			if !ok || end.Type != vo.EventTextMessageEnd || end.MessageId != messageId {
+				t.Fatalf("END 帧字段不符，实际 %#v", ends[0])
+			}
+			mapperAssertJSONKeys(t, end, "type", "messageId")
 			for _, frame := range frames {
 				if id := mapperTextMessageId(frame); id != messageId {
 					t.Fatalf("消息标识应固定为 %s，实际 %q", messageId, id)
 				}
+			}
+			for _, frame := range emit.mapperFrames("TEXT_MESSAGE_CONTENT") {
+				content, isContent := frame.(*vo.TextMessageContent)
+				if !isContent || content.Type != vo.EventTextMessageContent || content.MessageId != messageId {
+					t.Fatalf("CONTENT 帧字段不符，实际 %#v", frame)
+				}
+				mapperAssertJSONKeys(t, content, "type", "messageId", "delta")
 			}
 			if m.Text() != c.want {
 				t.Fatalf("文本拼接不符，期望 %q，实际 %q", c.want, m.Text())
@@ -170,16 +205,18 @@ func TestMapperToolCallStream(t *testing.T) {
 	mapperAssertNames(t, emit.mapperAll(), "TOOL_CALL_START", "TOOL_CALL_ARGS", "TOOL_CALL_ARGS", "TOOL_CALL_END")
 
 	start, ok := emit.mapperFrames("TOOL_CALL_START")[0].(*vo.ToolCallStart)
-	if !ok || start.ToolCallId != toolCallId || start.ToolName != toolName {
+	if !ok || start.Type != vo.EventToolCallStart || start.ToolCallId != toolCallId || start.ToolCallName != toolName {
 		t.Fatalf("TOOL_CALL_START 字段不符，实际 %#v", emit.mapperFrames("TOOL_CALL_START")[0])
 	}
+	mapperAssertJSONKeys(t, start, "type", "toolCallId", "toolCallName")
 
 	var args strings.Builder
 	for _, frame := range emit.mapperFrames("TOOL_CALL_ARGS") {
-		arg, ok := frame.(*vo.ToolCallArgs)
-		if !ok || arg.ToolCallId != toolCallId {
+		arg, isArgs := frame.(*vo.ToolCallArgs)
+		if !isArgs || arg.Type != vo.EventToolCallArgs || arg.ToolCallId != toolCallId {
 			t.Fatalf("TOOL_CALL_ARGS 字段不符，实际 %#v", frame)
 		}
+		mapperAssertJSONKeys(t, arg, "type", "toolCallId", "delta")
 		args.WriteString(arg.Delta)
 	}
 	if args.String() != `{"city":"上海"}` {
@@ -187,9 +224,10 @@ func TestMapperToolCallStream(t *testing.T) {
 	}
 
 	end, ok := emit.mapperFrames("TOOL_CALL_END")[0].(*vo.ToolCallEnd)
-	if !ok || end.ToolCallId != toolCallId {
+	if !ok || end.Type != vo.EventToolCallEnd || end.ToolCallId != toolCallId {
 		t.Fatalf("TOOL_CALL_END 字段不符，实际 %#v", emit.mapperFrames("TOOL_CALL_END")[0])
 	}
+	mapperAssertJSONKeys(t, end, "type", "toolCallId")
 }
 
 // TestMapperTextAcrossSteps 覆盖跨步文本汇入同一条消息、工具帧夹在两段文本之间
@@ -243,5 +281,180 @@ func TestMapperTextAcrossSteps(t *testing.T) {
 	}
 	if m.Text() != "前后" {
 		t.Fatalf("Text() 不符，实际 %q", m.Text())
+	}
+}
+
+// TestMapperProgramCardMarker 覆盖节目卡标记跨增量状态机：普通文本、单标记、跨 chunk、前缀缓冲、非法/未闭合丢弃、超长冲刷与 19 位 ID
+func TestMapperProgramCardMarker(t *testing.T) {
+	const messageId = "msg-1"
+	overlong := "[[card:" + strings.Repeat("1", 25)
+	longProgramId := strings.Repeat("9", 19)
+	cases := []struct {
+		name       string
+		deltas     []string
+		wantText   string
+		wantCards  []string
+		wantNames  []string
+		wantDeltas []string
+	}{
+		{
+			name:       "普通文本无标记原样输出",
+			deltas:     []string{"你好，我来帮你找演出。"},
+			wantText:   "你好，我来帮你找演出。",
+			wantNames:  []string{"TEXT_MESSAGE_START", "TEXT_MESSAGE_CONTENT", "TEXT_MESSAGE_END"},
+			wantDeltas: []string{"你好，我来帮你找演出。"},
+		},
+		{
+			name:       "单标记改写并剔除正文",
+			deltas:     []string{"你好[[card:101]]世界"},
+			wantText:   "你好世界",
+			wantCards:  []string{"101"},
+			wantNames:  []string{"TEXT_MESSAGE_START", "TEXT_MESSAGE_CONTENT", "CUSTOM", "TEXT_MESSAGE_CONTENT", "TEXT_MESSAGE_END"},
+			wantDeltas: []string{"你好", "世界"},
+		},
+		{
+			name:       "跨 chunk 拆分的前缀与标记",
+			deltas:     []string{"你好[[ca", "rd:101]]世界"},
+			wantText:   "你好世界",
+			wantCards:  []string{"101"},
+			wantNames:  []string{"TEXT_MESSAGE_START", "TEXT_MESSAGE_CONTENT", "CUSTOM", "TEXT_MESSAGE_CONTENT", "TEXT_MESSAGE_END"},
+			wantDeltas: []string{"你好", "世界"},
+		},
+		{
+			name:       "前缀中括号跨 chunk 缓冲",
+			deltas:     []string{"a[", "[card:101]]b"},
+			wantText:   "ab",
+			wantCards:  []string{"101"},
+			wantNames:  []string{"TEXT_MESSAGE_START", "TEXT_MESSAGE_CONTENT", "CUSTOM", "TEXT_MESSAGE_CONTENT", "TEXT_MESSAGE_END"},
+			wantDeltas: []string{"a", "b"},
+		},
+		{
+			name:       "多个标记保持顺序",
+			deltas:     []string{"A[[card:1]]B[[card:22]]C"},
+			wantText:   "ABC",
+			wantCards:  []string{"1", "22"},
+			wantNames:  []string{"TEXT_MESSAGE_START", "TEXT_MESSAGE_CONTENT", "CUSTOM", "TEXT_MESSAGE_CONTENT", "CUSTOM", "TEXT_MESSAGE_CONTENT", "TEXT_MESSAGE_END"},
+			wantDeltas: []string{"A", "B", "C"},
+		},
+		{
+			name:       "仅标记无正文不产生文本消息帧",
+			deltas:     []string{"[[card:101]]"},
+			wantText:   "",
+			wantCards:  []string{"101"},
+			wantNames:  []string{"CUSTOM"},
+			wantDeltas: nil,
+		},
+		{
+			name:       "非数字节目 ID 标记被丢弃",
+			deltas:     []string{"前[[card:abc]]后"},
+			wantText:   "前后",
+			wantNames:  []string{"TEXT_MESSAGE_START", "TEXT_MESSAGE_CONTENT", "TEXT_MESSAGE_CONTENT", "TEXT_MESSAGE_END"},
+			wantDeltas: []string{"前", "后"},
+		},
+		{
+			name:       "超过 19 位节目 ID 标记被丢弃",
+			deltas:     []string{"前[[card:12345678901234567890]]后"},
+			wantText:   "前后",
+			wantNames:  []string{"TEXT_MESSAGE_START", "TEXT_MESSAGE_CONTENT", "TEXT_MESSAGE_CONTENT", "TEXT_MESSAGE_END"},
+			wantDeltas: []string{"前", "后"},
+		},
+		{
+			name:       "未闭合标记收口丢弃",
+			deltas:     []string{"前[[card:10"},
+			wantText:   "前",
+			wantNames:  []string{"TEXT_MESSAGE_START", "TEXT_MESSAGE_CONTENT", "TEXT_MESSAGE_END"},
+			wantDeltas: []string{"前"},
+		},
+		{
+			name:       "尾部前缀残片收口丢弃",
+			deltas:     []string{"你好[[car"},
+			wantText:   "你好",
+			wantNames:  []string{"TEXT_MESSAGE_START", "TEXT_MESSAGE_CONTENT", "TEXT_MESSAGE_END"},
+			wantDeltas: []string{"你好"},
+		},
+		{
+			name:       "超过最大标记长度按普通文本冲刷",
+			deltas:     []string{overlong},
+			wantText:   overlong,
+			wantNames:  []string{"TEXT_MESSAGE_START", "TEXT_MESSAGE_CONTENT", "TEXT_MESSAGE_END"},
+			wantDeltas: []string{overlong},
+		},
+		{
+			name:       "19 位节目 ID 合法",
+			deltas:     []string{"[[card:" + longProgramId + "]]"},
+			wantText:   "",
+			wantCards:  []string{longProgramId},
+			wantNames:  []string{"CUSTOM"},
+			wantDeltas: nil,
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			ctx := context.Background()
+			emit := &mapperFakeEmitter{}
+			m := newEventMapper(emit, messageId)
+			for _, delta := range c.deltas {
+				mapperMustNoError(t, m.TextDelta(ctx, delta))
+			}
+			mapperMustNoError(t, m.Close(ctx))
+
+			frames := emit.mapperAll()
+			mapperAssertNames(t, frames, c.wantNames...)
+
+			var cards []string
+			var deltas []string
+			for _, frame := range frames {
+				switch ev := frame.(type) {
+				case *vo.CustomProgramCard:
+					if ev.Type != vo.EventCustom || ev.EventName != vo.ProgramCardEventName || ev.Value == nil {
+						t.Fatalf("CUSTOM 帧字段不符: %#v", ev)
+					}
+					mapperAssertJSONKeys(t, ev, "type", "name", "value")
+					cards = append(cards, ev.Value.ProgramId)
+				case *vo.TextMessageContent:
+					if ev.Type != vo.EventTextMessageContent || ev.MessageId != messageId {
+						t.Fatalf("文本帧字段不符: %#v", ev)
+					}
+					deltas = append(deltas, ev.Delta)
+				case *vo.TextMessageStart:
+					if ev.Type != vo.EventTextMessageStart || ev.MessageId != messageId {
+						t.Fatalf("START 帧字段不符: %#v", ev)
+					}
+					mapperAssertJSONKeys(t, ev, "type", "messageId")
+				case *vo.TextMessageEnd:
+					if ev.Type != vo.EventTextMessageEnd || ev.MessageId != messageId {
+						t.Fatalf("END 帧字段不符: %#v", ev)
+					}
+					mapperAssertJSONKeys(t, ev, "type", "messageId")
+				}
+			}
+			if !slices.Equal(cards, c.wantCards) {
+				t.Fatalf("节目卡序列不符: got %v, want %v", cards, c.wantCards)
+			}
+			if !slices.Equal(deltas, c.wantDeltas) {
+				t.Fatalf("文本增量序列不符: got %v, want %v", deltas, c.wantDeltas)
+			}
+
+			wantTextMsg := 0
+			if slices.Contains(c.wantNames, vo.EventTextMessageStart) {
+				wantTextMsg = 1
+			}
+			starts := emit.mapperFrames("TEXT_MESSAGE_START")
+			ends := emit.mapperFrames("TEXT_MESSAGE_END")
+			if len(starts) != wantTextMsg || len(ends) != wantTextMsg {
+				t.Fatalf("一轮文本消息 START/END 应各 %d 次，实际 %d/%d", wantTextMsg, len(starts), len(ends))
+			}
+			for _, frame := range frames {
+				if id := mapperTextMessageId(frame); id != "" && id != messageId {
+					t.Fatalf("文本帧 messageId 应为本轮固定值 %s，实际 %q", messageId, id)
+				}
+			}
+			if m.Text() != c.wantText {
+				t.Fatalf("Text() = %q, 期望 %q（必须不含标记）", m.Text(), c.wantText)
+			}
+			if c.wantText != overlong && strings.Contains(m.Text(), "[[card:") {
+				t.Fatalf("Text() 不应包含标记残片: %q", m.Text())
+			}
+		})
 	}
 }

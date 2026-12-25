@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/swiftbit/ticketing-platform/pkg/infra"
+	"github.com/swiftbit/ticketing-platform/pkg/utils"
 	"github.com/swiftbit/ticketing-platform/services/assistant/internal/domain/adapter"
 	"github.com/swiftbit/ticketing-platform/services/assistant/internal/domain/model/entity"
 	"github.com/swiftbit/ticketing-platform/services/assistant/internal/infrastructure/persistence/model"
@@ -32,6 +33,8 @@ func (r *ConversationTurnRepositoryImpl) InsertTurn(ctx context.Context, turn *e
 		UserId:         turn.UserId,
 		Question:       turn.Question,
 		Answer:         turn.Answer,
+		ProgramCards:   utils.NonNil(turn.ProgramCards),
+		CardMarkers:    utils.NonNil(turn.CardMarkers),
 	}
 	if err := r.DBWithContext(ctx).Create(&row).Error; err != nil {
 		return fmt.Errorf("写入会话 %s 轮次 %s: %w", turn.ConversationId, turn.TurnId, err)
@@ -39,13 +42,18 @@ func (r *ConversationTurnRepositoryImpl) InsertTurn(ctx context.Context, turn *e
 	return nil
 }
 
-// UpdateTurnAnswer 按轮次 ID 与会话 ID 补写助手回答
-func (r *ConversationTurnRepositoryImpl) UpdateTurnAnswer(ctx context.Context, conversationId, turnId, answer string) error {
+// UpdateTurnContent 以轮次实体按轮次 ID 与会话 ID 一次补写助手回答、节目卡快照与插入位置
+func (r *ConversationTurnRepositoryImpl) UpdateTurnContent(ctx context.Context, turn *entity.ConversationTurn) error {
 	err := r.DBWithContext(ctx).Model(&model.ConversationTurn{}).
-		Where("turn_id = ? AND conversation_id = ?", turnId, conversationId).
-		Update("answer", answer).Error
+		Where("turn_id = ? AND conversation_id = ?", turn.TurnId, turn.ConversationId).
+		Select("answer", "program_cards", "card_markers").
+		Updates(&model.ConversationTurn{
+			Answer:       turn.Answer,
+			ProgramCards: turn.ProgramCards,
+			CardMarkers:  turn.CardMarkers,
+		}).Error
 	if err != nil {
-		return fmt.Errorf("补写会话 %s 轮次 %s 回答: %w", conversationId, turnId, err)
+		return fmt.Errorf("补写会话 %s 轮次 %s 回答: %w", turn.ConversationId, turn.TurnId, err)
 	}
 	return nil
 }
