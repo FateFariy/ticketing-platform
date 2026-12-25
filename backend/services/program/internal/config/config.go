@@ -20,13 +20,10 @@ type Config struct {
 
 // Validate 聚合节目服务专属配置校验
 func (c Config) Validate() error {
-	if err := c.TagNormalize.Validate(); err != nil {
-		return err
+	if c.Grpc.UserAddr == "" {
+		return fmt.Errorf("program 配置非法: Grpc.UserAddr 不能为空")
 	}
 	if err := c.ProgramCache.Validate(); err != nil {
-		return err
-	}
-	if err := c.ProgramTypeCache.Validate(); err != nil {
 		return err
 	}
 	if err := c.Image.Validate(); err != nil {
@@ -59,10 +56,10 @@ type ProgramCacheConf struct {
 	NotFoundTTL time.Duration `json:",default=1m"` // 不存在节目的负缓存过期时间
 }
 
-// Validate 校验缓存过期时间必须大于 0
+// Validate 校验负缓存过期时间必须大于 0
 func (c ProgramCacheConf) Validate() error {
-	if c.TTL <= 0 {
-		return fmt.Errorf("program 配置非法: ProgramCache.TTL 必须大于 0")
+	if c.NotFoundTTL <= 0 {
+		return fmt.Errorf("program 配置非法: ProgramCache.NotFoundTTL 必须大于 0")
 	}
 	return nil
 }
@@ -70,20 +67,4 @@ func (c ProgramCacheConf) Validate() error {
 // ProgramTypeCacheConf 类型缓存配置
 type ProgramTypeCacheConf struct {
 	TTL time.Duration `json:",default=5m"` // 类型节点缓存过期时间
-}
-
-// Validate 校验缓存过期时间必须大于 0
-func (c ProgramTypeCacheConf) Validate() error {
-	if c.TTL <= 0 {
-		return fmt.Errorf("program 配置非法: ProgramTypeCache.TTL 必须大于 0")
-	}
-	return nil
-}
-
-// Validate 校验缓存过期时间必须大于 0
-func (c TagNormalizeConf) Validate() error {
-	if c.CacheTTL <= 0 {
-		return fmt.Errorf("program 配置非法: TagNormalize.CacheTTL 必须大于 0")
-	}
-	return nil
 }

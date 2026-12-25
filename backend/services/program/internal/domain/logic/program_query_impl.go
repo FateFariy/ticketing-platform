@@ -18,13 +18,18 @@ import (
 type ProgramQueryImpl struct {
 	repo        adapter.ProgramRepository
 	remainStore adapter.SeatRemainStore
+	favorite    adapter.FavoriteClient
 }
 
 var _ ProgramLogic = (*ProgramQueryImpl)(nil)
 
-// NewProgramQueryImpl 构造节目查询逻辑
-func NewProgramQueryImpl(repo adapter.ProgramRepository, remainStore adapter.SeatRemainStore) *ProgramQueryImpl {
-	return &ProgramQueryImpl{repo: repo, remainStore: remainStore}
+// NewProgramQueryImpl 构造节目查询逻辑；favorite 为必需依赖，由 cmd/bootstrap 装配保证非 nil
+func NewProgramQueryImpl(repo adapter.ProgramRepository, remainStore adapter.SeatRemainStore, favorite adapter.FavoriteClient) *ProgramQueryImpl {
+	return &ProgramQueryImpl{
+		repo:        repo,
+		remainStore: remainStore,
+		favorite:    favorite,
+	}
 }
 
 // SearchPrograms 按检索条件与分页取已上架节目，并按节目回填票档余量快照
@@ -84,7 +89,7 @@ func (s *ProgramQueryImpl) ListPrograms(ctx context.Context, programIds []int64)
 }
 
 // GetProgramDetail 组装节目详情；下架节目仍可见，已删除节目返回 3001
-func (s *ProgramQueryImpl) GetProgramDetail(ctx context.Context, programId int64) (*aggregate.Program, error) {
+func (s *ProgramQueryImpl) GetProgramDetail(ctx context.Context, programId, userId int64) (*aggregate.Program, error) {
 	program, err := s.repo.SelectProgramById(ctx, programId)
 	if err != nil {
 		return nil, err
@@ -97,7 +102,16 @@ func (s *ProgramQueryImpl) GetProgramDetail(ctx context.Context, programId int64
 	if err != nil {
 		logx.Errorf("[program] 读取节目 %d 余量快照失败，按 0 返回: %v", programId, err)
 	}
-	return s.toAggregate(program, shows[programId], categories[programId], remains), nil
+	agg := s.toAggregate(program, shows[programId], categories[programId], remains)
+	if userId > 0 {
+		isFavorite, err := s.favorite.IsFavorite(ctx, userId, programId)
+		if err != nil {
+			logx.Errorf("[program] 读取节目 %d 用户 %d 收藏状态失败，按未收藏返回: %v", programId, userId, err)
+		} else {
+			agg.IsFavorite = isFavorite
+		}
+	}
+	return agg, nil
 }
 
 // Remain 校验票档归属后返回实时余量；未初始化返回 0

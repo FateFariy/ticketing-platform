@@ -10,10 +10,13 @@ import (
 	"github.com/swiftbit/ticketing-platform/services/program/internal/domain/model/enum"
 )
 
+// maxCities 单次检索允许的最大城市数，避免无界 IN 条件
+const maxCities = 8
+
 // SearchProgramsParams 节目检索的协议无关原始参数，日期与金额沿用协议侧字符串表示
 type SearchProgramsParams struct {
 	Keyword  string
-	City     string
+	Cities   []string
 	Genres   []string
 	Venues   []string
 	Artists  []string
@@ -30,7 +33,7 @@ type SearchProgramsParams struct {
 // ProgramQuery 检索领域入参
 type ProgramQuery struct {
 	Keyword  string
-	City     string
+	Cities   []string
 	Genres   []string
 	Venues   []string
 	Artists  []string
@@ -74,7 +77,7 @@ func NewProgramQuery(p *SearchProgramsParams) (*ProgramQuery, error) {
 
 	return &ProgramQuery{
 		Keyword:  strings.TrimSpace(p.Keyword),
-		City:     strings.TrimSpace(p.City),
+		Cities:   utils.Limit(utils.NormalizeValues(p.Cities, false), maxCities),
 		Genres:   utils.NormalizeValues(p.Genres, true),
 		Venues:   utils.NormalizeValues(p.Venues, false),
 		Artists:  utils.NormalizeValues(p.Artists, false),

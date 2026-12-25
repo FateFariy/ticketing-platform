@@ -55,8 +55,8 @@ func (r *programRepositoryImpl) SearchPrograms(ctx context.Context, q *vo.Progra
 			db = db.Where("(title LIKE ? OR description LIKE ? OR CAST(artists AS CHAR) LIKE ? OR CAST(genres AS CHAR) LIKE ?)",
 				pattern, pattern, pattern, pattern)
 		}
-		if q.City != "" {
-			db = db.Where("city = ?", q.City)
+		if len(q.Cities) > 0 {
+			db = db.Where("city IN ?", q.Cities)
 		}
 		if len(q.Genres) > 0 {
 			parts := make([]string, 0, len(q.Genres))

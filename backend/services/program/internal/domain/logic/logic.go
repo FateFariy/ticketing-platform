@@ -17,8 +17,8 @@ type ProgramLogic interface {
 	// ListPrograms 按 ID 批量取回并按入参顺序返回
 	ListPrograms(ctx context.Context, programIds []int64) ([]*aggregate.Program, error)
 
-	// GetProgramDetail 组装节目详情
-	GetProgramDetail(ctx context.Context, programId int64) (*aggregate.Program, error)
+	// GetProgramDetail 组装节目详情；userId > 0 时补齐当前用户收藏状态，失败降级为 false
+	GetProgramDetail(ctx context.Context, programId, userId int64) (*aggregate.Program, error)
 
 	// Remain 查询票档实时余量
 	Remain(ctx context.Context, programId, ticketCategoryId int64) (int64, error)

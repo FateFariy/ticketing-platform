@@ -66,6 +66,7 @@ type SearchProgramsResp struct {
 // GetProgramDetailReq 节目详情请求
 type GetProgramDetailReq struct {
 	ProgramId int64 `path:"programId"`
+	UserId    int64 `form:"userId,optional"`
 }
 
 // ProgramDetailItem 节目详情条目
@@ -73,6 +74,7 @@ type ProgramDetailItem struct {
 	*ProgramSummaryItem
 	Description     string   `json:"description"`
 	DetailImageUrls []string `json:"detailImageUrls"` // 详情图片地址数组
+	IsFavorite      bool     `json:"isFavorite"`      // 当前用户是否已收藏该节目
 }
 
 // GetProgramDetailResp 节目详情响应

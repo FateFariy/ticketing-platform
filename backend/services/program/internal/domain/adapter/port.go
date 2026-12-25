@@ -22,6 +22,12 @@ type TagDictionary interface {
 	ListTagValues(ctx context.Context, dimension enum.TagDimension) ([]string, error)
 }
 
+// FavoriteClient 收藏状态只读端口：向 user 服务单点查询某用户是否已收藏某节目
+type FavoriteClient interface {
+	// IsFavorite 判断该用户是否已收藏该节目；下游不可用时返回 error，由详情链路降级处理
+	IsFavorite(ctx context.Context, userId, programId int64) (bool, error)
+}
+
 // SeatInventoryStore 座位库存读写端口：初始化、锁定、释放与确认均在 Redis 内原子完成
 type SeatInventoryStore interface {
 	// InitProgram 初始化节目下各票档的可售座位池、余量与单价，已初始化的票档跳过

@@ -15,6 +15,7 @@ import (
 	"github.com/swiftbit/ticketing-platform/services/program/internal/config"
 	"github.com/swiftbit/ticketing-platform/services/program/internal/domain/logic"
 	"github.com/swiftbit/ticketing-platform/services/program/internal/infrastructure/persistence"
+	"github.com/swiftbit/ticketing-platform/services/program/internal/infrastructure/port/rpc"
 	"github.com/swiftbit/ticketing-platform/services/program/internal/infrastructure/port/storage"
 	programrpc "github.com/swiftbit/ticketing-platform/services/program/internal/trigger/grpc"
 	"github.com/swiftbit/ticketing-platform/services/program/internal/trigger/handler"
@@ -62,9 +63,17 @@ func Build(c *config.Config) (*infra.Server, error) {
 	}
 	logx.Infof("[program] 类型缓存已装配: TTL=%s", c.ProgramTypeCache.TTL)
 
+	// 收藏状态经 user gRPC 单点查询；连接建立失败即拒绝启动（与 user 连 program 对称）
+	userConn, err := infra.DialGrpc(c.Grpc.UserAddr)
+	if err != nil {
+		return nil, fmt.Errorf("连接 user 服务失败: %w", err)
+	}
+	logx.Infof("[program] user gRPC 已连接: %s", c.Grpc.UserAddr)
+
 	cachedRepo := persistence.NewCachedProgramRepository(infra.NewTxManager(db), programCache, typeCache)
 	remainStore := storage.NewSeatRemainStore(rdb)
-	programLogic := logic.NewProgramQueryImpl(cachedRepo, remainStore)
+	favoriteClient := rpc.NewFavoriteClientFromConn(userConn)
+	programLogic := logic.NewProgramQueryImpl(cachedRepo, remainStore, favoriteClient)
 	seatInventoryStore := storage.NewSeatInventoryStore(rdb)
 	seatInventoryLogic := logic.NewSeatInventoryImpl(cachedRepo, seatInventoryStore)
 	orderEventConsumer, err := mqpkg.NewConsumer(&c.RocketMQ, programmq.NewOrderEventConsumer(seatInventoryLogic).Handle)
@@ -87,7 +96,8 @@ func Build(c *config.Config) (*infra.Server, error) {
 	logx.Infof("[program] gRPC 监听地址: %s", c.Rpc.ListenOn)
 
 	// 聚合生命周期组件：进程退出时按逆序关闭各组件
-	server := infra.NewServer(httpSrv, rpcSrv, infra.CloserComponent(rdb), infra.SqlCloser(db), orderEventConsumer)
+	server := infra.NewServer(httpSrv, rpcSrv, infra.CloserComponent(rdb), infra.CloserComponent(userConn),
+		infra.SqlCloser(db), orderEventConsumer)
 
 	return server, nil
 }

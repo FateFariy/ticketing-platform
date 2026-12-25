@@ -34,7 +34,7 @@ func NewProgramRpcServer(programLogic logic.ProgramLogic, seatLogic logic.SeatIn
 func (s *ProgramRpcServer) SearchPrograms(ctx context.Context, req *pb.SearchProgramsReq) (*pb.SearchProgramsResp, error) {
 	query, err := vo.NewProgramQuery(&vo.SearchProgramsParams{
 		Keyword:  req.GetKeyword(),
-		City:     req.GetCity(),
+		Cities:   req.GetCities(),
 		Genres:   req.GetGenres(),
 		Venues:   req.GetVenues(),
 		Artists:  req.GetArtists(),
@@ -77,7 +77,7 @@ func (s *ProgramRpcServer) GetProgramDetail(ctx context.Context, req *pb.GetProg
 	if req.GetProgramId() <= 0 {
 		return detailError(common.ErrInvalidParam), nil
 	}
-	detail, err := s.programLogic.GetProgramDetail(ctx, req.GetProgramId())
+	detail, err := s.programLogic.GetProgramDetail(ctx, req.GetProgramId(), 0)
 	if err != nil {
 		return detailError(err), nil
 	}

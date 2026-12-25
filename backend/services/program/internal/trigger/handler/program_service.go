@@ -26,9 +26,13 @@ func NewProgramService(programLogic logic.ProgramLogic) *ProgramService {
 
 // SearchPrograms 多条件检索已上架节目
 func (s *ProgramService) SearchPrograms(ctx context.Context, req *api.SearchProgramsReq) (*api.SearchProgramsResp, error) {
+	var cities []string
+	if req.City != "" {
+		cities = []string{req.City}
+	}
 	q, err := vo.NewProgramQuery(&vo.SearchProgramsParams{
 		Keyword:  req.Keyword,
-		City:     req.City,
+		Cities:   cities,
 		Genres:   req.Genres,
 		Venues:   req.Venues,
 		Artists:  req.Artists,
@@ -53,7 +57,7 @@ func (s *ProgramService) SearchPrograms(ctx context.Context, req *api.SearchProg
 
 // GetProgramDetail 查询节目详情
 func (s *ProgramService) GetProgramDetail(ctx context.Context, req *api.GetProgramDetailReq) (*api.GetProgramDetailResp, error) {
-	detail, err := s.programLogic.GetProgramDetail(ctx, req.ProgramId)
+	detail, err := s.programLogic.GetProgramDetail(ctx, req.ProgramId, req.UserId)
 	if err != nil {
 		return nil, err
 	}
@@ -62,6 +66,7 @@ func (s *ProgramService) GetProgramDetail(ctx context.Context, req *api.GetProgr
 			ProgramSummaryItem: toSummaryItem(detail),
 			Description:        detail.Program.Description,
 			DetailImageUrls:    detail.Program.DetailImageUrls,
+			IsFavorite:         detail.IsFavorite,
 		},
 	}, nil
 }
