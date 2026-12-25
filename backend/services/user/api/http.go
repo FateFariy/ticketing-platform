@@ -37,14 +37,14 @@ type HTTPServer interface {
 	// DeleteTicketUser 删除购票人
 	DeleteTicketUser(ctx context.Context, req *DeleteTicketUserReq) error
 
-	// AddWishlist 添加节目收藏
-	AddWishlist(ctx context.Context, req *AddWishlistReq) error
+	// AddFavorite 添加节目收藏
+	AddFavorite(ctx context.Context, req *AddFavoriteReq) error
 
-	// DeleteWishlist 取消节目收藏
-	DeleteWishlist(ctx context.Context, req *DeleteWishlistReq) error
+	// DeleteFavorite 取消节目收藏
+	DeleteFavorite(ctx context.Context, req *DeleteFavoriteReq) error
 
-	// ListWishlist 查询收藏节目清单
-	ListWishlist(ctx context.Context, req *ListWishlistReq) (*ListWishlistResp, error)
+	// ListFavorite 查询收藏节目清单
+	ListFavorite(ctx context.Context, req *ListFavoriteReq) (*ListFavoriteResp, error)
 }
 
 // RegisterHandler POST /user/register —— 用户注册
@@ -84,17 +84,17 @@ func DeleteTicketUserHandler(srv HTTPServer) http.HandlerFunc {
 	return common.BindErrHandler(srv.DeleteTicketUser)
 }
 
-// AddWishlistHandler POST /wishlists —— 添加节目收藏
-func AddWishlistHandler(srv HTTPServer) http.HandlerFunc {
-	return common.BindErrHandler(srv.AddWishlist)
+// AddFavoriteHandler POST /favorites —— 添加节目收藏
+func AddFavoriteHandler(srv HTTPServer) http.HandlerFunc {
+	return common.BindErrHandler(srv.AddFavorite)
 }
 
-// DeleteWishlistHandler DELETE wishlists/:programId —— 取消节目收藏
-func DeleteWishlistHandler(srv HTTPServer) http.HandlerFunc {
-	return common.BindErrHandler(srv.DeleteWishlist)
+// DeleteFavoriteHandler DELETE favorites/:programId —— 取消节目收藏
+func DeleteFavoriteHandler(srv HTTPServer) http.HandlerFunc {
+	return common.BindErrHandler(srv.DeleteFavorite)
 }
 
-// ListWishlistHandler GET wishlists —— 收藏节目清单
-func ListWishlistHandler(srv HTTPServer) http.HandlerFunc {
-	return common.BindHandler(srv.ListWishlist)
+// ListFavoriteHandler GET favorites —— 收藏节目清单
+func ListFavoriteHandler(srv HTTPServer) http.HandlerFunc {
+	return common.BindHandler(srv.ListFavorite)
 }

@@ -35,7 +35,7 @@ func NewProgramClientFromConn(conn *grpc.ClientConn) *ProgramClientImpl {
 }
 
 // ListProgramBriefs 按 ID 批量取节目摘要并映射为收藏条目摘要，错误口径与 order 的节目客户端一致
-func (c *ProgramClientImpl) ListProgramBriefs(ctx context.Context, programIds []int64) ([]*vo.WishlistItem, error) {
+func (c *ProgramClientImpl) ListProgramBriefs(ctx context.Context, programIds []int64) ([]*vo.FavoriteItem, error) {
 	resp, err := c.client.ListPrograms(ctx, &pb.ListProgramsReq{ProgramIds: programIds})
 	if err != nil {
 		return nil, common.ErrUnavailable.Wrap(err)
@@ -43,8 +43,8 @@ func (c *ProgramClientImpl) ListProgramBriefs(ctx context.Context, programIds []
 	if resp.GetCode() != 0 {
 		return nil, common.NewBizError(int(resp.GetCode()), resp.GetMsg())
 	}
-	return utils.Map(resp.GetPrograms(), func(p *pb.ProgramSummary) *vo.WishlistItem {
-		return &vo.WishlistItem{
+	return utils.Map(resp.GetPrograms(), func(p *pb.ProgramSummary) *vo.FavoriteItem {
+		return &vo.FavoriteItem{
 			ProgramId:   p.GetProgramId(),
 			ShelfStatus: mapShelfStatus(p.GetListed()),
 			Title:       p.GetTitle(),

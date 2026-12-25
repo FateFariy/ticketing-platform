@@ -131,34 +131,34 @@ func (s *UserService) DeleteTicketUser(ctx context.Context, req *api.DeleteTicke
 	return s.userLogic.Delete(ctx, userId, req.TicketUserId)
 }
 
-// AddWishlist 为当前登录用户添加节目收藏
-func (s *UserService) AddWishlist(ctx context.Context, req *api.AddWishlistReq) error {
+// AddFavorite 为当前登录用户添加节目收藏
+func (s *UserService) AddFavorite(ctx context.Context, req *api.AddFavoriteReq) error {
 	userId, _ := auth.UserIdFrom(ctx)
-	return s.userLogic.AddWishlist(ctx, &entity.Wishlist{UserId: userId, ProgramId: req.ProgramId})
+	return s.userLogic.AddFavorite(ctx, &entity.Favorite{UserId: userId, ProgramId: req.ProgramId})
 }
 
-// DeleteWishlist 取消当前登录用户对节目的收藏
-func (s *UserService) DeleteWishlist(ctx context.Context, req *api.DeleteWishlistReq) error {
+// DeleteFavorite 取消当前登录用户对节目的收藏
+func (s *UserService) DeleteFavorite(ctx context.Context, req *api.DeleteFavoriteReq) error {
 	userId, _ := auth.UserIdFrom(ctx)
-	return s.userLogic.DeleteWishlist(ctx, userId, req.ProgramId)
+	return s.userLogic.DeleteFavorite(ctx, userId, req.ProgramId)
 }
 
-// ListWishlist 查询当前登录用户的收藏清单，条目携带节目摘要与节目状态
-func (s *UserService) ListWishlist(ctx context.Context, req *api.ListWishlistReq) (*api.ListWishlistResp, error) {
+// ListFavorite 查询当前登录用户的收藏清单，条目携带节目摘要与节目状态
+func (s *UserService) ListFavorite(ctx context.Context, req *api.ListFavoriteReq) (*api.ListFavoriteResp, error) {
 	userId, _ := auth.UserIdFrom(ctx)
-	items, total, err := s.userLogic.ListWishlist(ctx, userId, req.Page, req.PageSize)
+	items, total, err := s.userLogic.ListFavorite(ctx, userId, req.Page, req.PageSize)
 	if err != nil {
 		return nil, err
 	}
-	return &api.ListWishlistResp{
-		Items: utils.Map(items, toWishlistItem),
+	return &api.ListFavoriteResp{
+		Items: utils.Map(items, toFavoriteItem),
 		Total: total,
 	}, nil
 }
 
-// toWishlistItem 把收藏条目值对象转换为 HTTP 条目
-func toWishlistItem(item *vo.WishlistItem) *api.WishlistItem {
-	return &api.WishlistItem{
+// toFavoriteItem 把收藏条目值对象转换为 HTTP 条目
+func toFavoriteItem(item *vo.FavoriteItem) *api.FavoriteItem {
+	return &api.FavoriteItem{
 		ProgramId:   item.ProgramId,
 		ShelfStatus: int32(item.ShelfStatus),
 		Title:       item.Title,
@@ -167,6 +167,6 @@ func toWishlistItem(item *vo.WishlistItem) *api.WishlistItem {
 		Venue:       item.Venue,
 		ShowTime:    item.ShowTime,
 		MinPrice:    item.MinPrice,
-		Genres:      utils.CloneNonNil(item.Genres),
+		Genres:      utils.NonNil(item.Genres),
 	}
 }

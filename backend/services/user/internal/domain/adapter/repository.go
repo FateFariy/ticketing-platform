@@ -34,17 +34,20 @@ type UserRepository interface {
 	CountValidTicketUserByIds(ctx context.Context, UserId int64, TicketUserIds []int64) (int64, error)
 }
 
-// WishlistRepository wishlist 表的收藏关系仓储端口
-type WishlistRepository interface {
-	// InsertWishlist 插入收藏关系；复合主键冲突视为成功，不改写已有记录
-	InsertWishlist(ctx context.Context, wishlist *entity.Wishlist) error
+// FavoriteRepository favorite 表的收藏关系仓储端口
+type FavoriteRepository interface {
+	// InsertFavorite 插入收藏关系；复合主键冲突视为成功，不改写已有记录
+	InsertFavorite(ctx context.Context, favorite *entity.Favorite) error
 
-	// ListWishlistByUserId 按用户分页列出该页收藏关系，按 created_at DESC, program_id DESC 排序
-	ListWishlistByUserId(ctx context.Context, userId int64, page, pageSize int) ([]*entity.Wishlist, error)
+	// ListFavoriteByUserId 按用户分页列出该页收藏关系，按 created_at DESC, program_id DESC 排序
+	ListFavoriteByUserId(ctx context.Context, userId int64, page, pageSize int) ([]*entity.Favorite, error)
 
-	// CountWishlist 统计该用户的收藏关系总数，用于空页仍返回真实总数
-	CountWishlist(ctx context.Context, userId int64) (int64, error)
+	// CountFavorite 统计该用户的收藏关系总数，用于空页仍返回真实总数
+	CountFavorite(ctx context.Context, userId int64) (int64, error)
 
-	// DeleteWishlist 物理删除收藏关系；影响 0 行视为成功
-	DeleteWishlist(ctx context.Context, wishlist *entity.Wishlist) error
+	// DeleteFavorite 物理删除收藏关系；影响 0 行视为成功
+	DeleteFavorite(ctx context.Context, favorite *entity.Favorite) error
+
+	// CountFavoriteByUserAndProgram 统计给定用户对给定节目的收藏关系数（复合主键下至多为 1）
+	CountFavoriteByUserAndProgram(ctx context.Context, userId, programId int64) (int64, error)
 }

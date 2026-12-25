@@ -2,8 +2,8 @@ package vo
 
 import "github.com/swiftbit/ticketing-platform/services/user/internal/domain/model/enum"
 
-// WishlistItem 收藏条目值对象：收藏关系 + 节目摘要 + 节目状态
-type WishlistItem struct {
+// FavoriteItem 收藏条目值对象：收藏关系 + 节目摘要 + 节目状态
+type FavoriteItem struct {
 	ProgramId   int64            // 节目 ID
 	ShelfStatus enum.ShelfStatus // 节目状态：1 在售 2 已下架 3 已失效
 	Title       string           // 节目标题

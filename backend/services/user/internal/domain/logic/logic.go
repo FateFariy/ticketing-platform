@@ -47,20 +47,23 @@ type TicketUserLogic interface {
 	VerifyTicketUser(ctx context.Context, UserId int64, TicketUserIds []int64) error
 }
 
-// WishlistLogic 收藏角色：添加、取消与按用户隔离的清单查询
-type WishlistLogic interface {
-	// AddWishlist 添加收藏；重复收藏返回成功且不改写已有记录
-	AddWishlist(ctx context.Context, wishlist *entity.Wishlist) error
+// FavoriteLogic 收藏角色：添加、取消与按用户隔离的清单查询
+type FavoriteLogic interface {
+	// AddFavorite 添加收藏；重复收藏返回成功且不改写已有记录
+	AddFavorite(ctx context.Context, favorite *entity.Favorite) error
 
-	// ListWishlist 分页列出用户名下的收藏条目，返回该页条目与总数；节目失效不丢关系，
+	// ListFavorite 分页列出用户名下的收藏条目，返回该页条目与总数；节目失效不丢关系，
 	// 该页无关系时返回非 nil 空切片且不调用节目端口
-	ListWishlist(ctx context.Context, userId int64, page, pageSize int) ([]*vo.WishlistItem, int64, error)
+	ListFavorite(ctx context.Context, userId int64, page, pageSize int) ([]*vo.FavoriteItem, int64, error)
 
-	// ListWishlistProgramIds 取该用户最近收藏的前 limit 个节目 ID，不补齐摘要，供只读 gRPC 契约使用
-	ListWishlistProgramIds(ctx context.Context, userId int64, limit int) ([]int64, error)
+	// ListFavoriteProgramIds 取该用户最近收藏的前 limit 个节目 ID，不补齐摘要，供只读 gRPC 契约使用
+	ListFavoriteProgramIds(ctx context.Context, userId int64, limit int) ([]int64, error)
 
-	// DeleteWishlist 取消收藏；关系不存在返回成功
-	DeleteWishlist(ctx context.Context, userId, programId int64) error
+	// DeleteFavorite 取消收藏；关系不存在返回成功
+	DeleteFavorite(ctx context.Context, userId, programId int64) error
+
+	// IsFavorite 判断该用户是否已收藏该节目，供单点只读查询
+	IsFavorite(ctx context.Context, userId, programId int64) (bool, error)
 }
 
 // UserLogic user 域组合接口，聚合四个角色能力
@@ -68,5 +71,5 @@ type UserLogic interface {
 	UserAuthLogic
 	UserInfoLogic
 	TicketUserLogic
-	WishlistLogic
+	FavoriteLogic
 }

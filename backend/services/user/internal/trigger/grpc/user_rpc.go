@@ -14,7 +14,7 @@ type UserRpcServer struct {
 	pb.UnimplementedUserServer
 
 	ticketUserLogic logic.TicketUserLogic // 购票人角色接口，gRPC 只依赖该最小接口
-	wishlistLogic   logic.WishlistLogic   // 收藏角色接口
+	favoriteLogic   logic.FavoriteLogic   // 收藏角色接口
 }
 
 var _ pb.UserServer = (*UserRpcServer)(nil)
@@ -23,7 +23,7 @@ var _ pb.UserServer = (*UserRpcServer)(nil)
 func NewUserRpcServer(userLogic logic.UserLogic) *UserRpcServer {
 	return &UserRpcServer{
 		ticketUserLogic: userLogic,
-		wishlistLogic:   userLogic,
+		favoriteLogic:   userLogic,
 	}
 }
 
@@ -45,17 +45,36 @@ func (s *UserRpcServer) VerifyTicketUser(ctx context.Context, req *pb.VerifyTick
 	return &pb.VerifyTicketUserResp{Code: 0, Msg: "ok"}, nil
 }
 
-// ListWishlist 只读返回该用户的节目 ID 与总数：不补齐节目摘要，摘要由调用方按需向 program 获取
-func (s *UserRpcServer) ListWishlist(ctx context.Context, req *pb.ListWishlistReq) (*pb.ListWishlistResp, error) {
+// ListFavorite 只读返回该用户的节目 ID 与总数：不补齐节目摘要，摘要由调用方按需向 program 获取
+func (s *UserRpcServer) ListFavorite(ctx context.Context, req *pb.ListFavoriteReq) (*pb.ListFavoriteResp, error) {
 	if req.GetUserId() <= 0 {
-		return wishlistError(common.ErrInvalidParam), nil
+		return favoriteError(common.ErrInvalidParam), nil
 	}
 
-	programIds, err := s.wishlistLogic.ListWishlistProgramIds(ctx, req.GetUserId(), int(req.GetLimit()))
+	programIds, err := s.favoriteLogic.ListFavoriteProgramIds(ctx, req.GetUserId(), int(req.GetLimit()))
 	if err != nil {
-		return wishlistError(err), nil
+		return favoriteError(err), nil
 	}
-	return &pb.ListWishlistResp{Code: 0, Msg: "ok", ProgramIds: programIds}, nil
+	return &pb.ListFavoriteResp{Code: 0, Msg: "ok", ProgramIds: programIds}, nil
+}
+
+// IsFavorite 单点查询某用户是否已收藏某节目，供节目详情补齐收藏状态；入参非法返回 1001
+func (s *UserRpcServer) IsFavorite(ctx context.Context, req *pb.IsFavoriteReq) (*pb.IsFavoriteResp, error) {
+	if req.GetUserId() <= 0 || req.GetProgramId() <= 0 {
+		return isFavoriteError(common.ErrInvalidParam), nil
+	}
+
+	isFavorite, err := s.favoriteLogic.IsFavorite(ctx, req.GetUserId(), req.GetProgramId())
+	if err != nil {
+		return isFavoriteError(err), nil
+	}
+	return &pb.IsFavoriteResp{Code: 0, Msg: "ok", IsFavorite: isFavorite}, nil
+}
+
+// isFavoriteError 把领域错误归一为单点收藏状态响应
+func isFavoriteError(err error) *pb.IsFavoriteResp {
+	code, msg := common.CodeMsg(err)
+	return &pb.IsFavoriteResp{Code: code, Msg: msg}
 }
 
 // verifyError 把领域错误归一为校验响应
@@ -64,8 +83,8 @@ func verifyError(err error) *pb.VerifyTicketUserResp {
 	return &pb.VerifyTicketUserResp{Code: code, Msg: msg}
 }
 
-// wishlistError 把领域错误归一为收藏清单响应
-func wishlistError(err error) *pb.ListWishlistResp {
+// favoriteError 把领域错误归一为收藏清单响应
+func favoriteError(err error) *pb.ListFavoriteResp {
 	code, msg := common.CodeMsg(err)
-	return &pb.ListWishlistResp{Code: code, Msg: msg}
+	return &pb.ListFavoriteResp{Code: code, Msg: msg}
 }

@@ -67,18 +67,18 @@ func RegisterHandlers(server *rest.Server, srv HTTPServer, middlewares ...rest.M
 		// 收藏相关端点
 		{
 			Method:  http.MethodPost,
-			Path:    "/wishlists",
-			Handler: AddWishlistHandler(srv),
+			Path:    "/favorites",
+			Handler: AddFavoriteHandler(srv),
 		},
 		{
 			Method:  http.MethodDelete,
-			Path:    "/wishlists/:programId",
-			Handler: DeleteWishlistHandler(srv),
+			Path:    "/favorites/:programId",
+			Handler: DeleteFavoriteHandler(srv),
 		},
 		{
 			Method:  http.MethodGet,
-			Path:    "/wishlists",
-			Handler: ListWishlistHandler(srv),
+			Path:    "/favorites",
+			Handler: ListFavoriteHandler(srv),
 		},
 	}
 

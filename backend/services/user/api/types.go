@@ -91,24 +91,24 @@ type DeleteTicketUserReq struct {
 	TicketUserId int64 `path:"ticketUserId"` // 待删除的购票人 ID
 }
 
-// AddWishlistReq 添加节目收藏请求
-type AddWishlistReq struct {
+// AddFavoriteReq 添加节目收藏请求
+type AddFavoriteReq struct {
 	ProgramId int64 `json:"programId,string"` // 节目 ID
 }
 
-// DeleteWishlistReq 取消节目收藏请求
-type DeleteWishlistReq struct {
+// DeleteFavoriteReq 取消节目收藏请求
+type DeleteFavoriteReq struct {
 	ProgramId int64 `path:"programId"` // 节目 ID
 }
 
-// ListWishlistReq 收藏清单请求：分页由查询参数指定
-type ListWishlistReq struct {
+// ListFavoriteReq 收藏清单请求：分页由查询参数指定
+type ListFavoriteReq struct {
 	Page     int `form:"page,default=1"`      // 页码，从 1 开始，默认 1
 	PageSize int `form:"pageSize,default=20"` // 每页条数，默认 20，上限 50
 }
 
-// WishlistItem 收藏条目：节目摘要由服务端补齐
-type WishlistItem struct {
+// FavoriteItem 收藏条目：节目摘要由服务端补齐
+type FavoriteItem struct {
 	ProgramId   int64    `json:"programId,string"` // 节目 ID
 	ShelfStatus int32    `json:"shelfStatus"`      // 节目状态：1 在售 2 已下架 3 已失效
 	Title       string   `json:"title"`            // 节目标题
@@ -120,8 +120,8 @@ type WishlistItem struct {
 	Genres      []string `json:"genres"`           // 节目类型
 }
 
-// ListWishlistResp 收藏清单响应，空列表返回 []
-type ListWishlistResp struct {
-	Items []*WishlistItem `json:"items"` // 收藏条目，按收藏创建时间倒序
+// ListFavoriteResp 收藏清单响应，空列表返回 []
+type ListFavoriteResp struct {
+	Items []*FavoriteItem `json:"items"` // 收藏条目，按收藏创建时间倒序
 	Total int64           `json:"total"` // 该用户全部收藏数
 }

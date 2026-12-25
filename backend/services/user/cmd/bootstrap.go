@@ -51,11 +51,11 @@ func Build(c *config.Config) (*infra.Server, error) {
 
 	// 仓储、节目查询端口与登录状态端口注入同一领域逻辑，HTTP 与 gRPC 共用该实例
 	repo := persistence.NewUserRepository(infra.NewTxManager(db))
-	wishlistRepo := persistence.NewWishlistRepository(infra.NewTxManager(db))
+	favoriteRepo := persistence.NewFavoriteRepository(infra.NewTxManager(db))
 	programs := rpc.NewProgramClientFromConn(conn)
 	loginStateStore := cache.NewLoginStateStore(rdb)
 	tokenStore := tokenstore.NewRedisStore(rdb)
-	userLogic := logic.NewUserLogic(repo, wishlistRepo, programs, loginStateStore, tokenStore, c.Auth.Secret,
+	userLogic := logic.NewUserLogic(repo, favoriteRepo, programs, loginStateStore, tokenStore, c.Auth.Secret,
 		c.Auth.Expire, c.Auth.RefreshSecret, c.Auth.RefreshExpire)
 
 	userSvc := handler.NewUserService(userLogic)

@@ -22,5 +22,5 @@ type LoginStateStore interface {
 // ProgramQueryClient 节目查询端口，为收藏清单批量补齐节目摘要
 type ProgramQueryClient interface {
 	// ListProgramBriefs 按 programId 批量取收藏摘要，返回顺序与入参一致，未命中项不返回
-	ListProgramBriefs(ctx context.Context, programIds []int64) ([]*vo.WishlistItem, error)
+	ListProgramBriefs(ctx context.Context, programIds []int64) ([]*vo.FavoriteItem, error)
 }

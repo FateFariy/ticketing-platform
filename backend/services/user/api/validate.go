@@ -74,7 +74,7 @@ func (r *UpdatePasswordReq) Validate() error {
 }
 
 // Validate 校验添加收藏请求参数
-func (r *AddWishlistReq) Validate() error {
+func (r *AddFavoriteReq) Validate() error {
 	if r.ProgramId <= 0 {
 		return errors.New("programId 必须大于 0")
 	}
@@ -82,7 +82,7 @@ func (r *AddWishlistReq) Validate() error {
 }
 
 // Validate 校验取消收藏请求参数
-func (r *DeleteWishlistReq) Validate() error {
+func (r *DeleteFavoriteReq) Validate() error {
 	if r.ProgramId <= 0 {
 		return errors.New("programId 必须大于 0")
 	}
@@ -90,7 +90,7 @@ func (r *DeleteWishlistReq) Validate() error {
 }
 
 // Validate 校验收藏清单请求参数：显式 page=0 会保留零值（default 只在参数缺省时生效），故在此拦截
-func (r *ListWishlistReq) Validate() error {
+func (r *ListFavoriteReq) Validate() error {
 	if r.Page <= 0 {
 		return errors.New("page 必须大于 0")
 	}
