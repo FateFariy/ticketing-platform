@@ -3,7 +3,9 @@ package logic
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/swiftbit/ticketing-platform/pkg/common"
 	"github.com/swiftbit/ticketing-platform/services/program/internal/domain/adapter"
@@ -15,21 +17,27 @@ import (
 
 // fakeSeatInventoryStore 记录入参并返回预置结果
 type fakeSeatInventoryStore struct {
-	initInput    *vo.InitProgramInput
-	initErr      error
-	lockInput    *vo.LockSeatsInput
-	lockOutput   *vo.LockSeatsOutput
-	lockErr      error
-	releaseInput *vo.OperateSeatsInput
-	confirmInput *vo.OperateSeatsInput
-	operateOut   *vo.OperateSeatsOutput
-	operateErr   error
+	initInput        *vo.InitProgramInput
+	initInputs       []*vo.InitProgramInput
+	initErr          error
+	initErrByProgram map[int64]error
+	lockInput        *vo.LockSeatsInput
+	lockOutput       *vo.LockSeatsOutput
+	lockErr          error
+	releaseInput     *vo.OperateSeatsInput
+	confirmInput     *vo.OperateSeatsInput
+	operateOut       *vo.OperateSeatsOutput
+	operateErr       error
 }
 
 var _ adapter.SeatInventoryStore = (*fakeSeatInventoryStore)(nil)
 
 func (f *fakeSeatInventoryStore) InitProgram(_ context.Context, in *vo.InitProgramInput) error {
 	f.initInput = in
+	f.initInputs = append(f.initInputs, in)
+	if err, ok := f.initErrByProgram[in.ProgramId]; ok {
+		return err
+	}
 	return f.initErr
 }
 
@@ -57,8 +65,8 @@ func (f *fakeSeatInventoryStore) GetLockResult(_ context.Context,
 	return nil, nil
 }
 
-// TestSeatInventoryImpl_InitProgram 验证票档与座位按票档聚合后交给库存端口
-func TestSeatInventoryImpl_InitProgram(t *testing.T) {
+// TestSeatInventoryImpl_initProgram 验证票档与座位按票档聚合后交给库存端口
+func TestSeatInventoryImpl_initProgram(t *testing.T) {
 	repo := &fakeProgramRepo{
 		categories: map[int64][]*entity.TicketCategory{
 			1001: {
@@ -74,7 +82,7 @@ func TestSeatInventoryImpl_InitProgram(t *testing.T) {
 	store := &fakeSeatInventoryStore{}
 	impl := NewSeatInventoryImpl(repo, store)
 
-	if err := impl.InitProgram(context.Background(), 1001); err != nil {
+	if err := impl.initProgram(context.Background(), 1001); err != nil {
 		t.Fatalf("初始化库存失败: %v", err)
 	}
 	if store.initInput == nil || len(store.initInput.Categories) != 2 {
@@ -88,8 +96,8 @@ func TestSeatInventoryImpl_InitProgram(t *testing.T) {
 	}
 }
 
-// TestSeatInventoryImpl_InitProgram_RepoError 验证查询座位失败时透传错误且不调用端口
-func TestSeatInventoryImpl_InitProgram_RepoError(t *testing.T) {
+// TestSeatInventoryImpl_initProgram_RepoError 验证查询座位失败时透传错误且不调用端口
+func TestSeatInventoryImpl_initProgram_RepoError(t *testing.T) {
 	repo := &fakeProgramRepo{
 		categories: map[int64][]*entity.TicketCategory{1001: {{ID: 3001, Total: 1}}},
 		seatsErr:   errors.New("db down"),
@@ -97,7 +105,7 @@ func TestSeatInventoryImpl_InitProgram_RepoError(t *testing.T) {
 	store := &fakeSeatInventoryStore{}
 	impl := NewSeatInventoryImpl(repo, store)
 
-	if err := impl.InitProgram(context.Background(), 1001); err == nil {
+	if err := impl.initProgram(context.Background(), 1001); err == nil {
 		t.Fatal("座位查询失败应返回错误")
 	}
 	if store.initInput != nil {
@@ -235,5 +243,38 @@ func TestSeatInventoryImpl_OperateSeats(t *testing.T) {
 				t.Fatal("确认应调用 ConfirmSeats")
 			}
 		})
+	}
+}
+
+// TestSeatInventoryImpl_InitUpcoming 验证开售前窗口筛选与单节目失败隔离
+func TestSeatInventoryImpl_InitUpcoming(t *testing.T) {
+	now := time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC)
+	repo := &fakeProgramRepo{
+		categories: map[int64][]*entity.TicketCategory{
+			1001: {{ID: 3001, ProgramId: 1001, Total: 1}},
+			1002: {{ID: 3002, ProgramId: 1002, Total: 1}},
+			1003: {{ID: 3003, ProgramId: 1003, Total: 1}},
+		},
+		windowIds: []int64{1001, 1002, 1003},
+	}
+	store := &fakeSeatInventoryStore{
+		initErrByProgram: map[int64]error{1002: errorx.ErrStockInitMismatch},
+	}
+	impl := NewSeatInventoryImpl(repo, store)
+
+	to := now.AddDate(0, 0, 5)
+	err := impl.InitUpcoming(context.Background(), now, to)
+	if !errors.Is(err, errorx.ErrStockInitMismatch) || !strings.Contains(err.Error(), "1002") {
+		t.Fatalf("应返回含节目 1002 上下文的聚合错误，实际 %v", err)
+	}
+	if repo.windowFrom != now || repo.windowTo != to {
+		t.Fatalf("窗口不符合预期: from=%v to=%v", repo.windowFrom, repo.windowTo)
+	}
+	if len(store.initInputs) != 3 {
+		t.Fatalf("单节目失败不应中断其余节目，期望 3 次初始化调用，实际 %d", len(store.initInputs))
+	}
+	gotIds := []int64{store.initInputs[0].ProgramId, store.initInputs[1].ProgramId, store.initInputs[2].ProgramId}
+	if gotIds[0] != 1001 || gotIds[1] != 1002 || gotIds[2] != 1003 {
+		t.Fatalf("初始化节目顺序不符合预期: %v", gotIds)
 	}
 }

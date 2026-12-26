@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"time"
 
 	"github.com/zeromicro/go-zero/rest"
 	"google.golang.org/grpc"
@@ -17,6 +18,7 @@ import (
 	"github.com/swiftbit/ticketing-platform/services/program/internal/infrastructure/persistence"
 	"github.com/swiftbit/ticketing-platform/services/program/internal/infrastructure/port/rpc"
 	"github.com/swiftbit/ticketing-platform/services/program/internal/infrastructure/port/storage"
+	programcron "github.com/swiftbit/ticketing-platform/services/program/internal/trigger/cron"
 	programrpc "github.com/swiftbit/ticketing-platform/services/program/internal/trigger/grpc"
 	"github.com/swiftbit/ticketing-platform/services/program/internal/trigger/handler"
 	programmq "github.com/swiftbit/ticketing-platform/services/program/internal/trigger/mq"
@@ -73,9 +75,17 @@ func Build(c *config.Config) (*infra.Server, error) {
 	cachedRepo := persistence.NewCachedProgramRepository(infra.NewTxManager(db), programCache, typeCache)
 	remainStore := storage.NewSeatRemainStore(rdb)
 	favoriteClient := rpc.NewFavoriteClientFromConn(userConn)
-	programLogic := logic.NewProgramQueryImpl(cachedRepo, remainStore, favoriteClient)
+	programLogic := logic.NewProgramQueryImpl(cachedRepo, remainStore, favoriteClient, time.Now)
 	seatInventoryStore := storage.NewSeatInventoryStore(rdb)
 	seatInventoryLogic := logic.NewSeatInventoryImpl(cachedRepo, seatInventoryStore)
+	inventoryInitJob := programcron.NewInventoryInitJob(seatInventoryLogic, c.InventoryInit.AheadDays)
+	inventoryInitTicker := infra.NewTickerRunner(inventoryInitJob.Handle,
+		infra.WithInterval(c.InventoryInit.Interval),
+		infra.WithRunImmediately(),
+		infra.WithoutTimeout(),
+	)
+	logx.Infof("[program] 开售前库存初始化调度已装配: interval=%s aheadDays=%d",
+		c.InventoryInit.Interval, c.InventoryInit.AheadDays)
 	orderEventConsumer, err := mqpkg.NewConsumer(&c.RocketMQ, programmq.NewOrderEventConsumer(seatInventoryLogic).Handle)
 	if err != nil {
 		return nil, fmt.Errorf("装配订单事件消费者失败: %w", err)
@@ -97,7 +107,7 @@ func Build(c *config.Config) (*infra.Server, error) {
 
 	// 聚合生命周期组件：进程退出时按逆序关闭各组件
 	server := infra.NewServer(httpSrv, rpcSrv, infra.CloserComponent(rdb), infra.CloserComponent(userConn),
-		infra.SqlCloser(db), orderEventConsumer)
+		infra.SqlCloser(db), orderEventConsumer, inventoryInitTicker)
 
 	return server, nil
 }

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"gorm.io/gorm"
 
@@ -218,6 +219,17 @@ func (r *programRepositoryImpl) ListProgramTypes(ctx context.Context) ([]*entity
 		return nil, fmt.Errorf("查询节目类型: %w", err)
 	}
 	return nodes, nil
+}
+
+// ListProgramIdsBySaleWindow 按开售时间窗口枚举全部未删除节目 ID
+func (r *programRepositoryImpl) ListProgramIdsBySaleWindow(ctx context.Context, from, to time.Time) ([]int64, error) {
+	var ids []int64
+	if err := r.DBWithContext(ctx).Model(&model.Program{}).
+		Where("sale_start_time >= ? AND sale_start_time <= ?", from, to).
+		Pluck("id", &ids).Error; err != nil {
+		return nil, fmt.Errorf("按开售时间窗口枚举节目 ID: %w", err)
+	}
+	return ids, nil
 }
 
 // likePattern 生成包含匹配的 LIKE 参数

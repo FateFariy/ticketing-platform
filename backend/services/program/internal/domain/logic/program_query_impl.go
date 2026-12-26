@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"slices"
+	"time"
 
 	"github.com/swiftbit/ticketing-platform/pkg/logx"
 	"github.com/swiftbit/ticketing-platform/pkg/utils"
@@ -19,16 +20,19 @@ type ProgramQueryImpl struct {
 	repo        adapter.ProgramRepository
 	remainStore adapter.SeatRemainStore
 	favorite    adapter.FavoriteClient
+	now         func() time.Time
 }
 
 var _ ProgramLogic = (*ProgramQueryImpl)(nil)
 
-// NewProgramQueryImpl 构造节目查询逻辑；favorite 为必需依赖，由 cmd/bootstrap 装配保证非 nil
-func NewProgramQueryImpl(repo adapter.ProgramRepository, remainStore adapter.SeatRemainStore, favorite adapter.FavoriteClient) *ProgramQueryImpl {
+// NewProgramQueryImpl 构造节目查询逻辑；favorite 与 now 为必需依赖，由 cmd/bootstrap 装配保证非 nil
+func NewProgramQueryImpl(repo adapter.ProgramRepository, remainStore adapter.SeatRemainStore,
+	favorite adapter.FavoriteClient, now func() time.Time) *ProgramQueryImpl {
 	return &ProgramQueryImpl{
 		repo:        repo,
 		remainStore: remainStore,
 		favorite:    favorite,
+		now:         now,
 	}
 }
 
@@ -52,7 +56,7 @@ func (s *ProgramQueryImpl) SearchPrograms(ctx context.Context, q *vo.ProgramQuer
 		programCategories := categories[program.ID]
 		var remains map[int64]int64
 		if len(programCategories) > 0 {
-			remains, err = s.remainSnapshot(ctx, program.ID, programCategories)
+			remains, err = s.remainSnapshot(ctx, program, programCategories)
 			if err != nil {
 				return nil, 0, err
 			}
@@ -98,7 +102,7 @@ func (s *ProgramQueryImpl) GetProgramDetail(ctx context.Context, programId, user
 	if err != nil {
 		return nil, err
 	}
-	remains, err := s.remainSnapshot(ctx, programId, categories[programId])
+	remains, err := s.remainSnapshot(ctx, program, categories[programId])
 	if err != nil {
 		logx.Errorf("[program] 读取节目 %d 余量快照失败，按 0 返回: %v", programId, err)
 	}
@@ -184,10 +188,27 @@ func (s *ProgramQueryImpl) loadProjections(ctx context.Context, programs []*enti
 }
 
 // remainSnapshot 取详情中的余量快照
-func (s *ProgramQueryImpl) remainSnapshot(ctx context.Context, programId int64,
-	categories []*entity.TicketCategory) (map[int64]int64, error) {
+func (s *ProgramQueryImpl) remainSnapshot(ctx context.Context, program *entity.Program, categories []*entity.TicketCategory) (map[int64]int64, error) {
 	ids := utils.Map(categories, func(category *entity.TicketCategory) int64 { return category.ID })
-	return s.remainStore.RemainBatch(ctx, programId, ids)
+	batch, err := s.remainStore.RemainBatch(ctx, program.ID, ids)
+	if err != nil {
+		return nil, err
+	}
+	beforeSale := program.SaleStartTime.After(s.now())
+	totals := utils.MapBy(categories, func(category *entity.TicketCategory) (int64, int64) { return category.ID, category.Total })
+	remains := make(map[int64]int64, len(batch))
+	for id, remain := range batch {
+		total, ok := totals[id]
+		switch {
+		case beforeSale && ok && remain <= 0 && total > 0:
+			remains[id] = total
+		case remain < 0:
+			remains[id] = 0
+		default:
+			remains[id] = remain
+		}
+	}
+	return remains, nil
 }
 
 // toAggregate 排序场次与票档、附余量快照与价格区间，组装节目聚合

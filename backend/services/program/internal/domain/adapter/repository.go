@@ -3,6 +3,7 @@ package adapter
 
 import (
 	"context"
+	"time"
 
 	"github.com/swiftbit/ticketing-platform/services/program/internal/domain/model/entity"
 	"github.com/swiftbit/ticketing-platform/services/program/internal/domain/model/vo"
@@ -30,4 +31,7 @@ type ProgramRepository interface {
 
 	// ListProgramTypes 返回全部未删除的类型节点，可见性与层级组装由领域层负责
 	ListProgramTypes(ctx context.Context) ([]*entity.ProgramType, error)
+
+	// ListProgramIdsBySaleWindow 按开售时间窗口枚举全部未删除节目 ID
+	ListProgramIdsBySaleWindow(ctx context.Context, from, to time.Time) ([]int64, error)
 }

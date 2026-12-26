@@ -2,6 +2,9 @@ package logic
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"time"
 
 	"github.com/swiftbit/ticketing-platform/pkg/common"
 	"github.com/swiftbit/ticketing-platform/pkg/utils"
@@ -13,8 +16,8 @@ import (
 
 // SeatInventoryLogic 座位库存写能力
 type SeatInventoryLogic interface {
-	// InitProgram 初始化节目库存
-	InitProgram(ctx context.Context, programId int64) error
+	// InitUpcoming 按开售时间窗口批量初始化节目库存，单节目失败记录后继续
+	InitUpcoming(ctx context.Context, from, to time.Time) error
 
 	// LockSeats 锁定指定座位或随机分配
 	LockSeats(ctx context.Context, in *vo.LockSeatsInput) (*vo.LockSeatsOutput, error)
@@ -39,45 +42,19 @@ func NewSeatInventoryImpl(repo adapter.ProgramRepository, store adapter.SeatInve
 	return &SeatInventoryImpl{repo: repo, store: store}
 }
 
-// InitProgram 组装节目下票档与座位，交给库存端口初始化
-func (s *SeatInventoryImpl) InitProgram(ctx context.Context, programId int64) error {
-	if programId <= 0 {
-		return common.ErrInvalidParam
-	}
-	if _, err := s.repo.SelectProgramById(ctx, programId); err != nil {
-		return err
-	}
-	categoriesByProgram, err := s.repo.ListCategoriesByProgramIds(ctx, []int64{programId})
+// InitUpcoming 枚举开售时间窗口内节目并逐个初始化，单节目失败记录后继续其余节目
+func (s *SeatInventoryImpl) InitUpcoming(ctx context.Context, from, to time.Time) error {
+	ids, err := s.repo.ListProgramIdsBySaleWindow(ctx, from, to)
 	if err != nil {
 		return err
 	}
-	categories := categoriesByProgram[programId]
-	if len(categories) == 0 {
-		return nil
-	}
-	seats, err := s.repo.ListSeatsByProgramId(ctx, programId)
-	if err != nil {
-		return err
-	}
-	seatsByCategory := utils.GroupBy(seats, func(seat *entity.Seat) (int64, *entity.Seat) {
-		return seat.TicketCategoryId, seat
-	})
-	mapper := func(category *entity.TicketCategory) *vo.InitCategoryInput {
-		return &vo.InitCategoryInput{
-			TicketCategoryId: category.ID,
-			Total:            category.Total,
-			Price:            category.Price,
-			Seats:            seatsByCategory[category.ID],
+	var errs []error
+	for _, id := range ids {
+		if err = s.initProgram(ctx, id); err != nil {
+			errs = append(errs, fmt.Errorf("初始化节目 %d 库存: %w", id, err))
 		}
 	}
-	in := &vo.InitProgramInput{
-		ProgramId:  programId,
-		Categories: utils.Map(categories, mapper),
-	}
-	if err := s.store.InitProgram(ctx, in); err != nil {
-		return err
-	}
-	return nil
+	return errors.Join(errs...)
 }
 
 // LockSeats 校验锁座参数并归一座位后交给库存端口
@@ -129,4 +106,39 @@ func (s *SeatInventoryImpl) OperateSeats(ctx context.Context, in *vo.OperateSeat
 // GetLockResult 委托库存端口读取回查三态
 func (s *SeatInventoryImpl) GetLockResult(ctx context.Context, in *vo.GetLockResultInput) (*vo.GetLockResultOutput, error) {
 	return s.store.GetLockResult(ctx, in)
+}
+
+// initProgram 组装节目下票档与座位，交给库存端口初始化
+func (s *SeatInventoryImpl) initProgram(ctx context.Context, programId int64) error {
+	categoriesByProgram, err := s.repo.ListCategoriesByProgramIds(ctx, []int64{programId})
+	if err != nil {
+		return err
+	}
+	categories := categoriesByProgram[programId]
+	if len(categories) == 0 {
+		return nil
+	}
+	seats, err := s.repo.ListSeatsByProgramId(ctx, programId)
+	if err != nil {
+		return err
+	}
+	seatsByCategory := utils.GroupBy(seats, func(seat *entity.Seat) (int64, *entity.Seat) {
+		return seat.TicketCategoryId, seat
+	})
+	mapper := func(category *entity.TicketCategory) *vo.InitCategoryInput {
+		return &vo.InitCategoryInput{
+			TicketCategoryId: category.ID,
+			Total:            category.Total,
+			Price:            category.Price,
+			Seats:            seatsByCategory[category.ID],
+		}
+	}
+	in := &vo.InitProgramInput{
+		ProgramId:  programId,
+		Categories: utils.Map(categories, mapper),
+	}
+	if err = s.store.InitProgram(ctx, in); err != nil {
+		return err
+	}
+	return nil
 }

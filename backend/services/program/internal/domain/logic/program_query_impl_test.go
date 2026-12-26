@@ -14,6 +14,9 @@ import (
 	errorx "github.com/swiftbit/ticketing-platform/services/program/internal/error"
 )
 
+var programQueryTestNow = time.Date(2026, 7, 1, 10, 0, 0, 0, time.UTC)
+var programQueryTestNowFn = func() time.Time { return programQueryTestNow }
+
 type fakeProgramRepo struct {
 	programs       []*entity.Program
 	listPrograms   []*entity.Program
@@ -28,6 +31,10 @@ type fakeProgramRepo struct {
 	searchPageSize int
 	listIds        []int64
 	programTypes   []*entity.ProgramType
+	windowFrom     time.Time
+	windowTo       time.Time
+	windowIds      []int64
+	windowErr      error
 }
 
 var _ adapter.ProgramRepository = (*fakeProgramRepo)(nil)
@@ -61,6 +68,11 @@ func (f *fakeProgramRepo) ListSeatsByProgramId(_ context.Context, _ int64) ([]*e
 
 func (f *fakeProgramRepo) ListProgramTypes(_ context.Context) ([]*entity.ProgramType, error) {
 	return f.programTypes, nil
+}
+
+func (f *fakeProgramRepo) ListProgramIdsBySaleWindow(_ context.Context, from, to time.Time) ([]int64, error) {
+	f.windowFrom, f.windowTo = from, to
+	return f.windowIds, f.windowErr
 }
 
 type fakeFavoriteClient struct {
@@ -161,7 +173,7 @@ func TestSearchPrograms_Pagination(t *testing.T) {
 		shows:      map[int64][]*entity.ShowTime{1001: {sampleShow(2001, 1001, time.Date(2026, 7, 1, 19, 30, 0, 0, time.UTC))}, 1002: {sampleShow(2002, 1002, time.Date(2026, 7, 2, 19, 30, 0, 0, time.UTC))}},
 		categories: sampleCategories(),
 	}
-	instance := NewProgramQueryImpl(repo, &fakeRemainStore{}, &fakeFavoriteClient{})
+	instance := NewProgramQueryImpl(repo, &fakeRemainStore{}, &fakeFavoriteClient{}, programQueryTestNowFn)
 
 	got, total, err := instance.SearchPrograms(ctx, &vo.ProgramQuery{Page: 2, PageSize: 20})
 	if err != nil {
@@ -191,7 +203,7 @@ func TestSearchPrograms_RemainSnapshot(t *testing.T) {
 		},
 	}
 	store := &fakeRemainStore{batch: map[int64]map[int64]int64{1001: {3002: 5}}}
-	instance := NewProgramQueryImpl(repo, store, &fakeFavoriteClient{})
+	instance := NewProgramQueryImpl(repo, store, &fakeFavoriteClient{}, programQueryTestNowFn)
 
 	got, _, err := instance.SearchPrograms(ctx, &vo.ProgramQuery{Page: 1, PageSize: 10})
 	if err != nil {
@@ -217,6 +229,68 @@ func TestSearchPrograms_RemainSnapshot(t *testing.T) {
 	}
 }
 
+// TestRemainSnapshot_UninitializedToZero 验证存储层未初始化哨兵 -1 在出口归一为 0，检索与详情共用同一口径
+func TestRemainSnapshot_UninitializedToZero(t *testing.T) {
+	ctx := context.Background()
+	repo := &fakeProgramRepo{
+		programs:   []*entity.Program{sampleProgram(1001, 1)},
+		detail:     sampleProgram(1001, 1),
+		categories: sampleCategories(),
+	}
+	store := &fakeRemainStore{batch: map[int64]map[int64]int64{
+		1001: {3001: -1, 3002: 3},
+	}}
+	instance := NewProgramQueryImpl(repo, store, &fakeFavoriteClient{}, programQueryTestNowFn)
+
+	search, _, err := instance.SearchPrograms(ctx, &vo.ProgramQuery{Page: 1, PageSize: 10})
+	if err != nil {
+		t.Fatalf("检索失败: %v", err)
+	}
+	if len(search) != 1 || search[0].Remains[3001] != 0 || search[0].Remains[3002] != 3 {
+		t.Fatalf("检索未初始化余量应归 0: %+v", search[0].Remains)
+	}
+
+	detail, err := instance.GetProgramDetail(ctx, 1001, 0)
+	if err != nil {
+		t.Fatalf("详情失败: %v", err)
+	}
+	if detail.Remains[3001] != 0 || detail.Remains[3002] != 3 {
+		t.Fatalf("详情未初始化余量应归 0: %+v", detail.Remains)
+	}
+}
+
+// TestRemainSnapshot_NotOnSale 验证未开售节目余量非正时按票档总量归一，检索与详情共用同一口径
+func TestRemainSnapshot_NotOnSale(t *testing.T) {
+	ctx := context.Background()
+	upcoming := sampleProgram(1001, 1)
+	upcoming.SaleStartTime = programQueryTestNow.Add(24 * time.Hour)
+	repo := &fakeProgramRepo{
+		programs:   []*entity.Program{upcoming},
+		detail:     upcoming,
+		categories: sampleCategories(),
+	}
+	store := &fakeRemainStore{batch: map[int64]map[int64]int64{
+		1001: {3001: -1, 3002: 4},
+	}}
+	instance := NewProgramQueryImpl(repo, store, &fakeFavoriteClient{}, programQueryTestNowFn)
+
+	search, _, err := instance.SearchPrograms(ctx, &vo.ProgramQuery{Page: 1, PageSize: 10})
+	if err != nil {
+		t.Fatalf("检索失败: %v", err)
+	}
+	if len(search) != 1 || search[0].Remains[3001] != 100 || search[0].Remains[3002] != 4 {
+		t.Fatalf("检索未开售未初始化余量应按总量归一: %+v", search[0].Remains)
+	}
+
+	detail, err := instance.GetProgramDetail(ctx, 1001, 0)
+	if err != nil {
+		t.Fatalf("详情失败: %v", err)
+	}
+	if detail.Remains[3001] != 100 || detail.Remains[3002] != 4 {
+		t.Fatalf("详情未开售未初始化余量应按总量归一: %+v", detail.Remains)
+	}
+}
+
 // TestSearchPrograms_RemainError 验证余量读取失败时检索返回错误而非按 0 兜底
 func TestSearchPrograms_RemainError(t *testing.T) {
 	repo := &fakeProgramRepo{
@@ -224,7 +298,7 @@ func TestSearchPrograms_RemainError(t *testing.T) {
 		categories: sampleCategories(),
 	}
 	remainErr := errors.New("余量存储不可用")
-	instance := NewProgramQueryImpl(repo, &fakeRemainStore{batchErr: remainErr}, &fakeFavoriteClient{})
+	instance := NewProgramQueryImpl(repo, &fakeRemainStore{batchErr: remainErr}, &fakeFavoriteClient{}, programQueryTestNowFn)
 
 	if _, _, err := instance.SearchPrograms(context.Background(), &vo.ProgramQuery{Page: 1, PageSize: 10}); !errors.Is(err, remainErr) {
 		t.Fatalf("期望返回余量错误，实际: %v", err)
@@ -239,7 +313,7 @@ func TestListPrograms(t *testing.T) {
 			sampleProgram(1, 1), sampleProgram(2, 0), sampleProgram(3, 1),
 		},
 	}
-	instance := NewProgramQueryImpl(repo, &fakeRemainStore{}, &fakeFavoriteClient{})
+	instance := NewProgramQueryImpl(repo, &fakeRemainStore{}, &fakeFavoriteClient{}, programQueryTestNowFn)
 
 	got, err := instance.ListPrograms(ctx, []int64{3, 1, 2, 1, 999})
 	if err != nil {
@@ -275,7 +349,7 @@ func TestGetProgramDetail_Assemble(t *testing.T) {
 	}
 	repo.detail.MinPrice = common.RequireFromString("380.00")
 	repo.detail.MaxPrice = common.RequireFromString("1280.00")
-	instance := NewProgramQueryImpl(repo, &fakeRemainStore{batch: map[int64]map[int64]int64{1001: {3002: 5}}}, &fakeFavoriteClient{})
+	instance := NewProgramQueryImpl(repo, &fakeRemainStore{batch: map[int64]map[int64]int64{1001: {3002: 5}}}, &fakeFavoriteClient{}, programQueryTestNowFn)
 
 	got, err := instance.GetProgramDetail(context.Background(), 1001, 0)
 	if err != nil {
@@ -302,18 +376,18 @@ func TestGetProgramDetail_Branches(t *testing.T) {
 	ctx := context.Background()
 
 	unlisted := &fakeProgramRepo{detail: sampleProgram(1001, 0)}
-	got, err := NewProgramQueryImpl(unlisted, &fakeRemainStore{}, &fakeFavoriteClient{}).GetProgramDetail(ctx, 1001, 0)
+	got, err := NewProgramQueryImpl(unlisted, &fakeRemainStore{}, &fakeFavoriteClient{}, programQueryTestNowFn).GetProgramDetail(ctx, 1001, 0)
 	if err != nil || got.Program.Listed != 0 {
 		t.Fatalf("下架节目应可见，实际 %+v, %v", got, err)
 	}
 
 	missing := &fakeProgramRepo{detailErr: errorx.ErrProgramNotFound}
-	if _, err = NewProgramQueryImpl(missing, &fakeRemainStore{}, &fakeFavoriteClient{}).GetProgramDetail(ctx, 9999, 0); !errors.Is(err, errorx.ErrProgramNotFound) {
+	if _, err = NewProgramQueryImpl(missing, &fakeRemainStore{}, &fakeFavoriteClient{}, programQueryTestNowFn).GetProgramDetail(ctx, 9999, 0); !errors.Is(err, errorx.ErrProgramNotFound) {
 		t.Fatalf("不存在应返回 3001，实际: %v", err)
 	}
 
 	empty := &fakeProgramRepo{detail: sampleProgram(1001, 1)}
-	got, err = NewProgramQueryImpl(empty, &fakeRemainStore{}, &fakeFavoriteClient{}).GetProgramDetail(ctx, 1001, 0)
+	got, err = NewProgramQueryImpl(empty, &fakeRemainStore{}, &fakeFavoriteClient{}, programQueryTestNowFn).GetProgramDetail(ctx, 1001, 0)
 	if err != nil {
 		t.Fatalf("空集合详情失败: %v", err)
 	}
@@ -366,7 +440,7 @@ func TestGetProgramDetail_Favorited(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			instance := NewProgramQueryImpl(repo, &fakeRemainStore{}, c.favorite)
+			instance := NewProgramQueryImpl(repo, &fakeRemainStore{}, c.favorite, programQueryTestNowFn)
 			got, err := instance.GetProgramDetail(ctx, 1001, c.userId)
 			if err != nil {
 				t.Fatalf("查询详情失败: %v", err)
@@ -404,7 +478,7 @@ func TestRemain(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			repo := &fakeProgramRepo{detail: sampleProgram(1001, 1), categories: categories}
-			instance := NewProgramQueryImpl(repo, &fakeRemainStore{single: tc.single}, &fakeFavoriteClient{})
+			instance := NewProgramQueryImpl(repo, &fakeRemainStore{single: tc.single}, &fakeFavoriteClient{}, programQueryTestNowFn)
 			got, err := instance.Remain(ctx, 1001, tc.categoryId)
 			if tc.wantErr != nil {
 				if !errors.Is(err, tc.wantErr) {
@@ -505,7 +579,7 @@ func TestGetProgramTypeTree(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			instance := NewProgramQueryImpl(&fakeProgramRepo{programTypes: tc.nodes}, &fakeRemainStore{}, &fakeFavoriteClient{})
+			instance := NewProgramQueryImpl(&fakeProgramRepo{programTypes: tc.nodes}, &fakeRemainStore{}, &fakeFavoriteClient{}, programQueryTestNowFn)
 			got, err := instance.GetProgramTypeTree(ctx)
 			if err != nil {
 				t.Fatalf("组树失败: %v", err)
