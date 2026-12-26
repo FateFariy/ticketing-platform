@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"time"
 
 	"github.com/cloudwego/eino/adk"
 	"github.com/cloudwego/eino/components/model"
@@ -32,6 +33,7 @@ type EinoRunnerConfig struct {
 	MaxStep     int                              // 单轮最大推理步数，<=0 取缺省值
 	Tools       []tool.BaseTool                  // 工具集合，构造期装配，可为空
 	NewId       func() string                    // 消息标识生成器，可为 nil
+	Now         func() time.Time                 // 当前时间来源，可为 nil（缺省 time.Now）
 }
 
 // EinoRunner 基于 eino ADK 的单轮运行器：构造期装配智能体与 Runner，每轮只驱动事件映射
@@ -77,6 +79,10 @@ func NewEinoRunner(cfg *EinoRunnerConfig, opts ...common.Option) (*EinoRunner, e
 	if newId == nil {
 		newId = utils.GenerateUUIDWithoutHyphen
 	}
+	now := cfg.Now
+	if now == nil {
+		now = time.Now
+	}
 	opt := common.GetImplSpecificOptions(&options{}, opts...)
 	tools := make([]tool.BaseTool, 0, len(cfg.Tools)+len(opt.tools))
 	tools = append(tools, cfg.Tools...)
@@ -87,7 +93,7 @@ func NewEinoRunner(cfg *EinoRunnerConfig, opts ...common.Option) (*EinoRunner, e
 		Instruction:   cfg.Instruction,
 		Model:         cfg.Model,
 		ToolsConfig:   adk.ToolsConfig{ToolsNodeConfig: compose.ToolsNodeConfig{Tools: tools}},
-		Handlers:      []adk.ChatModelAgentMiddleware{&memoryInjectMiddleware{}},
+		Handlers:      []adk.ChatModelAgentMiddleware{&contextInjectMiddleware{now: now}},
 		MaxIterations: cfg.MaxStep,
 	})
 	if err != nil {

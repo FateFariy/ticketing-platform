@@ -119,6 +119,15 @@ func runnerInput(question string) *vo.RunInput {
 	return &vo.RunInput{Message: question}
 }
 
+// runnerFixedNow 固定时间源：UTC 02:30 对应 UTC+8 10:30
+var runnerFixedNow = time.Date(2026, 12, 26, 2, 30, 0, 0, time.UTC)
+
+const runnerTimeBlock = "当前时间：2026-12-26 10:30:00（UTC+8）"
+
+func runnerFixedClock() func() time.Time {
+	return func() time.Time { return runnerFixedNow }
+}
+
 // newTestRunner 构造运行器并断言装配成功
 func newTestRunner(t *testing.T, cfg *EinoRunnerConfig, opts ...common.Option) *EinoRunner {
 	t.Helper()
@@ -461,15 +470,15 @@ func (m *runnerCaptureModel) systemMessage(t *testing.T) string {
 	return m.first[0].Content
 }
 
-// TestRunnerMemoryInstruction 验证基础指令来自构造期配置，记忆块按轮追加
+// TestRunnerMemoryInstruction 验证当前时间块按轮注入基础指令，记忆块继续追加在尾部
 func TestRunnerMemoryInstruction(t *testing.T) {
 	cases := []struct {
 		name     string
 		block    string
 		wantText string
 	}{
-		{name: "无记忆块保持基础指令", wantText: "基础指令"},
-		{name: "记忆块追加到指令尾部", block: "记忆块", wantText: "基础指令\n\n记忆块"},
+		{name: "无记忆块仅注入当前时间", wantText: "基础指令\n\n" + runnerTimeBlock},
+		{name: "记忆块追加到指令尾部", block: "记忆块", wantText: "基础指令\n\n" + runnerTimeBlock + "\n\n记忆块"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -479,6 +488,7 @@ func TestRunnerMemoryInstruction(t *testing.T) {
 				Instruction: "基础指令",
 				MaxStep:     4,
 				NewId:       func() string { return "msg_fixed" },
+				Now:         runnerFixedClock(),
 			})
 
 			input := runnerInput("你好")
@@ -493,7 +503,7 @@ func TestRunnerMemoryInstruction(t *testing.T) {
 	}
 }
 
-// TestRunnerWorkingMemoryAndMemoryInstruction 验证工作记忆块与长期记忆块按固定顺序注入系统指令
+// TestRunnerWorkingMemoryAndMemoryInstruction 验证当前时间块、工作记忆块与长期记忆块按固定顺序注入系统指令
 func TestRunnerWorkingMemoryAndMemoryInstruction(t *testing.T) {
 	fakeModel := &runnerCaptureModel{}
 	runner := newTestRunner(t, &EinoRunnerConfig{
@@ -501,15 +511,68 @@ func TestRunnerWorkingMemoryAndMemoryInstruction(t *testing.T) {
 		Instruction: "基础指令",
 		MaxStep:     4,
 		NewId:       func() string { return "msg_fixed" },
+		Now:         runnerFixedClock(),
 	})
 	const workingMemoryBlock = "【会话工作记忆】上一轮生效条件仅供参考"
 	input := &vo.RunInput{Message: "你好", WorkingMemoryBlock: workingMemoryBlock, MemoryBlock: "长期偏好块"}
 	if _, err := runner.AgentRun(context.Background(), input, &runnerFakeEmitter{}); err != nil {
 		t.Fatalf("运行失败: %v", err)
 	}
-	want := "基础指令\n\n" + workingMemoryBlock + "\n\n长期偏好块"
+	want := "基础指令\n\n" + runnerTimeBlock + "\n\n" + workingMemoryBlock + "\n\n长期偏好块"
 	if got := fakeModel.systemMessage(t); got != want {
 		t.Fatalf("系统指令顺序不符: got %q, want %q", got, want)
+	}
+}
+
+// runnerSystemRecorder 逐次记录模型入参中系统消息内容的假模型
+type runnerSystemRecorder struct {
+	mu       sync.Mutex
+	commands []string
+}
+
+var _ model.BaseModel[*schema.Message] = (*runnerSystemRecorder)(nil)
+
+func (m *runnerSystemRecorder) Generate(_ context.Context, _ []*schema.Message, _ ...model.Option) (*schema.Message, error) {
+	return nil, errors.New("runner: 仅使用流式")
+}
+
+func (m *runnerSystemRecorder) Stream(_ context.Context, msgs []*schema.Message, _ ...model.Option) (*schema.StreamReader[*schema.Message], error) {
+	m.mu.Lock()
+	if len(msgs) > 0 && msgs[0].Role == schema.System {
+		m.commands = append(m.commands, msgs[0].Content)
+	}
+	m.mu.Unlock()
+	return schema.StreamReaderFromArray([]*schema.Message{schema.AssistantMessage("ok", nil)}), nil
+}
+
+// TestRunnerCurrentTimePerRound 验证当前时间按轮从注入时钟读取，格式与 UTC+8 转换正确
+func TestRunnerCurrentTimePerRound(t *testing.T) {
+	clock := runnerFixedNow
+	fakeModel := &runnerSystemRecorder{}
+	runner := newTestRunner(t, &EinoRunnerConfig{
+		Model:       fakeModel,
+		Instruction: "基础指令",
+		MaxStep:     4,
+		NewId:       func() string { return "msg_fixed" },
+		Now:         func() time.Time { return clock },
+	})
+	if _, err := runner.AgentRun(context.Background(), runnerInput("第一轮"), &runnerFakeEmitter{}); err != nil {
+		t.Fatalf("第一轮运行失败: %v", err)
+	}
+
+	clock = runnerFixedNow.Add(2 * time.Hour)
+	if _, err := runner.AgentRun(context.Background(), runnerInput("第二轮"), &runnerFakeEmitter{}); err != nil {
+		t.Fatalf("第二轮运行失败: %v", err)
+	}
+
+	fakeModel.mu.Lock()
+	defer fakeModel.mu.Unlock()
+	want := []string{
+		"基础指令\n\n" + runnerTimeBlock,
+		"基础指令\n\n当前时间：2026-12-26 12:30:00（UTC+8）",
+	}
+	if !slices.Equal(fakeModel.commands, want) {
+		t.Fatalf("逐轮系统指令不符: got %q, want %q", fakeModel.commands, want)
 	}
 }
 

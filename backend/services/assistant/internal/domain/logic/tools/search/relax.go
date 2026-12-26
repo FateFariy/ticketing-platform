@@ -57,7 +57,7 @@ func NewRelaxer(query adapter.ProgramQueryClient, filter *ConstraintFilter, date
 // Apply 按固定顺序逐级扩大，每步重查并过滤，达到阈值即停；
 // spec 为本轮生效规格，pageSize 为单次检索条数；threshold 为本轮供给阈值，startCount 为调节起点的通过数；
 // 供给调节在 spec 的副本上进行，不污染调用方数据；不可用步骤直接跳过
-func (r *Relaxer) Apply(ctx context.Context, spec *SearchSpec, pageSize int, now time.Time, threshold, startCount int) *RelaxResult {
+func (r *Relaxer) Apply(ctx context.Context, spec *SearchSpec, pageSize int, threshold, startCount int) *RelaxResult {
 	spec = spec.Clone()
 	result := &RelaxResult{Steps: []*vo.RelaxStep{}}
 
@@ -84,7 +84,7 @@ func (r *Relaxer) Apply(ctx context.Context, spec *SearchSpec, pageSize int, now
 			result.Outcome = RelaxOutcomeExhausted
 			return result
 		}
-		visible := r.filter.Filter(hits, spec, now)
+		visible := r.filter.Filter(hits, spec)
 		result.Steps = append(result.Steps, newRelaxStep(step.name, passed, len(visible), spec))
 		if len(visible) > 0 {
 			result.Passed = visible

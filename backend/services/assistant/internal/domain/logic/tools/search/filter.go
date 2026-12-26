@@ -1,8 +1,6 @@
 package search
 
 import (
-	"time"
-
 	"github.com/swiftbit/ticketing-platform/services/assistant/internal/domain/model/enum"
 	"github.com/swiftbit/ticketing-platform/services/assistant/internal/domain/model/vo"
 )
@@ -28,13 +26,13 @@ func NewConstraintFilter() *ConstraintFilter {
 
 // Filter 按固定顺序短路判定并返回可见节目；票档级命中就地裁剪 hit.Categories
 //
-//	节目级顺序：not_on_sale → tag_excluded_by_conversation → tag_excluded_by_memory；
+//	节目级顺序：tag_excluded_by_conversation → tag_excluded_by_memory；
 //	票档级顺序：showtime_mismatch → sold_out → over_price_cap
 //	节目级先于票档级
-func (f *ConstraintFilter) Filter(hits []*vo.ProgramHit, spec *SearchSpec, now time.Time) []*vo.ProgramHit {
+func (f *ConstraintFilter) Filter(hits []*vo.ProgramHit, spec *SearchSpec) []*vo.ProgramHit {
 	passed := make([]*vo.ProgramHit, 0, len(hits))
 	for _, hit := range hits {
-		if f.judgeProgram(hit, spec, now) {
+		if f.judgeProgram(hit, spec) {
 			continue
 		}
 		visible := make([]*vo.CategoryItem, 0, len(hit.Categories))
@@ -55,11 +53,7 @@ func (f *ConstraintFilter) Filter(hits []*vo.ProgramHit, spec *SearchSpec, now t
 }
 
 // judgeProgram 节目级判定：命中任一条件即剔除整卡
-func (f *ConstraintFilter) judgeProgram(hit *vo.ProgramHit, spec *SearchSpec, now time.Time) bool {
-	// 零值开售时间视为已开售
-	if hit.SaleStartTime.After(now) {
-		return true
-	}
+func (f *ConstraintFilter) judgeProgram(hit *vo.ProgramHit, spec *SearchSpec) bool {
 	// 对话排除标签先于记忆排除标签
 	if f.matchExcludeTag(hit, spec.Tags, enum.TagSourceConversation) {
 		return true

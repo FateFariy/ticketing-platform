@@ -50,7 +50,7 @@ func filterTestCategoryIds(categories []*vo.CategoryItem) []int64 {
 	return ids
 }
 
-// TestConstraintFilter_ProgramVisible 覆盖节目级三项条件、短路顺序与未指定条件不触发
+// TestConstraintFilter_ProgramVisible 覆盖节目级两项条件、短路顺序与未指定条件不触发
 func TestConstraintFilter_ProgramVisible(t *testing.T) {
 	now := filterTestTimeAt(10, 0)
 	future := now.Add(2 * time.Hour)
@@ -74,31 +74,14 @@ func TestConstraintFilter_ProgramVisible(t *testing.T) {
 		wantVisible bool
 	}{
 		{
-			name: "未开售剔除整卡",
+			name: "未开售不参与过滤",
 			hit: func() *vo.ProgramHit {
 				hit := baseHit()
 				hit.SaleStartTime = future
 				return hit
 			}(),
-			spec: &SearchSpec{},
-		},
-		{
-			name:        "零值开售时间视为已开售",
-			hit:         baseHit(),
 			spec:        &SearchSpec{},
 			wantVisible: true,
-		},
-		{
-			name: "未开售优先于排除标签",
-			hit: func() *vo.ProgramHit {
-				hit := baseHit()
-				hit.SaleStartTime = future
-				hit.Genres = []string{"恐怖"}
-				return hit
-			}(),
-			spec: &SearchSpec{Tags: []*vo.TagCondition{
-				filterTestExcludeTag(enum.TagKindGenre, "恐怖", enum.TagSourceConversation),
-			}},
 		},
 		{
 			name: "对话排除标签剔除整卡",
@@ -176,18 +159,23 @@ func TestConstraintFilter_ProgramVisible(t *testing.T) {
 			name: "节目级先于票档级判定",
 			hit: func() *vo.ProgramHit {
 				hit := baseHit()
-				hit.SaleStartTime = future
+				hit.Genres = []string{"悬疑"}
 				hit.Categories = []*vo.CategoryItem{{CategoryId: 12, Price: filterTestPrice("999"), Remain: 0, ShowTimeId: 1}}
 				return hit
 			}(),
-			spec: &SearchSpec{PriceMax: filterTestPrice("50")},
+			spec: &SearchSpec{
+				PriceMax: filterTestPrice("50"),
+				Tags: []*vo.TagCondition{
+					filterTestExcludeTag(enum.TagKindGenre, "悬疑", enum.TagSourceConversation),
+				},
+			},
 		},
 	}
 
 	filter := NewConstraintFilter()
 	for _, testCase := range tests {
 		t.Run(testCase.name, func(t *testing.T) {
-			passed := filter.Filter([]*vo.ProgramHit{testCase.hit}, testCase.spec, now)
+			passed := filter.Filter([]*vo.ProgramHit{testCase.hit}, testCase.spec)
 			if testCase.wantVisible {
 				if len(passed) != 1 || passed[0] != testCase.hit {
 					t.Fatalf("节目应保留: got %v", filterTestIds(passed))
@@ -203,7 +191,6 @@ func TestConstraintFilter_ProgramVisible(t *testing.T) {
 
 // TestConstraintFilter_CategoryVisible 覆盖票档级三项条件、短路顺序与时间窗含时分判定
 func TestConstraintFilter_CategoryVisible(t *testing.T) {
-	now := filterTestTimeAt(10, 0)
 	zone := filterTestZone
 	category := func(id int64, price string, remain int32, showTimeId int64) *vo.CategoryItem {
 		return &vo.CategoryItem{CategoryId: id, Price: filterTestPrice(price), Remain: remain, ShowTimeId: showTimeId}
@@ -336,7 +323,7 @@ func TestConstraintFilter_CategoryVisible(t *testing.T) {
 	filter := NewConstraintFilter()
 	for _, testCase := range tests {
 		t.Run(testCase.name, func(t *testing.T) {
-			passed := filter.Filter([]*vo.ProgramHit{testCase.hit}, testCase.spec, now)
+			passed := filter.Filter([]*vo.ProgramHit{testCase.hit}, testCase.spec)
 			if testCase.wantVisible {
 				if len(passed) != 1 {
 					t.Fatalf("节目应保留: got %v", filterTestIds(passed))
@@ -543,7 +530,6 @@ func TestToCards(t *testing.T) {
 
 // TestFilterThenToCards_Recompute 断言票档裁剪后 minPrice 与 hasRemain 由可见票档重算
 func TestFilterThenToCards_Recompute(t *testing.T) {
-	now := filterTestTimeAt(10, 0)
 	hit := &vo.ProgramHit{
 		ProgramId: 8,
 		Name:      "话剧G",
@@ -557,7 +543,7 @@ func TestFilterThenToCards_Recompute(t *testing.T) {
 		},
 	}
 	filter := NewConstraintFilter()
-	passed := filter.Filter([]*vo.ProgramHit{hit}, &SearchSpec{}, now)
+	passed := filter.Filter([]*vo.ProgramHit{hit}, &SearchSpec{})
 	if len(passed) != 1 {
 		t.Fatalf("节目应保留: got %v", filterTestIds(passed))
 	}
@@ -591,7 +577,7 @@ func TestFilterThenToCards_Recompute(t *testing.T) {
 			{CategoryId: 912, Price: filterTestPrice("120"), Remain: 0, ShowTimeId: 91},
 		},
 	}
-	passed = filter.Filter([]*vo.ProgramHit{soldOut}, &SearchSpec{}, now)
+	passed = filter.Filter([]*vo.ProgramHit{soldOut}, &SearchSpec{})
 	if len(passed) != 0 {
 		t.Fatalf("全部票档售罄的节目应被剔除: got %v", filterTestIds(passed))
 	}
@@ -625,7 +611,6 @@ func filterTestHasAffordable(hit *vo.ProgramHit, priceMax *common.Decimal) bool 
 
 // TestConstraintFilter_PushdownPriceSuperset 验证预算下推后的候选集是仅本地过滤时的超集
 func TestConstraintFilter_PushdownPriceSuperset(t *testing.T) {
-	now := filterTestTimeAt(10, 0)
 	spec := &SearchSpec{PriceMax: filterTestPrice("500")}
 	hits := func() []*vo.ProgramHit {
 		return []*vo.ProgramHit{
@@ -652,7 +637,7 @@ func TestConstraintFilter_PushdownPriceSuperset(t *testing.T) {
 		}
 	}
 
-	localPassed := NewConstraintFilter().Filter(hits(), spec, now)
+	localPassed := NewConstraintFilter().Filter(hits(), spec)
 
 	pushedCandidates := make([]*vo.ProgramHit, 0, len(hits()))
 	for _, hit := range hits() {
@@ -664,7 +649,7 @@ func TestConstraintFilter_PushdownPriceSuperset(t *testing.T) {
 		t.Fatalf("检索层应裁掉全部超预算节目并保持顺序: got %v", ids)
 	}
 
-	pushedPassed := NewConstraintFilter().Filter(pushedCandidates, spec, now)
+	pushedPassed := NewConstraintFilter().Filter(pushedCandidates, spec)
 	if got, want := filterTestIds(pushedPassed), filterTestIds(localPassed); !reflect.DeepEqual(got, want) {
 		t.Fatalf("下推后通过的节目应为仅本地过滤的超集且顺序一致: got %v, want %v", got, want)
 	}

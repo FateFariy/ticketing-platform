@@ -141,9 +141,12 @@ func TestRankFavoriteAndHistory(t *testing.T) {
 		wantHistory  string
 	}{
 		{"两路不可用记 0", nil, nil, "0", "0"},
-		{"收藏艺人命中记 1.0", &vo.FavoriteSignals{Artists: []string{"某剧团"}}, nil, "1", "0"},
-		{"收藏类型命中记 1.0", &vo.FavoriteSignals{Genres: []string{" 悬疑 "}}, nil, "1", "0"},
-		{"仅节目 ID 不算收藏命中", &vo.FavoriteSignals{ProgramIds: []int64{9}, Artists: []string{"其他"}, Genres: []string{"喜剧"}}, nil, "0", "0"},
+		{"收藏节目 ID 精确命中记 1.0", &vo.FavoriteSignals{ProgramIds: []int64{9}}, nil, "1", "0"},
+		{"收藏艺人命中记 0.6", &vo.FavoriteSignals{Artists: []string{"某剧团"}}, nil, "0.6", "0"},
+		{"收藏类型命中记 0.3", &vo.FavoriteSignals{Genres: []string{" 悬疑 "}}, nil, "0.3", "0"},
+		{"精确命中优先于艺人、类型", &vo.FavoriteSignals{ProgramIds: []int64{9}, Artists: []string{"某剧团"}, Genres: []string{"悬疑"}}, nil, "1", "0"},
+		{"艺人命中优先于类型", &vo.FavoriteSignals{Artists: []string{"某剧团"}, Genres: []string{"悬疑"}}, nil, "0.6", "0"},
+		{"ID、艺人、类型均未命中记 0", &vo.FavoriteSignals{ProgramIds: []int64{8}, Artists: []string{"其他"}, Genres: []string{"喜剧"}}, nil, "0", "0"},
 		{"已看过同一节目历史记 0", nil, &vo.WatchSignals{ProgramIds: []int64{9}, Genres: []string{"悬疑"}}, "0", "0"},
 		{"历史艺人命中记 1.0", nil, &vo.WatchSignals{Artists: []string{"某剧团"}}, "0", "1"},
 		{"历史类型命中记 1.0", nil, &vo.WatchSignals{Genres: []string{"悬疑"}}, "0", "1"},
@@ -164,6 +167,55 @@ func TestRankFavoriteAndHistory(t *testing.T) {
 			}
 			if !reasons[0].History.Equal(rankTestDecimal(tt.wantHistory)) {
 				t.Fatalf("历史分量不符: got %s, want %s", reasons[0].History, tt.wantHistory)
+			}
+		})
+	}
+}
+
+// TestRankFavoriteTiers 覆盖真实收藏缓存语义下的分档打分：精确 ID 高于艺人、艺人高于类型
+func TestRankFavoriteTiers(t *testing.T) {
+	ranker := NewRanker(rankTestWeights(), rankTestNow)
+	signals := &vo.FavoriteSignals{
+		ProgramIds: []int64{1011, 1298},
+		Artists:    []string{"于文文", "12.25霉霉专场"},
+		Genres:     []string{"演唱会", "流行音乐"},
+	}
+	hit := func(id int64, artists []string, venue string) *vo.ProgramHit {
+		h := rankTestHit(id, rankTestNow().Add(72*time.Hour))
+		h.Artists = artists
+		h.Genres = []string{"演唱会", "流行音乐"}
+		h.Venue = venue
+		h.SaleStartTime = rankTestNow().Add(24 * time.Hour)
+		return h
+	}
+	_, reasons := ranker.Rank(&RankInput{
+		Hits: []*vo.ProgramHit{
+			hit(1011, []string{"于文文"}, "场馆A"),
+			hit(1298, []string{"12.25霉霉专场"}, "场馆B"),
+			hit(1237, nil, "场馆C"),
+			hit(1533, []string{"step.jad依加"}, "场馆D"),
+		},
+		Favorite: signals,
+		Watch:    &vo.WatchSignals{},
+	})
+	tests := []struct {
+		id       int64
+		favorite string
+		score    string
+	}{
+		{1011, "1", "0.35"},
+		{1298, "1", "0.35"},
+		{1237, "0.3", "0.245"},
+		{1533, "0.3", "0.245"},
+	}
+	for _, tt := range tests {
+		t.Run(fmt.Sprintf("program_%d", tt.id), func(t *testing.T) {
+			reason := rankTestReasonOf(t, reasons, tt.id)
+			if !reason.Favorite.Equal(rankTestDecimal(tt.favorite)) {
+				t.Fatalf("收藏分量不符: got %s, want %s", reason.Favorite, tt.favorite)
+			}
+			if !reason.Score.Equal(rankTestDecimal(tt.score)) {
+				t.Fatalf("最终得分不符: got %s, want %s", reason.Score, tt.score)
 			}
 		})
 	}
@@ -259,7 +311,7 @@ func TestRankAvailability(t *testing.T) {
 	}
 }
 
-// TestRankTiming 覆盖开售时效三档：开售 7 天窗口内 1.0、场次 7 天内 0.8、其余与无场次 0.5
+// TestRankTiming 覆盖开售时效分档：未开售 0、开售 7 天窗口内 1.0、场次 7 天内 0.8、其余与无场次 0.5
 func TestRankTiming(t *testing.T) {
 	now := rankTestNow()
 	ranker := NewRanker(rankTestWeights(), rankTestNow)
@@ -270,6 +322,8 @@ func TestRankTiming(t *testing.T) {
 		noShowTime bool
 		want       string
 	}{
+		{"未开售记 0", now.Add(24 * time.Hour), now.Add(72 * time.Hour), false, "0"},
+		{"未开售且场次 7 天内仍记 0", now.Add(2 * time.Hour), now.Add(48 * time.Hour), false, "0"},
 		{"开售在 7 天窗口内记 1.0", now.Add(-3 * 24 * time.Hour), now.Add(72 * time.Hour), false, "1"},
 		{"开售恰在窗口下界记 1.0", now.Add(-rankRecentWindow), now.Add(72 * time.Hour), false, "1"},
 		{"开售超出窗口且场次 7 天内记 0.8", now.Add(-8 * 24 * time.Hour), now.Add(72 * time.Hour), false, "0.8"},
@@ -293,6 +347,31 @@ func TestRankTiming(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestRankNotOnSaleOnlyLowerWeight 验证未开售仅降权不排除：同等信号下排在已开售之后，其他信号足够强时仍可前置
+func TestRankNotOnSaleOnlyLowerWeight(t *testing.T) {
+	now := rankTestNow()
+	ranker := NewRanker(rankTestWeights(), rankTestNow)
+	show := now.Add(72 * time.Hour)
+	onSale := rankTestHit(1, show)
+	onSale.SaleStartTime = now.Add(-24 * time.Hour)
+	upcoming := rankTestHit(2, show)
+	upcoming.SaleStartTime = now.Add(24 * time.Hour)
+
+	hits, reasons := ranker.Rank(&RankInput{Hits: []*vo.ProgramHit{upcoming, onSale}})
+	rankTestAssertIds(t, hits, []int64{1, 2})
+	if !reasons[1].OnSale.IsZero() || !reasons[0].OnSale.Equal(rankTestDecimal("1")) {
+		t.Fatalf("开售时效分量不符: 已开售 %s, 未开售 %s", reasons[0].OnSale, reasons[1].OnSale)
+	}
+
+	upcoming.Name = "悬疑"
+	upcoming.Genres = []string{"悬疑"}
+	hits, _ = ranker.Rank(&RankInput{
+		Hits: []*vo.ProgramHit{upcoming, onSale},
+		Spec: &SearchSpec{Query: "悬疑"},
+	})
+	rankTestAssertIds(t, hits, []int64{2, 1})
 }
 
 // TestRankNormalize 覆盖可降级信号的权重归一化口径

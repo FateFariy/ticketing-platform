@@ -19,6 +19,7 @@ const rankRecentWindow = 7 * 24 * time.Hour
 var (
 	rankSignalZero  = common.NewFromInt(0)
 	rankSignalOne   = common.NewFromInt(1)
+	rankSignalThree = common.NewFromFloat(0.3)
 	rankSignalHalf  = common.NewFromFloat(0.5)
 	rankSignalSix   = common.NewFromFloat(0.6)
 	rankSignalEight = common.NewFromFloat(0.8)
@@ -173,13 +174,19 @@ func (r *Ranker) relevance(hit *vo.ProgramHit, spec *SearchSpec) common.Decimal 
 	return rankSignalZero
 }
 
-// favorite 收藏命中：任一艺人或类型命中收藏清单记 1.0，信号不可用或未命中记 0
+// favorite 收藏命中分档：节目 ID 精确命中 1.0，艺人交集 0.6，仅类型交集 0.3，信号不可用或未命中记 0
 func (r *Ranker) favorite(hit *vo.ProgramHit, signals *vo.FavoriteSignals) common.Decimal {
 	if signals == nil {
 		return rankSignalZero
 	}
-	if rankIntersectFold(hit.Artists, signals.Artists) || rankIntersectFold(hit.Genres, signals.Genres) {
+	if slices.Contains(signals.ProgramIds, hit.ProgramId) {
 		return rankSignalOne
+	}
+	if rankIntersectFold(hit.Artists, signals.Artists) {
+		return rankSignalSix
+	}
+	if rankIntersectFold(hit.Genres, signals.Genres) {
+		return rankSignalThree
 	}
 	return rankSignalZero
 }
@@ -243,11 +250,14 @@ func (r *Ranker) availability(hit *vo.ProgramHit, _ *SearchSpec) common.Decimal 
 	return rankSignalZero
 }
 
-// onSale 开售时效：开售时间落在 [Now-7天, Now] 记 1.0；
+// onSale 开售时效：未开售记 0；开售时间落在 [Now-7天, Now] 记 1.0；
 // 否则最早场次距 Now 不超过 7 天记 0.8；无场次或在售但场次较远记 0.5
 func (r *Ranker) onSale(hit *vo.ProgramHit, showTime time.Time, hasTime bool) common.Decimal {
 	now := r.now()
-	if !hit.SaleStartTime.Before(now.Add(-rankRecentWindow)) && !hit.SaleStartTime.After(now) {
+	if hit.SaleStartTime.After(now) {
+		return rankSignalZero
+	}
+	if !hit.SaleStartTime.Before(now.Add(-rankRecentWindow)) {
 		return rankSignalOne
 	}
 	if hasTime && !showTime.Before(now.Add(-rankRecentWindow)) && !showTime.After(now.Add(rankRecentWindow)) {

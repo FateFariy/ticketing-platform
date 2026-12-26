@@ -221,7 +221,7 @@ func (m *Orchestrator) runSearch(ctx context.Context, spec *SearchSpec,
 	if err != nil {
 		return nil, nil, fmt.Errorf("检索节目: %w", err)
 	}
-	passed := m.filter.Filter(hits, spec, now)
+	passed := m.filter.Filter(hits, spec)
 
 	if minResults <= 0 || len(passed) >= minResults {
 		return passed, metRelaxation(minResults), nil
@@ -232,14 +232,14 @@ func (m *Orchestrator) runSearch(ctx context.Context, spec *SearchSpec,
 		if retryErr != nil {
 			logx.Errorf("assistant 翻倍重查失败，按首次结果继续: %v", retryErr)
 		} else {
-			passed = m.filter.Filter(retry, spec, now)
+			passed = m.filter.Filter(retry, spec)
 		}
 		if len(passed) >= minResults {
 			return passed, metRelaxation(minResults), nil
 		}
 	}
 
-	result := m.relaxer.Apply(ctx, spec, pageSize, now, minResults, len(passed))
+	result := m.relaxer.Apply(ctx, spec, pageSize, minResults, len(passed))
 	relaxation := &vo.Relaxation{Threshold: minResults, Outcome: result.Outcome, Steps: result.Steps}
 	if len(result.Passed) > 0 {
 		return result.Passed, relaxation, nil
