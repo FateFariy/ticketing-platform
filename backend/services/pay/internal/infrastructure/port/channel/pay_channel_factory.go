@@ -1,7 +1,7 @@
 package channel
 
 import (
-	adapter "github.com/swiftbit/ticketing-platform/services/pay/internal/domain/adapter"
+	"github.com/swiftbit/ticketing-platform/services/pay/internal/domain/adapter"
 	errorx "github.com/swiftbit/ticketing-platform/services/pay/internal/error"
 )
 

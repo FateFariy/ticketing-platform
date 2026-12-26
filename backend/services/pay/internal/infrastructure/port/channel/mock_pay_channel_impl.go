@@ -9,7 +9,7 @@ import (
 	"strings"
 
 	"github.com/swiftbit/ticketing-platform/pkg/common"
-	adapter "github.com/swiftbit/ticketing-platform/services/pay/internal/domain/adapter"
+	"github.com/swiftbit/ticketing-platform/services/pay/internal/domain/adapter"
 	adaptervo "github.com/swiftbit/ticketing-platform/services/pay/internal/domain/model/vo"
 )
 
