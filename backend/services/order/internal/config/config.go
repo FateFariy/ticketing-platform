@@ -44,11 +44,8 @@ type ProgramLimitCacheConf struct {
 	NotFoundTTL time.Duration `json:",default=1m"` // 节目不存在负缓存过期时间
 }
 
-// validate 校验缓存过期时间必须大于 0
+// validate 校验负缓存过期时间必须大于 0
 func (c ProgramLimitCacheConf) validate() error {
-	if c.TTL <= 0 {
-		return fmt.Errorf("order 配置非法: ProgramLimitCache.TTL 必须大于 0")
-	}
 	if c.NotFoundTTL <= 0 {
 		return fmt.Errorf("order 配置非法: ProgramLimitCache.NotFoundTTL 必须大于 0")
 	}

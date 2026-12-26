@@ -8,7 +8,7 @@ import (
 
 	"github.com/swiftbit/ticketing-platform/pkg/common"
 	orderpb "github.com/swiftbit/ticketing-platform/pkg/grpc/gen/order"
-	rocketmq "github.com/swiftbit/ticketing-platform/pkg/infra/rocketmq"
+	"github.com/swiftbit/ticketing-platform/pkg/infra/rocketmq"
 	"github.com/swiftbit/ticketing-platform/services/order/internal/domain/adapter"
 	"github.com/swiftbit/ticketing-platform/services/order/internal/domain/model/entity"
 	"github.com/swiftbit/ticketing-platform/services/order/internal/domain/model/enum"

@@ -73,6 +73,7 @@ func (s *OrderService) GetOrder(ctx context.Context, req *api.GetOrderReq) (*api
 		OrderPrice:  order.Order.OrderPrice,
 		CreatedAt:   utils.FormatDateTime(order.Order.CreatedAt),
 		PayDeadline: utils.FormatDateTime(order.Order.PayDeadline),
+		PayChannel:  order.Order.PayChannel,
 		Title:       order.Program.Title,
 		ImageUrl:    order.Program.ImageUrl,
 		Venue:       order.Program.Venue,

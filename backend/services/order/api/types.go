@@ -67,6 +67,7 @@ type OrderResp struct {
 	OrderPrice  common.Decimal     `json:"orderPrice"`
 	CreatedAt   string             `json:"createdAt"`   // UTC+8 字符串
 	PayDeadline string             `json:"payDeadline"` // 支付截止时间，UTC+8 字符串
+	PayChannel  string             `json:"payChannel"`  // 支付渠道，未发起过支付为空串
 	Title       string             `json:"title"`       // 节目标题，未命中为空串
 	ImageUrl    string             `json:"imageUrl"`    // 节目海报地址，未配置为空串
 	Venue       string             `json:"venue"`       // 场馆
