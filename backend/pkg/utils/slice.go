@@ -61,12 +61,15 @@ func Limit[T any, V int | int64 | int32](slice []T, limit V) []T {
 	if int(limit) >= len(slice) {
 		return slice
 	}
-
 	return slice[:limit]
 }
 
 func Distinct[T comparable](slice []T) []T {
 	return distinctBy(slice, func(t T) T { return t }, false)
+}
+
+func DistinctFunc[T any, V comparable](slice []T, keyFunc func(T) V) []T {
+	return distinctBy(slice, keyFunc, false)
 }
 
 // DistinctKeepLast 按 key 去重：保留首次出现的位置，取值取最后一次出现的那条
@@ -160,6 +163,15 @@ func AppendUnique[T comparable](target []T, values ...T) []T {
 		}
 	}
 	return target
+}
+
+// DistinctTail 保序去重并仅保留最近 max 个元素；max 非正表示不截断
+func DistinctTail[T comparable](values []T, max int) []T {
+	unique := Distinct(values)
+	if max > 0 && len(unique) > max {
+		unique = unique[len(unique)-max:]
+	}
+	return unique
 }
 
 // CloneNonNil 复制切片并保证返回非 nil 空切片，避免 JSON 输出 null

@@ -92,7 +92,7 @@ message ProgramSummary {
 
 message SearchProgramsReq {
   string keyword = 1;            // 标题子串检索
-  string city = 2;               // 城市（包含匹配）
+  repeated string cities = 2;    // 城市，多值 OR，精确匹配任一
   repeated string genres = 3;    // 类型，多值 OR
   repeated string venues = 4;    // 场馆，多值 OR，包含匹配
   repeated string artists = 5;   // 艺人，多值 OR，包含匹配

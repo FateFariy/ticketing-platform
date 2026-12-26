@@ -1,6 +1,15 @@
 package rocketmq
 
-import "errors"
+import (
+	"errors"
+
+	rocketmq "github.com/apache/rocketmq-clients/golang/v5"
+)
+
+func init() {
+	// 本地 gRPC proxy 使用明文端口，关闭客户端默认 TLS 避免握手失败
+	rocketmq.EnableSsl = false
+}
 
 // Credentials RocketMQ 访问凭证
 type Credentials struct {

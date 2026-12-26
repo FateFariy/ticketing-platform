@@ -20,7 +20,8 @@ const _ = grpc.SupportPackageIsVersion9
 
 const (
 	User_VerifyTicketUser_FullMethodName = "/user.User/VerifyTicketUser"
-	User_ListWishlist_FullMethodName     = "/user.User/ListWishlist"
+	User_ListFavorite_FullMethodName     = "/user.User/ListFavorite"
+	User_IsFavorite_FullMethodName       = "/user.User/IsFavorite"
 )
 
 // UserClient is the client API for User service.
@@ -28,7 +29,8 @@ const (
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 type UserClient interface {
 	VerifyTicketUser(ctx context.Context, in *VerifyTicketUserReq, opts ...grpc.CallOption) (*VerifyTicketUserResp, error)
-	ListWishlist(ctx context.Context, in *ListWishlistReq, opts ...grpc.CallOption) (*ListWishlistResp, error)
+	ListFavorite(ctx context.Context, in *ListFavoriteReq, opts ...grpc.CallOption) (*ListFavoriteResp, error)
+	IsFavorite(ctx context.Context, in *IsFavoriteReq, opts ...grpc.CallOption) (*IsFavoriteResp, error)
 }
 
 type userClient struct {
@@ -49,10 +51,20 @@ func (c *userClient) VerifyTicketUser(ctx context.Context, in *VerifyTicketUserR
 	return out, nil
 }
 
-func (c *userClient) ListWishlist(ctx context.Context, in *ListWishlistReq, opts ...grpc.CallOption) (*ListWishlistResp, error) {
+func (c *userClient) ListFavorite(ctx context.Context, in *ListFavoriteReq, opts ...grpc.CallOption) (*ListFavoriteResp, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(ListWishlistResp)
-	err := c.cc.Invoke(ctx, User_ListWishlist_FullMethodName, in, out, cOpts...)
+	out := new(ListFavoriteResp)
+	err := c.cc.Invoke(ctx, User_ListFavorite_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *userClient) IsFavorite(ctx context.Context, in *IsFavoriteReq, opts ...grpc.CallOption) (*IsFavoriteResp, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(IsFavoriteResp)
+	err := c.cc.Invoke(ctx, User_IsFavorite_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -64,7 +76,8 @@ func (c *userClient) ListWishlist(ctx context.Context, in *ListWishlistReq, opts
 // for forward compatibility.
 type UserServer interface {
 	VerifyTicketUser(context.Context, *VerifyTicketUserReq) (*VerifyTicketUserResp, error)
-	ListWishlist(context.Context, *ListWishlistReq) (*ListWishlistResp, error)
+	ListFavorite(context.Context, *ListFavoriteReq) (*ListFavoriteResp, error)
+	IsFavorite(context.Context, *IsFavoriteReq) (*IsFavoriteResp, error)
 	mustEmbedUnimplementedUserServer()
 }
 
@@ -78,8 +91,11 @@ type UnimplementedUserServer struct{}
 func (UnimplementedUserServer) VerifyTicketUser(context.Context, *VerifyTicketUserReq) (*VerifyTicketUserResp, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method VerifyTicketUser not implemented")
 }
-func (UnimplementedUserServer) ListWishlist(context.Context, *ListWishlistReq) (*ListWishlistResp, error) {
-	return nil, status.Errorf(codes.Unimplemented, "method ListWishlist not implemented")
+func (UnimplementedUserServer) ListFavorite(context.Context, *ListFavoriteReq) (*ListFavoriteResp, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method ListFavorite not implemented")
+}
+func (UnimplementedUserServer) IsFavorite(context.Context, *IsFavoriteReq) (*IsFavoriteResp, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method IsFavorite not implemented")
 }
 func (UnimplementedUserServer) mustEmbedUnimplementedUserServer() {}
 func (UnimplementedUserServer) testEmbeddedByValue()              {}
@@ -120,20 +136,38 @@ func _User_VerifyTicketUser_Handler(srv interface{}, ctx context.Context, dec fu
 	return interceptor(ctx, in, info, handler)
 }
 
-func _User_ListWishlist_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(ListWishlistReq)
+func _User_ListFavorite_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListFavoriteReq)
 	if err := dec(in); err != nil {
 		return nil, err
 	}
 	if interceptor == nil {
-		return srv.(UserServer).ListWishlist(ctx, in)
+		return srv.(UserServer).ListFavorite(ctx, in)
 	}
 	info := &grpc.UnaryServerInfo{
 		Server:     srv,
-		FullMethod: User_ListWishlist_FullMethodName,
+		FullMethod: User_ListFavorite_FullMethodName,
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(UserServer).ListWishlist(ctx, req.(*ListWishlistReq))
+		return srv.(UserServer).ListFavorite(ctx, req.(*ListFavoriteReq))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _User_IsFavorite_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(IsFavoriteReq)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(UserServer).IsFavorite(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: User_IsFavorite_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(UserServer).IsFavorite(ctx, req.(*IsFavoriteReq))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -150,8 +184,12 @@ var User_ServiceDesc = grpc.ServiceDesc{
 			Handler:    _User_VerifyTicketUser_Handler,
 		},
 		{
-			MethodName: "ListWishlist",
-			Handler:    _User_ListWishlist_Handler,
+			MethodName: "ListFavorite",
+			Handler:    _User_ListFavorite_Handler,
+		},
+		{
+			MethodName: "IsFavorite",
+			Handler:    _User_IsFavorite_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

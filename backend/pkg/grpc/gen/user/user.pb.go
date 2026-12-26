@@ -126,7 +126,7 @@ func (x *VerifyTicketUserResp) GetMsg() string {
 }
 
 // 只读收藏清单：gRPC 仅返回节目 ID 与总数
-type ListWishlistReq struct {
+type ListFavoriteReq struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	UserId        int64                  `protobuf:"varint,1,opt,name=userId,proto3" json:"userId,omitempty"`
 	Limit         int32                  `protobuf:"varint,2,opt,name=limit,proto3" json:"limit,omitempty"`
@@ -134,20 +134,20 @@ type ListWishlistReq struct {
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *ListWishlistReq) Reset() {
-	*x = ListWishlistReq{}
+func (x *ListFavoriteReq) Reset() {
+	*x = ListFavoriteReq{}
 	mi := &file_user_user_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *ListWishlistReq) String() string {
+func (x *ListFavoriteReq) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*ListWishlistReq) ProtoMessage() {}
+func (*ListFavoriteReq) ProtoMessage() {}
 
-func (x *ListWishlistReq) ProtoReflect() protoreflect.Message {
+func (x *ListFavoriteReq) ProtoReflect() protoreflect.Message {
 	mi := &file_user_user_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -159,26 +159,26 @@ func (x *ListWishlistReq) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use ListWishlistReq.ProtoReflect.Descriptor instead.
-func (*ListWishlistReq) Descriptor() ([]byte, []int) {
+// Deprecated: Use ListFavoriteReq.ProtoReflect.Descriptor instead.
+func (*ListFavoriteReq) Descriptor() ([]byte, []int) {
 	return file_user_user_proto_rawDescGZIP(), []int{2}
 }
 
-func (x *ListWishlistReq) GetUserId() int64 {
+func (x *ListFavoriteReq) GetUserId() int64 {
 	if x != nil {
 		return x.UserId
 	}
 	return 0
 }
 
-func (x *ListWishlistReq) GetLimit() int32 {
+func (x *ListFavoriteReq) GetLimit() int32 {
 	if x != nil {
 		return x.Limit
 	}
 	return 0
 }
 
-type ListWishlistResp struct {
+type ListFavoriteResp struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Code          int32                  `protobuf:"varint,1,opt,name=code,proto3" json:"code,omitempty"`
 	Msg           string                 `protobuf:"bytes,2,opt,name=msg,proto3" json:"msg,omitempty"`
@@ -187,20 +187,20 @@ type ListWishlistResp struct {
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *ListWishlistResp) Reset() {
-	*x = ListWishlistResp{}
+func (x *ListFavoriteResp) Reset() {
+	*x = ListFavoriteResp{}
 	mi := &file_user_user_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *ListWishlistResp) String() string {
+func (x *ListFavoriteResp) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*ListWishlistResp) ProtoMessage() {}
+func (*ListFavoriteResp) ProtoMessage() {}
 
-func (x *ListWishlistResp) ProtoReflect() protoreflect.Message {
+func (x *ListFavoriteResp) ProtoReflect() protoreflect.Message {
 	mi := &file_user_user_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -212,30 +212,143 @@ func (x *ListWishlistResp) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use ListWishlistResp.ProtoReflect.Descriptor instead.
-func (*ListWishlistResp) Descriptor() ([]byte, []int) {
+// Deprecated: Use ListFavoriteResp.ProtoReflect.Descriptor instead.
+func (*ListFavoriteResp) Descriptor() ([]byte, []int) {
 	return file_user_user_proto_rawDescGZIP(), []int{3}
 }
 
-func (x *ListWishlistResp) GetCode() int32 {
+func (x *ListFavoriteResp) GetCode() int32 {
 	if x != nil {
 		return x.Code
 	}
 	return 0
 }
 
-func (x *ListWishlistResp) GetMsg() string {
+func (x *ListFavoriteResp) GetMsg() string {
 	if x != nil {
 		return x.Msg
 	}
 	return ""
 }
 
-func (x *ListWishlistResp) GetProgramIds() []int64 {
+func (x *ListFavoriteResp) GetProgramIds() []int64 {
 	if x != nil {
 		return x.ProgramIds
 	}
 	return nil
+}
+
+// 单点查询某用户是否已收藏某节目，供节目详情补齐收藏状态
+type IsFavoriteReq struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	UserId        int64                  `protobuf:"varint,1,opt,name=userId,proto3" json:"userId,omitempty"`
+	ProgramId     int64                  `protobuf:"varint,2,opt,name=programId,proto3" json:"programId,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *IsFavoriteReq) Reset() {
+	*x = IsFavoriteReq{}
+	mi := &file_user_user_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *IsFavoriteReq) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*IsFavoriteReq) ProtoMessage() {}
+
+func (x *IsFavoriteReq) ProtoReflect() protoreflect.Message {
+	mi := &file_user_user_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use IsFavoriteReq.ProtoReflect.Descriptor instead.
+func (*IsFavoriteReq) Descriptor() ([]byte, []int) {
+	return file_user_user_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *IsFavoriteReq) GetUserId() int64 {
+	if x != nil {
+		return x.UserId
+	}
+	return 0
+}
+
+func (x *IsFavoriteReq) GetProgramId() int64 {
+	if x != nil {
+		return x.ProgramId
+	}
+	return 0
+}
+
+type IsFavoriteResp struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Code          int32                  `protobuf:"varint,1,opt,name=code,proto3" json:"code,omitempty"`
+	Msg           string                 `protobuf:"bytes,2,opt,name=msg,proto3" json:"msg,omitempty"`
+	IsFavorite    bool                   `protobuf:"varint,3,opt,name=isFavorite,proto3" json:"isFavorite,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *IsFavoriteResp) Reset() {
+	*x = IsFavoriteResp{}
+	mi := &file_user_user_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *IsFavoriteResp) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*IsFavoriteResp) ProtoMessage() {}
+
+func (x *IsFavoriteResp) ProtoReflect() protoreflect.Message {
+	mi := &file_user_user_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use IsFavoriteResp.ProtoReflect.Descriptor instead.
+func (*IsFavoriteResp) Descriptor() ([]byte, []int) {
+	return file_user_user_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *IsFavoriteResp) GetCode() int32 {
+	if x != nil {
+		return x.Code
+	}
+	return 0
+}
+
+func (x *IsFavoriteResp) GetMsg() string {
+	if x != nil {
+		return x.Msg
+	}
+	return ""
+}
+
+func (x *IsFavoriteResp) GetIsFavorite() bool {
+	if x != nil {
+		return x.IsFavorite
+	}
+	return false
 }
 
 var File_user_user_proto protoreflect.FileDescriptor
@@ -249,18 +362,29 @@ const file_user_user_proto_rawDesc = "" +
 	"\x14VerifyTicketUserResp\x12\x12\n" +
 	"\x04code\x18\x01 \x01(\x05R\x04code\x12\x10\n" +
 	"\x03msg\x18\x02 \x01(\tR\x03msg\"?\n" +
-	"\x0fListWishlistReq\x12\x16\n" +
+	"\x0fListFavoriteReq\x12\x16\n" +
 	"\x06userId\x18\x01 \x01(\x03R\x06userId\x12\x14\n" +
 	"\x05limit\x18\x02 \x01(\x05R\x05limit\"X\n" +
-	"\x10ListWishlistResp\x12\x12\n" +
+	"\x10ListFavoriteResp\x12\x12\n" +
 	"\x04code\x18\x01 \x01(\x05R\x04code\x12\x10\n" +
 	"\x03msg\x18\x02 \x01(\tR\x03msg\x12\x1e\n" +
 	"\n" +
 	"programIds\x18\x03 \x03(\x03R\n" +
-	"programIds2\x90\x01\n" +
+	"programIds\"E\n" +
+	"\rIsFavoriteReq\x12\x16\n" +
+	"\x06userId\x18\x01 \x01(\x03R\x06userId\x12\x1c\n" +
+	"\tprogramId\x18\x02 \x01(\x03R\tprogramId\"V\n" +
+	"\x0eIsFavoriteResp\x12\x12\n" +
+	"\x04code\x18\x01 \x01(\x05R\x04code\x12\x10\n" +
+	"\x03msg\x18\x02 \x01(\tR\x03msg\x12\x1e\n" +
+	"\n" +
+	"isFavorite\x18\x03 \x01(\bR\n" +
+	"isFavorite2\xc9\x01\n" +
 	"\x04User\x12I\n" +
 	"\x10VerifyTicketUser\x12\x19.user.VerifyTicketUserReq\x1a\x1a.user.VerifyTicketUserResp\x12=\n" +
-	"\fListWishlist\x12\x15.user.ListWishlistReq\x1a\x16.user.ListWishlistRespB?Z=github.com/swiftbit/ticketing-platform/pkg/grpc/gen/user;userb\x06proto3"
+	"\fListFavorite\x12\x15.user.ListFavoriteReq\x1a\x16.user.ListFavoriteResp\x127\n" +
+	"\n" +
+	"IsFavorite\x12\x13.user.IsFavoriteReq\x1a\x14.user.IsFavoriteRespB?Z=github.com/swiftbit/ticketing-platform/pkg/grpc/gen/user;userb\x06proto3"
 
 var (
 	file_user_user_proto_rawDescOnce sync.Once
@@ -274,20 +398,24 @@ func file_user_user_proto_rawDescGZIP() []byte {
 	return file_user_user_proto_rawDescData
 }
 
-var file_user_user_proto_msgTypes = make([]protoimpl.MessageInfo, 4)
+var file_user_user_proto_msgTypes = make([]protoimpl.MessageInfo, 6)
 var file_user_user_proto_goTypes = []any{
 	(*VerifyTicketUserReq)(nil),  // 0: user.VerifyTicketUserReq
 	(*VerifyTicketUserResp)(nil), // 1: user.VerifyTicketUserResp
-	(*ListWishlistReq)(nil),      // 2: user.ListWishlistReq
-	(*ListWishlistResp)(nil),     // 3: user.ListWishlistResp
+	(*ListFavoriteReq)(nil),      // 2: user.ListFavoriteReq
+	(*ListFavoriteResp)(nil),     // 3: user.ListFavoriteResp
+	(*IsFavoriteReq)(nil),        // 4: user.IsFavoriteReq
+	(*IsFavoriteResp)(nil),       // 5: user.IsFavoriteResp
 }
 var file_user_user_proto_depIdxs = []int32{
 	0, // 0: user.User.VerifyTicketUser:input_type -> user.VerifyTicketUserReq
-	2, // 1: user.User.ListWishlist:input_type -> user.ListWishlistReq
-	1, // 2: user.User.VerifyTicketUser:output_type -> user.VerifyTicketUserResp
-	3, // 3: user.User.ListWishlist:output_type -> user.ListWishlistResp
-	2, // [2:4] is the sub-list for method output_type
-	0, // [0:2] is the sub-list for method input_type
+	2, // 1: user.User.ListFavorite:input_type -> user.ListFavoriteReq
+	4, // 2: user.User.IsFavorite:input_type -> user.IsFavoriteReq
+	1, // 3: user.User.VerifyTicketUser:output_type -> user.VerifyTicketUserResp
+	3, // 4: user.User.ListFavorite:output_type -> user.ListFavoriteResp
+	5, // 5: user.User.IsFavorite:output_type -> user.IsFavoriteResp
+	3, // [3:6] is the sub-list for method output_type
+	0, // [0:3] is the sub-list for method input_type
 	0, // [0:0] is the sub-list for extension type_name
 	0, // [0:0] is the sub-list for extension extendee
 	0, // [0:0] is the sub-list for field type_name
@@ -304,7 +432,7 @@ func file_user_user_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_user_user_proto_rawDesc), len(file_user_user_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   4,
+			NumMessages:   6,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

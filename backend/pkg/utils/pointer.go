@@ -20,6 +20,15 @@ func ClonePointer[T any](value *T) *T {
 	return Pointer(*value)
 }
 
+// ClonePointers 复制指针切片，逐元素复制指向的值，nil 入参仍返回 nil。
+// 仅适用于值语义类型，元素内部的引用字段仍与源共享。
+func ClonePointers[T any](values []*T) []*T {
+	if values == nil {
+		return nil
+	}
+	return Map(values, ClonePointer[T])
+}
+
 func PointerOrZero[T any](value *T) *T {
 	if value == nil {
 		var zero T

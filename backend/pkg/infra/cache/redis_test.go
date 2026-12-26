@@ -157,3 +157,40 @@ func TestTakeCtxWithFallback(t *testing.T) {
 		}
 	})
 }
+
+// TestNonPositiveExpiry 验证 <=0 的 Expiry 由缓存组件按默认有效期写入
+func TestNonPositiveExpiry(t *testing.T) {
+	mr := miniredis.RunT(t)
+	cli, err := New(infra.RedisConf{Addr: mr.Addr()}, Options{
+		Name:           "test-default-expiry-cache",
+		NotFoundExpiry: time.Minute,
+	})
+	if err != nil {
+		t.Fatalf("构造缓存客户端失败: %v", err)
+	}
+
+	ctx := context.Background()
+	var calls atomic.Int32
+	query := func(val any) error {
+		calls.Add(1)
+		*val.(*[]string) = []string{"话剧"}
+		return nil
+	}
+	const key = "test:default-expiry:hit"
+
+	var first []string
+	if err := cli.TakeCtxWithFallback(ctx, &first, key, query); err != nil {
+		t.Fatalf("首次读取失败: %v", err)
+	}
+	const defaultExpiry = 7 * 24 * time.Hour
+	if ttl := mr.TTL(key); ttl < defaultExpiry*95/100-time.Second || ttl > defaultExpiry*105/100+time.Second {
+		t.Fatalf("<=0 的 Expiry 应使用缓存组件默认有效期，实际 %s", ttl)
+	}
+	var second []string
+	if err := cli.TakeCtxWithFallback(ctx, &second, key, query); err != nil {
+		t.Fatalf("二次读取失败: %v", err)
+	}
+	if got := calls.Load(); got != 1 {
+		t.Fatalf("命中缓存后不应再次回源，实际 %d 次", got)
+	}
+}

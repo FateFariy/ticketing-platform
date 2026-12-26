@@ -962,7 +962,7 @@ func (x *ProgramSummary) GetImageUrl() string {
 type SearchProgramsReq struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Keyword       string                 `protobuf:"bytes,1,opt,name=keyword,proto3" json:"keyword,omitempty"`     // 标题子串检索
-	City          string                 `protobuf:"bytes,2,opt,name=city,proto3" json:"city,omitempty"`           // 城市（包含匹配）
+	Cities        []string               `protobuf:"bytes,2,rep,name=cities,proto3" json:"cities,omitempty"`       // 城市，多值 OR，精确匹配任一
 	Genres        []string               `protobuf:"bytes,3,rep,name=genres,proto3" json:"genres,omitempty"`       // 类型，多值 OR
 	Venues        []string               `protobuf:"bytes,4,rep,name=venues,proto3" json:"venues,omitempty"`       // 场馆，多值 OR，包含匹配
 	Artists       []string               `protobuf:"bytes,5,rep,name=artists,proto3" json:"artists,omitempty"`     // 艺人，多值 OR，包含匹配
@@ -1013,11 +1013,11 @@ func (x *SearchProgramsReq) GetKeyword() string {
 	return ""
 }
 
-func (x *SearchProgramsReq) GetCity() string {
+func (x *SearchProgramsReq) GetCities() []string {
 	if x != nil {
-		return x.City
+		return x.Cities
 	}
-	return ""
+	return nil
 }
 
 func (x *SearchProgramsReq) GetGenres() []string {
@@ -1993,10 +1993,10 @@ const file_program_program_proto_rawDesc = "" +
 	"\n" +
 	"categories\x18\x0f \x03(\v2\x1f.program.ProgramCategorySummaryR\n" +
 	"categories\x12\x1a\n" +
-	"\bimageUrl\x18\x10 \x01(\tR\bimageUrl\"\xb3\x02\n" +
+	"\bimageUrl\x18\x10 \x01(\tR\bimageUrl\"\xb7\x02\n" +
 	"\x11SearchProgramsReq\x12\x18\n" +
-	"\akeyword\x18\x01 \x01(\tR\akeyword\x12\x12\n" +
-	"\x04city\x18\x02 \x01(\tR\x04city\x12\x16\n" +
+	"\akeyword\x18\x01 \x01(\tR\akeyword\x12\x16\n" +
+	"\x06cities\x18\x02 \x03(\tR\x06cities\x12\x16\n" +
 	"\x06genres\x18\x03 \x03(\tR\x06genres\x12\x16\n" +
 	"\x06venues\x18\x04 \x03(\tR\x06venues\x12\x18\n" +
 	"\aartists\x18\x05 \x03(\tR\aartists\x12\x1a\n" +
