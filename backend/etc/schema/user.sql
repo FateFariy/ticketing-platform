@@ -1,7 +1,7 @@
--- user 库 DDL（单库三表：user / ticket_user / wishlist）
+-- user 库 DDL（单库三表：user / ticket_user / favorite）
 -- 注意 `user` 是 MySQL 关键字，DDL 与后续 SQL 中表名均需用反引号包裹
 -- 主键为应用侧雪花 ID；时间统一 DATETIME；deleted 为软删除标记（0 未删除，1 已删除）
--- wishlist 为复合主键关系表，取消收藏走物理删除，不设 deleted 列
+-- favorite 为复合主键关系表，取消收藏走物理删除，不设 deleted 列
 -- 可重复执行（IF NOT EXISTS）
 
 CREATE TABLE IF NOT EXISTS `user`
@@ -36,13 +36,18 @@ CREATE TABLE IF NOT EXISTS ticket_user
 ) ENGINE = InnoDB
   DEFAULT CHARSET = utf8mb4 COMMENT = '购票人表';
 
-CREATE TABLE IF NOT EXISTS wishlist
+CREATE TABLE IF NOT EXISTS favorite
 (
     user_id    BIGINT   NOT NULL COMMENT '用户 ID（雪花）',
     program_id BIGINT   NOT NULL COMMENT '节目 ID（雪花）',
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
     PRIMARY KEY (user_id, program_id),
-    KEY idx_wishlist_user_time (user_id, created_at)
+    KEY idx_favorite_user_time (user_id, created_at)
 ) ENGINE = InnoDB
   DEFAULT CHARSET = utf8mb4 COMMENT = '用户收藏关系';
+
+INSERT INTO `user`
+    (`user_id`, `name`, `rel_name`, `mobile`, `gender`, `password`)
+VALUES (2135976146674651136, '安娜斯塔夏', '', '13800006688', '女',
+        '$2a$10$XFX3UqKlH37oyRnn6P5M9e5JVyWwCmoVrydo6d9h84DTXu9s6drO.');

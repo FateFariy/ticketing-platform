@@ -1,31 +1,31 @@
 # program 服务运行时配置
 Http:
-  Name: program
-  Host: 0.0.0.0
-  Port: 8882
+  Name: "program"
+  Host: "0.0.0.0"
+  Port: 8083
   DevServer:
     Enabled: true
     Port: 6002
-    HealthPath: /healthz
-    HealthResponse: OK
+    HealthPath: "/healthz"
+    HealthResponse: "OK"
 
 Rpc:
-  Name: program
-  ListenOn: 0.0.0.0:9882
-  Mode: dev
+  Name: "program"
+  ListenOn: "0.0.0.0:9882"
+  Mode: "dev"
   Timeout: 5000
   Log:
-    Level: info
+    Level: "info"
 
 Mysql:
-  Addr: "127.0.0.1:3306"
-  Username: "root"
-  Password: "root"
-  DbName: "ticket"
+  Addr: "${MYSQL_ADDR}"
+  Username: "${MYSQL_USERNAME}"
+  Password: "${MYSQL_PASSWORD}"
+  DbName: "${MYSQL_DB}"
 
 Redis:
-  Addr: 127.0.0.1:6379
-  Password: ""
+  Addr: "${REDIS_ADDR}"
+  Password: "${REDIS_PASSWORD}"
   DB: 0
 
 # 标签归一：目录取值缓存过期时间
@@ -43,12 +43,24 @@ ProgramTypeCache:
 
 # 节目图片静态托管：图片文件目录，相对 backend/ 工作目录，可覆盖为绝对路径
 Image:
-  Dir: static/uploads/programs
+  Dir: "static/uploads/programs"
 
+# 开售前节目库存定时初始化：启动同步执行首轮，之后按固定间隔重复
+InventoryInit:
+  Interval: 24h      # 调度周期
+  AheadDays: 5       # 开售前天数
+
+# 收藏状态单点查询：user 服务 gRPC 地址
+Grpc:
+  UserAddr: "${GRPC_USER_ADDR}"
+
+# RocketMQ 连接基础配置与业务 topic 分开声明
 RocketMQ:
-  Endpoint: "127.0.0.1:8081"
+  Endpoint: "${ROCKETMQ_ENDPOINT}"
   Credentials:
-    AccessKey: "rocketmq"
-    AccessSecret: "rocketmq"
+    AccessKey: "${ROCKETMQ_ACCESS_KEY}"
+    AccessSecret: "${ROCKETMQ_ACCESS_SECRET}"
+
+OrderEvents:
   Topic: "order-events"
   Group: "program-seat"

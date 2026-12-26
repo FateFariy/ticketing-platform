@@ -14,7 +14,7 @@ CREATE TABLE IF NOT EXISTS `conversation`
     created_at      DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
     updated_at      DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
     deleted         BIGINT UNSIGNED NOT NULL DEFAULT 0 COMMENT '0 未删除，1 已删除',
-    KEY idx_conversation_user (user_id)
+    UNIQUE KEY uk_conversation_user (user_id)
 ) ENGINE = InnoDB
   DEFAULT CHARSET = utf8mb4 COMMENT = '会话表';
 
@@ -25,6 +25,9 @@ CREATE TABLE IF NOT EXISTS `conversation_turn`
     user_id         BIGINT          NOT NULL COMMENT '所属用户 ID',
     question        MEDIUMTEXT COMMENT '用户提问',
     answer          MEDIUMTEXT COMMENT '助手回答，未成功收口时为空',
+    program_cards   JSON            NOT NULL DEFAULT ('[]') COMMENT '当轮节目卡快照 JSON',
+    card_markers    JSON            NOT NULL DEFAULT ('[]') COMMENT '卡片段插入位置 JSON',
+    execution_trace JSON            NOT NULL DEFAULT ('[]') COMMENT '当轮执行轨迹 JSON',
     created_at      DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间，按轮次排序',
     updated_at      DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
     deleted         BIGINT UNSIGNED NOT NULL DEFAULT 0 COMMENT '0 未删除，1 已删除',
@@ -56,9 +59,9 @@ CREATE TABLE IF NOT EXISTS `user_preference`
     user_id       BIGINT          NOT NULL COMMENT '所属用户 ID',
     `schema`      VARCHAR(32)     NOT NULL COMMENT '记忆槽位族：genre / venue / artist',
     slot          VARCHAR(32)     NOT NULL COMMENT '槽位键',
-    `value`       VARCHAR(191)    NOT NULL COMMENT '槽位取值',
+    `value`       VARCHAR(255)    NOT NULL COMMENT '槽位取值',
     polarity      VARCHAR(16)     NOT NULL COMMENT '极性：prefer / avoid',
-    content       VARCHAR(191)    NOT NULL DEFAULT '' COMMENT '归一前的用户原话',
+    content       TEXT            NULL COMMENT '用户原话，空表示未记录',
     created_at    DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
     updated_at    DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
     deleted       BIGINT UNSIGNED NOT NULL DEFAULT 0 COMMENT '0 未删除，1 已删除',

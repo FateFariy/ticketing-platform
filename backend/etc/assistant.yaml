@@ -1,37 +1,37 @@
 # assistant 服务运行时配置
 Http:
-  Name: assistant
-  Host: 0.0.0.0
-  Port: 8886
+  Name: "assistant"
+  Host: "0.0.0.0"
+  Port: 8086
   # SSE 长连接必须关闭服务端读写超时与超时中间件
   Timeout: 0
 
 Mysql:
-  Addr: "127.0.0.1:3306"
-  Username: "root"
-  Password: "123456"
-  DbName: "ticket_assistant"
+  Addr: "${MYSQL_ADDR}"
+  Username: "${MYSQL_USERNAME}"
+  Password: "${MYSQL_PASSWORD}"
+  DbName: "${MYSQL_DB}"
 
 Redis:
-  Addr: 127.0.0.1:6379
-  Password: ""
+  Addr: "${REDIS_ADDR}"
+  Password: "${REDIS_PASSWORD}"
   DB: 0
 
 # Program 必连，User / Order 可降级
 Grpc:
-  ProgramAddr: "127.0.0.1:9882"
-  UserAddr: "127.0.0.1:9881"
-  OrderAddr: "127.0.0.1:9883"
+  ProgramAddr: "${GRPC_PROGRAM_ADDR}"
+  UserAddr: "${GRPC_USER_ADDR}"
+  OrderAddr: "${GRPC_ORDER_ADDR}"
 
 # 必须与 user 服务签发密钥一致，生产由环境变量注入
 Auth:
-  Secret: "ticket-user-jwt-secret"
+  Secret: "${AUTH_SECRET}"
 
 LLM:
-  Provider: openai # openai | ark
-  Model: qwen3-max
-  BaseURL: "https://dashscope.aliyuncs.com/compatible-mode/v1"
-  APIKey: "sk-dev-placeholder" # 生产由环境变量注入
+  Provider: "${PROVIDER}" # openai | ark
+  Model: "${MODEL}"
+  BaseURL: "${BASE_URL}"
+  APIKey: "${API_KEY}"
   FallbackModel: ""
   Timeout: 60s
   Temperature: 0.7
@@ -48,9 +48,13 @@ Memory:
 Conversation:
   LeaseTTL: 90s
   TouchInterval: 30s
+  RetentionWindow: 72h
+  WorkingMemoryTTL: 30m
+  WorkingMemoryMaxIds: 50
 
 History:
-  HistoryRounds: 6
+  Turns: 6
+  InjectWindow: 30m
 
 Behavior:
   CacheTTL: 5m
@@ -59,21 +63,21 @@ Behavior:
 
 # Limit 为每次下推的初始 pageSize；过滤后可见节目数低于 MinResults 时翻倍重查，条数不超过 MaxLimit
 # MinResults 是过滤后可见节目数的供给阈值，必须不小于 1 且小于 Limit
-# NormalizeEnabled 为 true 时检索入口把本轮标签、基线标签与城市归一为目录规范值，关闭时按原话检索
+# NormalizeEnabled 为 true 时检索入口把本轮标签与城市归一为目录规范值，关闭时按原话检索
 Search:
   Limit: 20
   MaxLimit: 50
   MinResults: 3
   NormalizeEnabled: true
-# 权重以小数声明
+# 权重以小数声明，字符串形式避免 YAML 数值被解析为浮点导致 decimal 结构不匹配
 Rank:
-  Relevance: 0.35
-  Favorite: 0.15
-  History: 0.12
-  Preference: 0.08
-  Availability: 0.20
-  Timing: 0.10
-  Repeat: 0.10
+  Relevance: "0.35"
+  Favorite: "0.15"
+  History: "0.12"
+  Preference: "0.08"
+  Availability: "0.20"
+  Timing: "0.10"
+  Repeat: "0.10"
 
 Relax:
   DateWidenDays: 3

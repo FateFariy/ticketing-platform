@@ -1,29 +1,36 @@
 # pay 服务运行时配置
 Http:
-  Name: pay
-  Host: 0.0.0.0
-  Port: 8884
+  Name: "pay"
+  Host: "0.0.0.0"
+  Port: 8085
   DevServer:
     Enabled: true
     Port: 6004
-    HealthPath: /healthz
-    HealthResponse: OK
+    HealthPath: "/healthz"
+    HealthResponse: "OK"
 
 Rpc:
-  Name: pay
-  ListenOn: 0.0.0.0:9884
-  Mode: dev
+  Name: "pay"
+  ListenOn: "0.0.0.0:9884"
+  Mode: "dev"
   Timeout: 5000
   Log:
-    Level: info
+    Level: "info"
 
 Grpc:
-  OrderAddr: "127.0.0.1:9883"
+  OrderAddr: "${GRPC_ORDER_ADDR}"
 
+# RocketMQ 连接基础配置与业务 topic 分开声明
 RocketMQ:
-  Endpoint: "127.0.0.1:8081"
+  Endpoint: "${ROCKETMQ_ENDPOINT}"
   Credentials:
-    AccessKey: "rocketmq"
-    AccessSecret: "rocketmq"
+    AccessKey: "${ROCKETMQ_ACCESS_KEY}"
+    AccessSecret: "${ROCKETMQ_ACCESS_SECRET}"
+
+OrderEvents:
   Topic: "order-events"
   Group: "pay-order"
+
+Pay:
+  EnabledChannels:
+    - "mock"

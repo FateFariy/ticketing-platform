@@ -1,38 +1,38 @@
 # user 服务运行时配置
 Http:
-  Name: user
-  Host: 0.0.0.0
-  Port: 8881
+  Name: "user"
+  Host: "0.0.0.0"
+  Port: 8082
   DevServer:
     Enabled: true
     Port: 6001
-    HealthPath: /healthz
-    HealthResponse: OK
+    HealthPath: "/healthz"
+    HealthResponse: "OK"
 
 Rpc:
-  Name: user
-  ListenOn: 0.0.0.0:9881
-  Mode: dev
+  Name: "user"
+  ListenOn: "0.0.0.0:9881"
+  Mode: "dev"
   Timeout: 5000
   Log:
-    Level: info
+    Level: "info"
 
 Auth:
-  Secret: "ticket-user-jwt-secret"
+  Secret: "${AUTH_SECRET}"
   Expire: 30m
-  RefreshSecret: "ticket-user-refresh-secret"
+  RefreshSecret: "${REFRESH_SECRET}"
   RefreshExpire: 168h
 
 Mysql:
-  Addr: "127.0.0.1:3306"
-  Username: "root"
-  Password: "root"
-  DbName: "ticket"
+  Addr: "${MYSQL_ADDR}"
+  Username: "${MYSQL_USERNAME}"
+  Password: "${MYSQL_PASSWORD}"
+  DbName: "${MYSQL_DB}"
 
 Redis:
-  Addr: 127.0.0.1:6379
-  Password: ""
+  Addr: "${REDIS_ADDR}"
+  Password: "${REDIS_PASSWORD}"
   DB: 0
 
 Grpc:
-  ProgramAddr: "127.0.0.1:9882"
+  ProgramAddr: "${GRPC_PROGRAM_ADDR}"
