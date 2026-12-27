@@ -1,20 +1,18 @@
-<script setup lang="ts">
-import { ArrowLeft } from '@element-plus/icons-vue'
-import { computed, onMounted, ref, watch } from 'vue'
-import { RouterLink, useRoute, useRouter } from 'vue-router'
+<script lang="ts" setup>
+import {ArrowLeft} from '@element-plus/icons-vue'
+import {computed, onMounted, watch} from 'vue'
+import {RouterLink, useRoute, useRouter} from 'vue-router'
 
 import ImageWithFallback from '@/components/ImageWithFallback.vue'
-import { useAuthStore } from '@/stores/auth'
-import { open as openLoginModal } from '@/stores/loginModal'
+import FavoriteButton from '@/components/program/FavoriteButton.vue'
 
 import PurchaseBar from './components/PurchaseBar.vue'
 import ShowTimePicker from './components/ShowTimePicker.vue'
 import TicketCategoryPicker from './components/TicketCategoryPicker.vue'
-import { useProgramDetail } from './composables/useProgramDetail'
+import {useProgramDetail} from './composables/useProgramDetail'
 
 const route = useRoute()
 const router = useRouter()
-const auth = useAuthStore()
 const programId = computed(() => {
   const value = route.params.programId
   return typeof value === 'string' ? value : ''
@@ -35,6 +33,7 @@ const {
   canPurchase,
   onSale,
   saleStartMs,
+  favorited,
   loadDetail,
   selectShowTime,
   selectCategory,
@@ -42,11 +41,11 @@ const {
   handleSaleStart,
 } = useProgramDetail(programId.value)
 
-const favorited = ref(false)
-
 // 路由先设「演出详情」，节目加载完成后覆盖为节目名
 watch(program, (value) => {
-  if (value) document.title = `${value.title} - 聚票`
+  if (value) {
+    document.title = `${value.title} - 聚票`
+  }
 })
 
 onMounted(() => {
@@ -58,7 +57,7 @@ function handlePurchase(): void {
   if (!canPurchase.value) return
   void router.push({
     path: '/orders/confirm',
-    query: { programId: programId.value, ticketCategoryId: selectedCategoryId.value },
+    query: {programId: programId.value, ticketCategoryId: selectedCategoryId.value},
   })
 }
 
@@ -76,15 +75,6 @@ function handleBack(): void {
     return
   }
   void router.push('/')
-}
-
-// 收藏仅对登录用户开放：未登录时唤起登录弹窗，不改动本地收藏态
-function toggleFavorite(): void {
-  if (!auth.isLoggedIn) {
-    openLoginModal()
-    return
-  }
-  favorited.value = !favorited.value
 }
 </script>
 
@@ -105,13 +95,15 @@ function toggleFavorite(): void {
     <template v-else-if="program">
       <div class="program-detail__header">
         <el-button
-          class="program-detail__back"
-          circle
           aria-label="返回上一页"
+          circle
+          class="program-detail__back"
           title="返回上一页"
           @click="handleBack"
         >
-          <el-icon><ArrowLeft /></el-icon>
+          <el-icon>
+            <ArrowLeft/>
+          </el-icon>
         </el-button>
         <h1 class="program-detail__header-title">演出详情</h1>
       </div>
@@ -119,7 +111,7 @@ function toggleFavorite(): void {
       <section class="program-detail__hero">
         <div class="program-detail__poster-wrap">
           <figure class="program-detail__poster">
-            <ImageWithFallback :src="program.imageUrl" :alt="program.title" fit="contain" />
+            <ImageWithFallback :alt="program.title" :src="program.imageUrl" fit="contain"/>
           </figure>
         </div>
 
@@ -130,16 +122,13 @@ function toggleFavorite(): void {
             <span
               v-for="(genre, index) in program.genres"
               :key="genre"
-              class="program-detail__tag"
               :class="{ 'is-ink': index === 0 }"
+              class="program-detail__tag"
             >
               {{ genre }}
             </span>
             <span class="program-detail__tag">{{ program.city }}</span>
-            <span
-              v-if="program.limitPerUser > 0"
-              class="program-detail__tag is-acid"
-            >
+            <span v-if="program.limitPerUser > 0" class="program-detail__tag is-acid">
               限购 {{ program.limitPerUser }} 张
             </span>
           </div>
@@ -157,7 +146,7 @@ function toggleFavorite(): void {
 
           <div class="program-detail__rule"></div>
 
-          <section class="program-detail__picker" aria-label="选择场次">
+          <section aria-label="选择场次" class="program-detail__picker">
             <div class="program-detail__sec-head">
               <h2 class="program-detail__picker-title">选择场次</h2>
             </div>
@@ -172,52 +161,48 @@ function toggleFavorite(): void {
 
           <div class="program-detail__rule"></div>
 
-          <section class="program-detail__picker" aria-label="选择票档">
+          <section aria-label="选择票档" class="program-detail__picker">
             <div class="program-detail__sec-head">
               <h2 class="program-detail__picker-title">选择票档</h2>
             </div>
             <p v-if="categories.length === 0" class="program-detail__empty">暂无票档</p>
             <TicketCategoryPicker
               v-else
-              :items="categories"
-              :selected-id="selectedCategoryId"
-              :remain-category-id="remainCategoryId"
-              :realtime-remain="remain"
               :failed="remainFailed"
+              :items="categories"
               :on-sale="onSale"
-              @select="selectCategory"
+              :realtime-remain="remain"
+              :remain-category-id="remainCategoryId"
+              :selected-id="selectedCategoryId"
               @retry="retryRemain"
+              @select="selectCategory"
             />
           </section>
 
           <div class="program-detail__actions">
-            <PurchaseBar v-if="onSale" :disabled="!canPurchase" @purchase="handlePurchase" />
+            <PurchaseBar v-if="onSale" :disabled="!canPurchase" @purchase="handlePurchase"/>
             <div v-else class="program-detail__not-on-sale">
               <span>距开售</span>
               <el-countdown
                 :value="saleStartMs"
+                :value-style="{
+                  color: 'var(--tk-color-primary)',
+                  fontSize: 'var(--tk-font-action)',
+                }"
                 format="D 天 HH:mm:ss"
-                :value-style="{ color: 'var(--tk-color-primary)', fontSize: 'var(--tk-font-action)' }"
                 @finish="handleSaleStart"
               />
             </div>
-            <button
-              class="program-detail__favorite"
-              :class="{ 'is-active': favorited }"
-              type="button"
-              :aria-pressed="favorited ? 'true' : 'false'"
-              @click="toggleFavorite"
-            >
-              <span class="program-detail__favorite-icon" aria-hidden="true">{{
-                favorited ? '★' : '☆'
-              }}</span>
-              <span>{{ favorited ? '已收藏' : '收藏' }}</span>
-            </button>
+            <FavoriteButton
+              :initial-favorite="favorited"
+              :program-id="programId"
+              variant="button"
+            />
           </div>
         </div>
       </section>
 
-      <section class="program-detail__intro" aria-label="演出介绍">
+      <section aria-label="演出介绍" class="program-detail__intro">
         <div class="program-detail__intro-head">
           <h2 class="program-detail__intro-title">演出介绍</h2>
           <span class="program-detail__kicker">About</span>
@@ -229,7 +214,7 @@ function toggleFavorite(): void {
             :key="`${index}-${url}`"
             class="program-detail__shot"
           >
-            <img :src="url" :alt="`${program.title} 详情图 ${index + 1}`" />
+            <img :alt="`${program.title} 详情图 ${index + 1}`" :src="url"/>
           </figure>
         </div>
       </section>
@@ -237,7 +222,7 @@ function toggleFavorite(): void {
   </div>
 </template>
 
-<style scoped lang="scss">
+<style lang="scss" scoped>
 .program-detail {
   display: flex;
   flex-direction: column;
@@ -456,38 +441,6 @@ function toggleFavorite(): void {
   background: var(--tk-color-pill-bg);
   border: 1px solid var(--tk-color-border);
   border-radius: var(--tk-radius-sm);
-}
-
-.program-detail__favorite {
-  display: inline-flex;
-  flex: none;
-  gap: 7px;
-  align-items: center;
-  height: 48px;
-  padding: 0 10px;
-  color: var(--tk-color-ink-2);
-  font: inherit;
-  font-size: var(--tk-font-sm);
-  font-weight: 500;
-  cursor: pointer;
-  background: none;
-  border: none;
-  transition: color 0.16s;
-
-  &:hover,
-  &.is-active {
-    color: var(--tk-color-primary);
-  }
-
-  &:focus-visible {
-    outline: 2px solid var(--tk-color-primary);
-    outline-offset: 2px;
-  }
-}
-
-.program-detail__favorite-icon {
-  font-size: 19px;
-  line-height: 1;
 }
 
 .program-detail__intro {

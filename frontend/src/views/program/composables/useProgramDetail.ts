@@ -1,14 +1,11 @@
-import { computed, ref } from 'vue'
-import type { ComputedRef, Ref } from 'vue'
+import type {ComputedRef, Ref} from 'vue'
+import {computed, onUnmounted, ref, watch} from 'vue'
 
-import { BizError } from '@/api/http'
-import { getProgramDetail, getRemain } from '@/api/program'
-import type {
-  ProgramCategoryItem,
-  ProgramDetailItem,
-  ShowTimeItem,
-} from '@/api/types/program'
-import { isBeforeSaleStart, saleStartTimestamp } from '@/utils/format'
+import {BizError} from '@/api/http'
+import {getProgramDetail, getRemain} from '@/api/program'
+import type {ProgramCategoryItem, ProgramDetailItem, ShowTimeItem} from '@/api/types/program'
+import {useAuthStore} from '@/stores/auth'
+import {isBeforeSaleStart, saleStartTimestamp} from '@/utils/format'
 
 /** 业务码：节目不存在 */
 const CODE_PROGRAM_NOT_FOUND = 3001
@@ -36,16 +33,21 @@ export interface UseProgramDetail {
   onSale: Ref<boolean>
   /** 开售时间的毫秒时间戳，供 el-countdown 使用 */
   saleStartMs: ComputedRef<number>
+  /** 当前用户是否已收藏该节目，作为收藏按钮初态 */
+  favorited: Ref<boolean>
   loadDetail: () => Promise<void>
   selectShowTime: (showTimeId: string) => void
   selectCategory: (ticketCategoryId: string) => void
   retryRemain: () => Promise<void>
   /** 倒计时归零后切为已开售，并补一次实时余量查询 */
   handleSaleStart: () => void
+  /** 登录态变化后仅刷新收藏态，保留已选场次、票档与实时余量 */
+  refreshFavorite: () => Promise<void>
 }
 
 /** 节目详情加载、场次票档选择与实时余量状态 */
 export function useProgramDetail(programId: string): UseProgramDetail {
+  const auth = useAuthStore()
   const loading: Ref<boolean> = ref(false)
   const notFound: Ref<boolean> = ref(false)
   const failed: Ref<boolean> = ref(false)
@@ -57,27 +59,32 @@ export function useProgramDetail(programId: string): UseProgramDetail {
   const remainFailed: Ref<boolean> = ref(false)
   // 默认已开售，避免详情加载完成前误显暂未开售态
   const onSale: Ref<boolean> = ref(true)
+  const favorited: Ref<boolean> = ref(false)
+
+  // 组件卸载后不再回写状态，避免异步响应落到已销毁的视图
+  let disposed = false
+  onUnmounted(() => {
+    disposed = true
+  })
 
   // 余量请求序号：切换场次或票档后，旧响应的序号不再匹配，一律丢弃
   let requestSeq = 0
 
-  const showTimes: ComputedRef<ShowTimeItem[]> = computed(
-    () => program.value?.showTimes ?? []
-  )
+  const showTimes: ComputedRef<ShowTimeItem[]> = computed(() => program.value?.showTimes ?? [])
   const categories: ComputedRef<ProgramCategoryItem[]> = computed(() =>
     (program.value?.categories ?? []).filter(
-      (item) => item.showTimeId === selectedShowTimeId.value
-    )
+      (item) => item.showTimeId === selectedShowTimeId.value,
+    ),
   )
   const selectedCategory: ComputedRef<ProgramCategoryItem | null> = computed(
     () =>
-      categories.value.find((item) => item.ticketCategoryId === selectedCategoryId.value) ?? null
+      categories.value.find((item) => item.ticketCategoryId === selectedCategoryId.value) ?? null,
   )
   const selectedShowTime: ComputedRef<ShowTimeItem | null> = computed(
-    () => showTimes.value.find((item) => item.showTimeId === selectedShowTimeId.value) ?? null
+    () => showTimes.value.find((item) => item.showTimeId === selectedShowTimeId.value) ?? null,
   )
   const saleStartMs: ComputedRef<number> = computed(() =>
-    saleStartTimestamp(program.value?.saleStartTime ?? '')
+    saleStartTimestamp(program.value?.saleStartTime ?? ''),
   )
 
   /** 取票档有效余量：实时值只对应 remainCategoryId 标记的票档 */
@@ -163,12 +170,18 @@ export function useProgramDetail(programId: string): UseProgramDetail {
       return
     }
     loading.value = true
+    const wasLoggedIn = auth.isLoggedIn
     try {
-      const resp = await getProgramDetail(programId)
+      const resp = await getProgramDetail(programId, wasLoggedIn ? auth.userId : null)
       program.value = resp.program
+      favorited.value = resp.program.isFavorite
       onSale.value = !isBeforeSaleStart(resp.program.saleStartTime, Date.now())
       selectedShowTimeId.value = resp.program.showTimes[0]?.showTimeId ?? ''
       await selectDefaultCategory()
+      // 匿名详情请求期间完成了登录：补一次轻量刷新，校正收藏初态
+      if (!wasLoggedIn && auth.isLoggedIn) {
+        void refreshFavorite()
+      }
     } catch (error) {
       if (error instanceof BizError && error.code === CODE_PROGRAM_NOT_FOUND) {
         notFound.value = true
@@ -218,6 +231,32 @@ export function useProgramDetail(programId: string): UseProgramDetail {
     }
   }
 
+  /** 登录后仅刷新收藏态并校正按钮初态，不影响场次、票档与余量状态 */
+  async function refreshFavorite(): Promise<void> {
+    if (!auth.isLoggedIn || !program.value) {
+      return
+    }
+    const current = program.value
+    try {
+      const resp = await getProgramDetail(programId, auth.userId)
+      if (!disposed && program.value === current) {
+        favorited.value = resp.program.isFavorite
+      }
+    } catch {
+      // 收藏态刷新失败保持当前展示态，不影响详情主链路
+    }
+  }
+
+  // 登录成功后重拉详情 isFavorite；登出置未收藏由 FavoriteButton 自身处理
+  watch(
+    () => auth.isLoggedIn,
+    (loggedIn) => {
+      if (loggedIn) {
+        void refreshFavorite()
+      }
+    },
+  )
+
   return {
     loading,
     notFound,
@@ -236,10 +275,12 @@ export function useProgramDetail(programId: string): UseProgramDetail {
     canPurchase,
     onSale,
     saleStartMs,
+    favorited,
     loadDetail,
     selectShowTime,
     selectCategory,
     retryRemain,
     handleSaleStart,
+    refreshFavorite,
   }
 }

@@ -1,12 +1,13 @@
-<script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+<script lang="ts" setup>
+import {computed, onBeforeUnmount, onMounted, reactive, ref, watch} from 'vue'
+import {useRoute} from 'vue-router'
 
-import { listProgramTypes, searchPrograms } from '@/api/program'
-import type { ProgramSummaryItem, ProgramTypeItem, SearchProgramsReq } from '@/api/types/program'
+import {listProgramTypes, searchPrograms} from '@/api/program'
+import type {ProgramSummaryItem, ProgramTypeItem, SearchProgramsReq} from '@/api/types/program'
 import CitySelector from '@/components/city/CitySelector.vue'
 import ProgramCard from '@/components/program/ProgramCard.vue'
-import { HOT_CITIES, NATIONWIDE } from '@/constants/cities'
+import {HOT_CITIES, NATIONWIDE} from '@/constants/cities'
+import {useScrollSlide} from '@/composables/useScrollSlide'
 
 /** 单页拉取条数 */
 const PAGE_SIZE = 20
@@ -49,35 +50,36 @@ interface PriceTier {
 }
 
 const SORT_OPTIONS: { label: string; value: SortField }[] = [
-  { label: '综合', value: 'default' },
-  { label: '时间', value: 'time' },
-  { label: '价格', value: 'price' },
+  {label: '综合', value: 'default'},
+  {label: '时间', value: 'time'},
+  {label: '价格', value: 'price'},
 ]
 
 const DATE_QUICK_OPTIONS: { label: string; value: DateQuick }[] = [
-  { label: '今天', value: 'today' },
-  { label: '明天', value: 'tomorrow' },
-  { label: '本周末', value: 'weekend' },
-  { label: '一个月内', value: 'month' },
+  {label: '今天', value: 'today'},
+  {label: '明天', value: 'tomorrow'},
+  {label: '本周末', value: 'weekend'},
+  {label: '一个月内', value: 'month'},
 ]
 
 const PRICE_TIERS: PriceTier[] = [
-  { label: UNLIMITED_PRICE, min: '', max: '' },
-  { label: '¥100 以下', min: '', max: '100' },
-  { label: '¥100–200', min: '100', max: '200' },
-  { label: '¥200–300', min: '200', max: '300' },
-  { label: '¥300–500', min: '300', max: '500' },
-  { label: '¥500 以上', min: '500', max: '' },
+  {label: UNLIMITED_PRICE, min: '', max: ''},
+  {label: '¥100 以下', min: '', max: '100'},
+  {label: '¥100–200', min: '100', max: '200'},
+  {label: '¥200–300', min: '200', max: '300'},
+  {label: '¥300–500', min: '300', max: '500'},
+  {label: '¥500 以上', min: '500', max: ''},
 ]
 
 const route = useRoute()
 
-/** query 的 genres 为首页传来的单值，回填为单元素数组并剔除「全部」哨兵 */
+/** query 的 genres 为首页传来的单值，回填为单元素数组、去重并剔除「全部」哨兵 */
 function parseQueryGenres(value: typeof route.query.genres): string[] {
-  if (Array.isArray(value)) {
-    return value.filter((item): item is string => typeof item === 'string' && item !== ALL_GENRES)
-  }
-  return typeof value === 'string' && value !== ALL_GENRES ? [value] : []
+  const raw = Array.isArray(value) ? value : [value]
+  const valid = raw.filter(
+    (item): item is string => typeof item === 'string' && item !== ALL_GENRES,
+  )
+  return [...new Set(valid)]
 }
 
 const conditions = reactive<SearchConditions>({
@@ -106,7 +108,9 @@ const priceTier = ref(UNLIMITED_PRICE)
 const calendarOpen = ref(false)
 const calendarRoot = ref<HTMLElement | null>(null)
 const sentinel = ref<HTMLElement | null>(null)
+/** 结果网格容器：首屏与滚动进场均按批次错峰，离开上沿时滑出 */
 const gridRef = ref<HTMLElement | null>(null)
+useScrollSlide(gridRef, {stagger: true})
 let observer: IntersectionObserver | undefined
 /** 请求序号：只接受最新一次检索的响应，避免旧响应覆盖新结果 */
 let requestSeq = 0
@@ -118,18 +122,24 @@ const isMoreCityActive = computed(() => !hotCityOptions.includes(conditions.city
 /** 非热门城市时交由 CitySelector 显示 modelValue，否则固定「更多」 */
 const moreTriggerLabel = computed(() => (isMoreCityActive.value ? undefined : '更多'))
 
-/** 类型树按同层顺序深度优先扁平；query 回填值始终保留，保证首页类型可回显 */
+/** 类型树按同层顺序深度优先扁平并按名称去重；query 回填值始终保留，保证首页类型可回显 */
 const typeOptions = computed<string[]>(() => {
   const options: string[] = []
+  const seen = new Set<string>()
   const walk = (nodes: ProgramTypeItem[]): void => {
     for (const node of nodes) {
+      if (seen.has(node.name)) {
+        continue
+      }
+      seen.add(node.name)
       options.push(node.name)
       walk(node.children ?? [])
     }
   }
   walk(typeTree.value)
   for (const genre of conditions.genres) {
-    if (!options.includes(genre)) {
+    if (!seen.has(genre)) {
+      seen.add(genre)
       options.unshift(genre)
     }
   }
@@ -139,6 +149,13 @@ const typeOptions = computed<string[]>(() => {
 /** UTC+8 当天日期，不依赖宿主时区 */
 function utc8Today(): string {
   return new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString().slice(0, 10)
+}
+
+/** 日历禁用早于 UTC+8 今天的日期；日期格为本地零点，按本地年月日取 YYYY-MM-DD */
+function disablePastDate(date: Date): boolean {
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+  return `${date.getFullYear()}-${month}-${day}` < utc8Today()
 }
 
 /** 在 YYYY-MM-DD 上平移天数 */
@@ -180,7 +197,7 @@ function resolveQuickRange(quick: DateQuick): DateRange | null {
 
 /** 剔除空值与哨兵，未选中排序时不携带排序字段 */
 function buildRequest(): SearchProgramsReq {
-  const body: SearchProgramsReq = { page: conditions.page, pageSize: conditions.pageSize }
+  const body: SearchProgramsReq = {page: conditions.page, pageSize: conditions.pageSize}
   const keyword = conditions.keyword.trim()
   if (keyword) {
     body.keyword = keyword
@@ -391,7 +408,7 @@ onMounted(() => {
         loadMore()
       }
     },
-    { rootMargin: '200px' },
+    {rootMargin: '200px'},
   )
   if (sentinel.value) {
     observer.observe(sentinel.value)
@@ -416,8 +433,8 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="search-page">
-    <form class="search-bar" role="search" aria-label="搜索演出" @submit.prevent="searchFromStart">
-      <span class="search-bar__icon" aria-hidden="true">
+    <form aria-label="搜索演出" class="search-bar" role="search" @submit.prevent="searchFromStart">
+      <span aria-hidden="true" class="search-bar__icon">
         <svg viewBox="0 0 18 18">
           <circle cx="7.8" cy="7.8" r="5.2"></circle>
           <path d="M11.7 11.7 16 16" stroke-linecap="round"></path>
@@ -425,34 +442,34 @@ onBeforeUnmount(() => {
       </span>
       <input
         v-model="conditions.keyword"
-        class="search-bar__input"
-        type="search"
-        placeholder="搜索演出、艺人或场馆"
         aria-label="搜索演出、艺人或场馆"
+        class="search-bar__input"
+        placeholder="搜索演出、艺人或场馆"
+        type="search"
       />
       <button class="search-bar__submit" type="submit">搜索 →</button>
     </form>
 
-    <section class="filters" aria-label="筛选条件">
+    <section aria-label="筛选条件" class="filters">
       <div class="filters__row">
         <span class="filters__label">城市</span>
         <div class="filters__opts">
           <button
             v-for="city in hotCityOptions"
             :key="city"
-            class="filters__opt"
-            :class="{ 'is-on': conditions.city === city }"
-            type="button"
             :aria-pressed="conditions.city === city"
+            :class="{ 'is-on': conditions.city === city }"
+            class="filters__opt"
+            type="button"
             @click="handleCityChange(city)"
           >
             {{ city }}
           </button>
           <CitySelector
-            class="filters__more"
             :class="{ 'is-on': isMoreCityActive }"
             :model-value="conditions.city"
             :trigger-label="moreTriggerLabel"
+            class="filters__more"
             @update:model-value="handleCityChange"
           />
         </div>
@@ -462,10 +479,10 @@ onBeforeUnmount(() => {
         <span class="filters__label">类型</span>
         <div class="filters__opts">
           <button
-            class="filters__opt"
-            :class="{ 'is-on': conditions.genres.length === 0 }"
-            type="button"
             :aria-pressed="conditions.genres.length === 0"
+            :class="{ 'is-on': conditions.genres.length === 0 }"
+            class="filters__opt"
+            type="button"
             @click="toggleGenre(ALL_GENRES)"
           >
             {{ ALL_GENRES }}
@@ -473,10 +490,10 @@ onBeforeUnmount(() => {
           <button
             v-for="name in typeOptions"
             :key="name"
-            class="filters__opt"
-            :class="{ 'is-on': conditions.genres.includes(name) }"
-            type="button"
             :aria-pressed="conditions.genres.includes(name)"
+            :class="{ 'is-on': conditions.genres.includes(name) }"
+            class="filters__opt"
+            type="button"
             @click="toggleGenre(name)"
           >
             {{ name }}
@@ -488,10 +505,10 @@ onBeforeUnmount(() => {
         <span class="filters__label">时间</span>
         <div class="filters__opts">
           <button
-            class="filters__opt"
-            :class="{ 'is-on': dateQuick === 'all' }"
-            type="button"
             :aria-pressed="dateQuick === 'all'"
+            :class="{ 'is-on': dateQuick === 'all' }"
+            class="filters__opt"
+            type="button"
             @click="handleDateQuickChange('all')"
           >
             {{ ALL_DATES }}
@@ -499,23 +516,23 @@ onBeforeUnmount(() => {
           <button
             v-for="option in DATE_QUICK_OPTIONS"
             :key="option.value"
-            class="filters__opt"
-            :class="{ 'is-on': dateQuick === option.value }"
-            type="button"
             :aria-pressed="dateQuick === option.value"
+            :class="{ 'is-on': dateQuick === option.value }"
+            class="filters__opt"
+            type="button"
             @click="handleDateQuickChange(option.value)"
           >
             {{ option.label }}
           </button>
           <div ref="calendarRoot" class="filters__calendar">
             <button
+              :aria-expanded="calendarOpen"
               class="filters__cal"
               type="button"
-              :aria-expanded="calendarOpen"
               @click="toggleCalendar"
             >
-              <svg viewBox="0 0 16 16" aria-hidden="true">
-                <rect x="2.2" y="3.4" width="11.6" height="10.2" rx="2"></rect>
+              <svg aria-hidden="true" viewBox="0 0 16 16">
+                <rect height="10.2" rx="2" width="11.6" x="2.2" y="3.4"></rect>
                 <path d="M2.2 6.6h11.6M5.6 2.2v2.4M10.4 2.2v2.4"></path>
               </svg>
               按日历
@@ -523,11 +540,12 @@ onBeforeUnmount(() => {
             <div v-if="calendarOpen" class="filters__date-popover">
               <el-date-picker
                 v-model="dateRange"
-                type="daterange"
-                value-format="YYYY-MM-DD"
+                :disabled-date="disablePastDate"
+                end-placeholder="结束日期"
                 range-separator="至"
                 start-placeholder="开始日期"
-                end-placeholder="结束日期"
+                type="daterange"
+                value-format="YYYY-MM-DD"
                 @change="handleDateRangeChange"
               />
             </div>
@@ -541,10 +559,10 @@ onBeforeUnmount(() => {
           <button
             v-for="tier in PRICE_TIERS"
             :key="tier.label"
-            class="filters__opt"
-            :class="{ 'is-on': priceTier === tier.label }"
-            type="button"
             :aria-pressed="priceTier === tier.label"
+            :class="{ 'is-on': priceTier === tier.label }"
+            class="filters__opt"
+            type="button"
             @click="handlePriceChange(tier.label)"
           >
             {{ tier.label }}
@@ -553,30 +571,31 @@ onBeforeUnmount(() => {
       </div>
     </section>
 
-    <section class="result" aria-label="检索结果">
+    <section aria-label="检索结果" class="result">
       <div class="result__bar">
         <h1 class="result__title">搜索结果</h1>
         <span class="result__count">共 {{ total }} 个演出</span>
         <div class="result__actions">
-          <div class="result__sort" role="group" aria-label="排序方式">
+          <div aria-label="排序方式" class="result__sort" role="group">
             <button
               v-for="option in SORT_OPTIONS"
               :key="option.value"
-              class="result__sort-btn"
+              :aria-pressed="conditions.sort === option.value"
               :class="{
                 'is-on': conditions.sort === option.value,
                 'is-desc': conditions.sort === option.value && conditions.sortDir === 'desc',
               }"
+              class="result__sort-btn"
               type="button"
-              :aria-pressed="conditions.sort === option.value"
               @click="handleSortChange(option.value)"
             >
-              {{ option.label
+              {{
+                option.label
               }}<span
-                v-if="option.value !== 'default'"
-                class="result__caret"
-                aria-hidden="true"
-              ></span>
+              v-if="option.value !== 'default'"
+              aria-hidden="true"
+              class="result__caret"
+            ></span>
             </button>
           </div>
           <span class="result__sep"></span>
@@ -594,7 +613,7 @@ onBeforeUnmount(() => {
             :location-text="cardLocation(item)"
           />
         </div>
-        <div ref="sentinel" class="result__sentinel" aria-hidden="true"></div>
+        <div ref="sentinel" aria-hidden="true" class="result__sentinel"></div>
         <div class="result__load-state">
           <span v-if="loadingMore" class="result__load-text">加载中…</span>
           <span v-else-if="!hasMore" class="result__load-text">没有更多了</span>
@@ -606,15 +625,15 @@ onBeforeUnmount(() => {
     </section>
 
     <el-backtop
-      class="search-backtop"
-      :right="24"
       :bottom="24"
+      :right="24"
       :visibility-height="BACKTOP_VISIBILITY_HEIGHT"
+      class="search-backtop"
     />
   </div>
 </template>
 
-<style scoped lang="scss">
+<style lang="scss" scoped>
 .search-page {
   display: flex;
   flex-direction: column;
@@ -736,9 +755,8 @@ onBeforeUnmount(() => {
   border: 0;
   border-radius: var(--tk-radius-sm);
   cursor: pointer;
-  transition:
-    color 140ms ease,
-    background 140ms ease;
+  transition: color 140ms ease,
+  background 140ms ease;
 
   &:hover {
     color: var(--tk-color-text);
@@ -768,9 +786,8 @@ onBeforeUnmount(() => {
     border: 0;
     border-radius: var(--tk-radius-sm);
     cursor: pointer;
-    transition:
-      color 140ms ease,
-      background 140ms ease;
+    transition: color 140ms ease,
+    background 140ms ease;
 
     &:hover {
       color: var(--tk-color-primary);
@@ -894,9 +911,8 @@ onBeforeUnmount(() => {
   border: 0;
   border-radius: var(--tk-radius-sm);
   cursor: pointer;
-  transition:
-    color 140ms ease,
-    background 140ms ease;
+  transition: color 140ms ease,
+  background 140ms ease;
 
   &:hover {
     color: var(--tk-color-text);
@@ -946,9 +962,8 @@ onBeforeUnmount(() => {
   border: 0;
   border-bottom: 1px solid var(--tk-color-border);
   cursor: pointer;
-  transition:
-    color 140ms ease,
-    border-color 140ms ease;
+  transition: color 140ms ease,
+  border-color 140ms ease;
 
   &:hover {
     color: var(--tk-color-primary);

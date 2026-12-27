@@ -1,9 +1,9 @@
-<script setup lang="ts">
-import { ref } from 'vue'
+<script lang="ts" setup>
+import {ref} from 'vue'
 
-import type { ProgramCategoryItem } from '@/api/types/program'
-import { useStaggerReveal } from '@/composables/useStaggerReveal'
-import { formatPriceInteger } from '@/utils/format'
+import type {ProgramCategoryItem} from '@/api/types/program'
+import {useStaggerReveal} from '@/composables/useStaggerReveal'
+import {formatPriceInteger} from '@/utils/format'
 
 interface Props {
   items: ProgramCategoryItem[]
@@ -44,26 +44,26 @@ function isSoldOut(item: ProgramCategoryItem): boolean {
       <el-badge
         v-for="item in props.items"
         :key="item.ticketCategoryId"
-        class="ticket-category-picker__badge"
-        value="售罄"
-        type="info"
         :hidden="!isSoldOut(item)"
         :offset="[0, 0]"
+        class="ticket-category-picker__badge"
+        type="info"
+        value="售罄"
       >
         <button
-          type="button"
-          class="ticket-category-picker__item"
+          :aria-pressed="item.ticketCategoryId === props.selectedId ? 'true' : 'false'"
           :class="{
             'is-selected': item.ticketCategoryId === props.selectedId,
             'is-sold-out': isSoldOut(item),
           }"
           :disabled="isSoldOut(item)"
-          :aria-pressed="item.ticketCategoryId === props.selectedId ? 'true' : 'false'"
+          class="ticket-category-picker__item"
+          type="button"
           @click="emit('select', item.ticketCategoryId)"
         >
           <span class="ticket-category-picker__name">{{ item.name }}</span>
           <span class="ticket-category-picker__price"
-            >¥{{ formatPriceInteger(item.price) }}</span
+          >¥{{ formatPriceInteger(item.price) }}</span
           >
         </button>
       </el-badge>
@@ -72,7 +72,7 @@ function isSoldOut(item: ProgramCategoryItem): boolean {
     <div class="ticket-category-picker__status">
       <div v-if="props.failed" class="ticket-category-picker__error">
         <span>余票信息加载失败</span>
-        <button type="button" class="ticket-category-picker__retry" @click="emit('retry')">
+        <button class="ticket-category-picker__retry" type="button" @click="emit('retry')">
           重试
         </button>
       </div>
@@ -80,7 +80,7 @@ function isSoldOut(item: ProgramCategoryItem): boolean {
   </div>
 </template>
 
-<style scoped lang="scss">
+<style lang="scss" scoped>
 .ticket-category-picker__list {
   display: flex;
   flex-wrap: wrap;
@@ -93,7 +93,7 @@ function isSoldOut(item: ProgramCategoryItem): boolean {
   gap: var(--tk-space-2);
   align-items: center;
   justify-content: space-between;
-  width: 191px;
+  width: 161px;
   height: 50px;
   padding: 0 var(--tk-space-4);
   font: inherit;
@@ -101,9 +101,8 @@ function isSoldOut(item: ProgramCategoryItem): boolean {
   background: var(--tk-color-surface);
   border: 1px solid var(--tk-color-border);
   border-radius: var(--tk-radius-sm);
-  transition:
-    border-color 0.16s,
-    background-color 0.16s;
+  transition: border-color 0.16s,
+  background-color 0.16s;
 
   &:hover:not(:disabled) {
     border-color: var(--tk-color-ink);
@@ -125,6 +124,7 @@ function isSoldOut(item: ProgramCategoryItem): boolean {
   }
 
   // 售罄样式置于选中之后，确保置灰优先
+
   &.is-sold-out {
     padding-right: 34px; // 为右上角「售罄」徽章留位
     background: var(--tk-color-disabled-bg);
@@ -164,6 +164,7 @@ function isSoldOut(item: ProgramCategoryItem): boolean {
   display: inline-flex;
 
   // el-badge 默认挂在容器外侧，改写为贴齐票档块内部右上角
+
   :deep(.el-badge__content) {
     top: 0;
     right: 0;

@@ -1,6 +1,6 @@
-<script setup lang="ts">
-import type { ShowTimeItem } from '@/api/types/program'
-import { formatShowTime } from '@/utils/format'
+<script lang="ts" setup>
+import type {ShowTimeItem} from '@/api/types/program'
+import {formatShowTime} from '@/utils/format'
 
 interface Props {
   items: ShowTimeItem[]
@@ -18,10 +18,10 @@ const emit = defineEmits<{ select: [showTimeId: string] }>()
     <button
       v-for="item in props.items"
       :key="item.showTimeId"
-      type="button"
-      class="show-time-picker__item"
-      :class="{ 'is-selected': item.showTimeId === props.selectedId }"
       :aria-pressed="item.showTimeId === props.selectedId ? 'true' : 'false'"
+      :class="{ 'is-selected': item.showTimeId === props.selectedId }"
+      class="show-time-picker__item"
+      type="button"
       @click="emit('select', item.showTimeId)"
     >
       {{ formatShowTime(item.showTime) }}
@@ -29,7 +29,7 @@ const emit = defineEmits<{ select: [showTimeId: string] }>()
   </div>
 </template>
 
-<style scoped lang="scss">
+<style lang="scss" scoped>
 .show-time-picker {
   display: flex;
   flex-wrap: wrap;
@@ -49,10 +49,9 @@ const emit = defineEmits<{ select: [showTimeId: string] }>()
   background: var(--tk-color-surface);
   border: 1px solid var(--tk-color-border);
   border-radius: var(--tk-radius-sm);
-  transition:
-    border-color 0.16s,
-    background-color 0.16s,
-    color 0.16s;
+  transition: border-color 0.16s,
+  background-color 0.16s,
+  color 0.16s;
 
   &:hover {
     color: var(--tk-color-ink);

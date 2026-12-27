@@ -1,4 +1,4 @@
-<script setup lang="ts">
+<script lang="ts" setup>
 interface Props {
   disabled: boolean
 }
@@ -10,12 +10,12 @@ const emit = defineEmits<{ purchase: [] }>()
 </script>
 
 <template>
-  <button type="button" class="purchase-bar" :disabled="disabled" @click="emit('purchase')">
+  <button :disabled="disabled" class="purchase-bar" type="button" @click="emit('purchase')">
     立即购买
   </button>
 </template>
 
-<style scoped lang="scss">
+<style lang="scss" scoped>
 .purchase-bar {
   flex: none;
   width: 200px;
