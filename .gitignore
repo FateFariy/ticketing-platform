@@ -36,7 +36,6 @@ Thumbs.db
 # Configuration files with secrets
 *.yaml.bak
 *.yml.bak
-.env
 .env.local
 
 # Log files
@@ -52,8 +51,14 @@ temp/
 bin/
 build/
 
+# Frontend
+node_modules/
+dist/
+.vite/
+*.local
+
 # 压测原始数据
-scripts/bench/out/
+backend/scripts/bench/out/
 
 # Database files (if using local DB)
 *.db
