@@ -1,12 +1,18 @@
-<script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+<script lang="ts" setup>
+import {computed, onMounted, onUnmounted, ref, watch} from 'vue'
+
+import {useAssistantStore} from '@/stores/assistant'
+import {useAuthStore} from '@/stores/auth'
+import {open as openLoginModal} from '@/stores/loginModal'
 
 import AssistantSidebar from './components/AssistantSidebar.vue'
+import Composer from './components/Composer.vue'
+import MessageList from './components/MessageList.vue'
 import PreferenceDialog from './components/PreferenceDialog.vue'
-import { useConversations } from './composables/useConversations'
-import { usePreferences } from './composables/usePreferences'
+import {usePreferences} from './composables/usePreferences'
 
-const { conversations, failed: conversationFailed, load: loadConversations } = useConversations()
+const assistant = useAssistantStore()
+const auth = useAuthStore()
 const {
   preferences,
   loading: preferenceLoading,
@@ -15,22 +21,17 @@ const {
   load: loadPreferences,
   removeMany: removeManyPreferences,
   clearAll: clearAllPreferences,
+  reset: resetPreferences,
 } = usePreferences()
-const activeConversationId = ref<string | null>(null)
 const draft = ref('')
+const composerRef = ref<{ focus: () => void } | null>(null)
 const preferenceDialogOpen = ref(false)
 
-const examples = [
-  '这周末上海的话剧',
-  '300 元以内的演出',
-  '适合带孩子看的',
-  '有座位图的演唱会',
-] as const
+/** 历史为空、无进行中运行且无恢复分段时展示空态引导 */
+const showEmpty = computed(() => assistant.messages.length === 0 && !assistant.running)
 
-const activeConversation = computed(() =>
-  conversations.value.find((item) => item.id === activeConversationId.value),
-)
-const headerTitle = computed(() => activeConversation.value?.title ?? '')
+const headerTitle = 'AI 助手'
+const headerSubtitle = '历史自动接续 · 城市、时间与预算只在本次对话生效'
 const notice = ref('')
 let noticeTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -44,19 +45,33 @@ function showNotice(message: string): void {
 
 function selectExample(text: string): void {
   draft.value = text
+  composerRef.value?.focus()
 }
 
-function handleNewChat(): void {
-  activeConversationId.value = null
+function handleSend(text: string): void {
+  if (!auth.isLoggedIn) {
+    openLoginModal()
+    return
+  }
+  assistant.send(text)
 }
 
-function handleSelectConversation(id: string): void {
-  activeConversationId.value = id
+function handleStop(): void {
+  assistant.stop()
+}
+
+function handleRetry(): void {
+  assistant.retry()
 }
 
 function openPreferences(): void {
+  if (!auth.isLoggedIn) {
+    openLoginModal()
+    return
+  }
   preferenceDialogOpen.value = true
-  void loadPreferences()
+  // 已有数据直接展示；仅首次加载失败且无数据时借再次打开重试
+  if (preferenceFailed.value && preferences.value.length === 0) void loadPreferences()
 }
 
 async function handleRemovePreference(id: string): Promise<void> {
@@ -74,8 +89,39 @@ async function handleClearPreferences(): Promise<void> {
   showNotice(ok ? '已清空全部偏好' : '清空失败，请稍后重试')
 }
 
+// 本轮收口且调用过记忆工具后刷新偏好列表与侧栏计数
+watch(
+  () => assistant.preferencesRevision,
+  () => {
+    if (auth.isLoggedIn) void loadPreferences()
+  },
+)
+
+// 同页重新登录后按新用户重新回填历史与偏好，避免沿用上一用户的数据
+watch(
+  () => auth.userId,
+  (userId) => {
+    if (userId && userId !== '0') {
+      void assistant.hydrate()
+      void loadPreferences()
+    }
+  },
+)
+
+// 登出后关闭偏好弹窗并清空本地偏好态，避免残留上一用户数据
+watch(
+  () => auth.isLoggedIn,
+  (loggedIn) => {
+    if (!loggedIn) {
+      preferenceDialogOpen.value = false
+      resetPreferences()
+    }
+  },
+)
+
 onMounted(() => {
-  void loadConversations()
+  if (!auth.isLoggedIn) return
+  void assistant.hydrate()
   void loadPreferences()
 })
 
@@ -86,237 +132,108 @@ onUnmounted(() => {
 
 <template>
   <div class="assistant-page">
-    <AssistantSidebar
-      :conversations="conversations"
-      :active-conversation-id="activeConversationId"
-      :preference-count="preferenceCount"
-      :conversation-failed="conversationFailed"
-      @new-chat="handleNewChat"
-      @select-conversation="handleSelectConversation"
-      @open-preferences="openPreferences"
-    />
+    <AssistantSidebar :preference-count="preferenceCount" @open-preferences="openPreferences"/>
 
-    <section class="assistant-main">
-      <header v-if="activeConversation" class="assistant-main__header">
-        <h1>{{ headerTitle }}</h1>
-        <p>已按你的偏好筛选</p>
+    <section aria-label="AI 对话" class="assistant-main">
+      <header class="assistant-main__header">
+        <div>
+          <h1>{{ headerTitle }}</h1>
+          <p>{{ headerSubtitle }}</p>
+        </div>
       </header>
 
-      <div class="assistant-main__body">
-        <div v-if="!activeConversationId" class="assistant-empty">
-          <h2>告诉我你想看什么</h2>
-          <p>描述城市、时间、类型或预算，我来帮你挑演出</p>
-          <div class="assistant-empty__examples">
-            <button
-              v-for="example in examples"
-              :key="example"
-              class="assistant-empty__example"
-              type="button"
-              @click="selectExample(example)"
-            >
-              {{ example }}
-            </button>
-          </div>
-          <p class="assistant-empty__hint">点击示例可快速填入输入框</p>
-        </div>
-        <div v-else class="assistant-main__messages" aria-hidden="true"></div>
-      </div>
+      <MessageList
+        :messages="assistant.messages"
+        :show-empty="showEmpty"
+        @retry="handleRetry"
+        @select-example="selectExample"
+      />
 
-      <footer class="assistant-composer">
-        <div class="assistant-composer__row">
-          <textarea
-            v-model="draft"
-            class="assistant-composer__input"
-            rows="1"
-            placeholder="描述你想看的演出，比如「上海 12 月的话剧」"
-          ></textarea>
-          <button class="assistant-composer__send" type="button">发送</button>
-        </div>
-        <p class="assistant-composer__hint">Enter 发送 · Shift+Enter 换行</p>
-      </footer>
+      <Composer
+        ref="composerRef"
+        v-model="draft"
+        :require-login="!auth.isLoggedIn"
+        :running="assistant.running"
+        @send="handleSend"
+        @stop="handleStop"
+        @login-required="openLoginModal"
+      />
     </section>
 
     <PreferenceDialog
       v-model="preferenceDialogOpen"
-      :preferences="preferences"
-      :loading="preferenceLoading"
       :failed="preferenceFailed"
+      :loading="preferenceLoading"
       :notice="notice"
+      :preferences="preferences"
+      @clear="handleClearPreferences"
       @remove="handleRemovePreference"
       @remove-many="handleRemoveManyPreferences"
-      @clear="handleClearPreferences"
     />
   </div>
 </template>
 
-<style scoped lang="scss">
+<style lang="scss" scoped>
 .assistant-page {
   display: grid;
-  grid-template-columns: 260px minmax(0, 1fr);
+  grid-template-columns: var(--tk-assistant-sidebar-width) minmax(0, 1fr);
   gap: var(--tk-space-6);
-  height: 822px;
-  max-height: calc(100vh - 70px);
-  min-height: 0;
+  align-items: stretch;
+  height: calc(100vh - var(--tk-header-height) - var(--tk-space-5) - var(--tk-space-7));
+  min-height: 600px;
 }
 
 .assistant-main {
   display: flex;
   flex-direction: column;
   min-width: 0;
-  background: var(--tk-color-panel);
+  min-height: 0;
+  overflow: hidden;
+  background: var(--tk-assistant-canvas);
+  border: 1px solid var(--tk-assistant-hairline);
   border-radius: var(--tk-radius-card);
+  box-shadow: var(--tk-assistant-shadow-panel);
 }
 
 .assistant-main__header {
-  padding: var(--tk-space-5) var(--tk-space-6);
-  border-bottom: 1px solid var(--tk-color-border);
+  padding: 18px var(--tk-space-7) 14px;
+  background: var(--tk-assistant-canvas);
+  border-bottom: 1px solid var(--tk-assistant-hairline);
 
   h1 {
     margin: 0;
-    font-size: var(--tk-font-action);
-    color: var(--tk-color-text);
+    font-family: var(--tk-font-serif);
+    font-size: 20px;
+    font-weight: 900;
+    line-height: 28px;
+    color: var(--tk-assistant-ink);
+    letter-spacing: 0.8px;
   }
 
   p {
-    margin: var(--tk-space-1) 0 0;
+    margin: 2px 0 0;
     font-size: var(--tk-font-badge);
-    color: var(--tk-color-text-muted);
+    line-height: 17px;
+    color: var(--tk-assistant-muted);
+    letter-spacing: 0.2px;
   }
-}
-
-.assistant-main__body {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-}
-
-.assistant-main__messages {
-  min-height: 100%;
-}
-
-.assistant-empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  min-height: 100%;
-  padding: var(--tk-space-8) var(--tk-space-6);
-  text-align: center;
-
-  h2 {
-    margin: 0;
-    font-size: var(--tk-font-xl);
-    color: var(--tk-color-text);
-  }
-
-  > p {
-    margin: var(--tk-space-3) 0 0;
-    font-size: calc(var(--tk-font-sm) - 1px);
-    color: var(--tk-color-text-secondary);
-  }
-}
-
-.assistant-empty__examples {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(220px, 1fr));
-  column-gap: 32px;
-  row-gap: var(--tk-space-3);
-  width: 100%;
-  max-width: 880px;
-  margin-top: var(--tk-space-8);
-}
-
-.assistant-empty__example {
-  height: 52px;
-  padding: 0 var(--tk-space-5);
-  font: inherit;
-  font-size: var(--tk-font-xs);
-  color: var(--tk-color-text-secondary);
-  text-align: left;
-  background: var(--tk-color-pill-bg);
-  border: 0;
-  border-radius: var(--tk-radius-md);
-  cursor: pointer;
-  transition: background 160ms ease;
-
-  &:hover {
-    background: var(--tk-color-selected-soft);
-  }
-
-  &:focus-visible {
-    outline: 2px solid var(--tk-color-primary);
-    outline-offset: -2px;
-  }
-}
-
-.assistant-empty__hint {
-  margin-top: var(--tk-space-5) !important;
-  font-size: var(--tk-font-badge) !important;
-  color: var(--tk-color-text-muted) !important;
-}
-
-.assistant-composer {
-  padding: var(--tk-space-3) var(--tk-space-6) var(--tk-space-4);
-  border-top: 1px solid var(--tk-color-border);
-}
-
-.assistant-composer__row {
-  display: flex;
-  gap: var(--tk-space-4);
-  align-items: center;
-}
-
-.assistant-composer__input {
-  flex: 1;
-  min-width: 0;
-  height: 48px;
-  padding: 14px var(--tk-space-5);
-  font: inherit;
-  font-size: var(--tk-font-xs);
-  line-height: 20px;
-  color: var(--tk-color-text);
-  background: var(--tk-color-pill-bg);
-  border: 0;
-  border-radius: 24px;
-  outline: none;
-  resize: none;
-
-  &::placeholder {
-    color: var(--tk-color-text-muted);
-  }
-}
-
-.assistant-composer__send {
-  flex: none;
-  width: 76px;
-  height: 48px;
-  font: inherit;
-  font-size: calc(var(--tk-font-sm) - 1px);
-  color: var(--tk-color-on-primary);
-  background: var(--tk-color-primary);
-  border: 0;
-  border-radius: 24px;
-  cursor: default;
-}
-
-.assistant-composer__hint {
-  margin: var(--tk-space-2) 0 0;
-  font-size: var(--tk-font-badge);
-  color: var(--tk-color-text-muted);
 }
 
 @media (max-width: 900px) {
   .assistant-page {
     grid-template-columns: minmax(0, 1fr);
+    gap: var(--tk-space-3);
     height: auto;
+    min-height: 0;
   }
 
-  .assistant-sidebar {
-    min-height: 320px;
+  .assistant-main {
+    min-height: calc(100vh - var(--tk-header-height) - var(--tk-space-5));
+    overflow: visible;
   }
 
-  .assistant-empty__examples {
-    grid-template-columns: minmax(0, 1fr);
+  .assistant-main__header {
+    padding: 14px var(--tk-space-4) 12px;
   }
 }
 </style>

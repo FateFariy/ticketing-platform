@@ -1,313 +1,418 @@
-<script setup lang="ts">
-import { nextTick, onMounted, ref, watch } from 'vue'
+<script lang="ts" setup>
+import {ref} from 'vue'
 
-import { useStaggerReveal } from '@/composables/useStaggerReveal'
-
-import type { ConversationView } from '../types.ts'
-
-const props = defineProps<{
-  conversations: ConversationView[]
-  activeConversationId: string | null
+defineProps<{
   preferenceCount: number
-  conversationFailed: boolean
 }>()
 
 const emit = defineEmits<{
-  (e: 'new-chat'): void
-  (e: 'select-conversation', id: string): void
   (e: 'open-preferences'): void
 }>()
 
-const listRef = ref<HTMLElement | null>(null)
-const hasMore = ref(false)
-
-/** 会话列表首屏错峰入场 */
-useStaggerReveal(listRef, () => props.conversations.length)
-
-function updateFade(): void {
-  const list = listRef.value
-  if (!list) return
-  hasMore.value = list.scrollTop + list.clientHeight < list.scrollHeight - 2
-}
-
-watch(
-  () => props.conversations,
-  async () => {
-    await nextTick()
-    updateFade()
-  },
-)
-
-onMounted(updateFade)
+/** 窄屏下记住范围与小贴士默认收起，桌面端由样式强制展开 */
+const detailsOpen = ref(false)
 </script>
 
 <template>
-  <aside class="assistant-sidebar">
-    <div class="assistant-sidebar__brand">
-      <span class="assistant-sidebar__mark">AI</span>
-      <div>
-        <div class="assistant-sidebar__name">AI 演出助手</div>
+  <aside aria-label="AI 助手侧栏" class="assistant-sidebar">
+    <div class="assistant-sidebar__head">
+      <span aria-hidden="true" class="assistant-sidebar__mark">AI</span>
+      <div class="assistant-sidebar__brand">
+        <span class="assistant-sidebar__title">AI 演出助手</span>
+        <span class="assistant-sidebar__sub">Performing Arts</span>
       </div>
     </div>
 
-    <button class="side-action" type="button" @click="emit('new-chat')">
-      <svg class="side-action__icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <rect x="3.5" y="4.5" width="17" height="15" rx="2.5" />
-        <path d="M12 9v6M9 12h6" />
+    <button class="pref-entry" type="button" @click="emit('open-preferences')">
+      <svg
+        aria-hidden="true"
+        class="pref-entry__icon"
+        fill="none"
+        height="18"
+        stroke="currentColor"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        stroke-width="1.8"
+        viewBox="0 0 24 24"
+        width="18"
+      >
+        <path d="M4 7h16M4 12h16M4 17h16"/>
+        <circle class="pref-entry__knob" cx="9" cy="7" r="2"/>
+        <circle class="pref-entry__knob" cx="15" cy="12" r="2"/>
+        <circle class="pref-entry__knob" cx="8" cy="17" r="2"/>
       </svg>
-      <span>新建对话</span>
-    </button>
-
-    <button class="side-action" type="button" @click="emit('open-preferences')">
-      <svg class="side-action__icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <path d="M4 7h16M4 12h16M4 17h16" />
-        <circle cx="9" cy="7" r="2" fill="var(--tk-color-panel)" />
-        <circle cx="15" cy="12" r="2" fill="var(--tk-color-panel)" />
-        <circle cx="8" cy="17" r="2" fill="var(--tk-color-panel)" />
-      </svg>
-      <span>我的偏好</span>
-      <span class="side-action__meta">{{ preferenceCount > 0 ? `${preferenceCount} 项` : '暂无' }} ›</span>
-    </button>
-
-    <div class="assistant-sidebar__divider"></div>
-    <div class="assistant-sidebar__section-title">最近对话</div>
-
-    <div class="conversation-wrap" :class="{ 'has-more': hasMore }">
-      <div ref="listRef" class="conversation-list" @scroll.passive="updateFade">
-        <p v-if="conversationFailed" class="conversation-list__empty">
-          会话加载失败<br />
-          请稍后刷新重试
-        </p>
-        <p v-else-if="!conversations.length" class="conversation-list__empty">
-          还没有对话<br />
-          随便问点什么，对话会保存在这里
-        </p>
-        <button
-          v-for="item in conversations"
-          :key="item.id"
-          class="conversation-item"
-          :class="{ 'is-active': item.id === activeConversationId }"
-          type="button"
-          :aria-current="item.id === activeConversationId ? 'true' : undefined"
-          @click="emit('select-conversation', item.id)"
+      <span class="pref-entry__label">我的偏好</span>
+      <span class="pref-entry__meta">
+        <span>{{ preferenceCount > 0 ? `${preferenceCount} 项` : '暂无' }}</span>
+        <svg
+          aria-hidden="true"
+          fill="none"
+          height="13"
+          stroke="currentColor"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="2"
+          viewBox="0 0 24 24"
+          width="13"
         >
-          <span class="conversation-item__title">{{ item.title }}</span>
-          <span class="conversation-item__meta">{{ item.meta }}</span>
-        </button>
-      </div>
-    </div>
+          <path d="M9 6l6 6-6 6"/>
+        </svg>
+      </span>
+    </button>
 
-    <div class="assistant-sidebar__tip">
-      <div class="assistant-sidebar__tip-title">小贴士</div>
-      <p>说清城市、时间与预算，<br />我会更快找到合适的演出。</p>
+    <button
+      :aria-expanded="detailsOpen"
+      aria-controls="assistant-sidebar-details"
+      aria-label="记住范围与小贴士"
+      class="assistant-sidebar__toggle"
+      type="button"
+      @click="detailsOpen = !detailsOpen"
+    >
+      <span>说明</span>
+      <svg
+        aria-hidden="true"
+        class="assistant-sidebar__toggle-chevron"
+        fill="none"
+        height="13"
+        stroke="currentColor"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        stroke-width="2"
+        viewBox="0 0 24 24"
+        width="13"
+      >
+        <path d="M6 9l6 6 6-6"/>
+      </svg>
+    </button>
+
+    <div
+      id="assistant-sidebar-details"
+      :class="{ 'is-open': detailsOpen }"
+      class="assistant-sidebar__details"
+    >
+      <dl aria-label="记住范围说明" class="assistant-sidebar__rules">
+        <div class="assistant-sidebar__rule">
+          <dt>长期记住</dt>
+          <dd>类型 · 场馆 · 艺人的喜欢与不喜欢</dd>
+        </div>
+        <div class="assistant-sidebar__rule">
+          <dt>仅本次对话</dt>
+          <dd>城市 · 时间 · 预算 · 本轮排除</dd>
+        </div>
+        <div class="assistant-sidebar__rule">
+          <dt>交易</dt>
+          <dd>只推荐，下单请跳转演出详情</dd>
+        </div>
+      </dl>
+
+      <div class="assistant-sidebar__tip">
+        <b class="assistant-sidebar__tip-label">
+          <span aria-hidden="true" class="assistant-sidebar__tip-dot"></span>
+          小贴士
+        </b>
+        <p>
+          说清城市、时间与预算，我会更快找到合适的演出；说一句「别推荐儿童剧」，我会记成长期偏好。
+        </p>
+      </div>
     </div>
   </aside>
 </template>
 
-<style scoped lang="scss">
+<style lang="scss" scoped>
 .assistant-sidebar {
   display: flex;
   flex-direction: column;
   min-height: 0;
-  padding: var(--tk-space-5) var(--tk-space-6);
-  background: var(--tk-color-panel);
+  padding: 20px 18px 18px;
+  background: var(--tk-assistant-surface);
   border-radius: var(--tk-radius-card);
 }
 
-.assistant-sidebar__brand {
+.assistant-sidebar__head {
   display: flex;
+  gap: 10px;
   align-items: center;
-  gap: var(--tk-space-3);
-  margin-bottom: var(--tk-space-5);
+  padding: 0 2px 16px;
+  border-bottom: 1px solid var(--tk-assistant-hairline);
 }
 
 .assistant-sidebar__mark {
-  display: flex;
+  display: grid;
   flex: none;
-  align-items: center;
-  justify-content: center;
-  width: 40px;
-  height: 40px;
-  font-size: var(--tk-font-xs);
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  font-family: var(--tk-font-num);
+  font-size: var(--tk-font-badge);
   font-weight: 700;
-  color: var(--tk-color-primary);
-  background: var(--tk-color-selected-soft);
-  border-radius: 50%;
-}
-
-.assistant-sidebar__name {
-  font-size: var(--tk-font-action);
-  font-weight: 700;
-  color: var(--tk-color-text);
-}
-
-.side-action + .side-action {
-  margin-top: var(--tk-space-2);
-}
-
-.side-action {
-  display: flex;
-  align-items: center;
-  gap: var(--tk-space-2);
-  width: 100%;
-  height: 36px;
-  padding: 0 var(--tk-space-2);
-  font: inherit;
-  font-size: var(--tk-font-xs);
-  font-weight: 500;
-  color: var(--tk-color-text);
-  text-align: left;
-  background: transparent;
-  border: 0;
+  color: var(--tk-color-acid);
+  letter-spacing: 1px;
+  background: var(--tk-assistant-ink);
   border-radius: var(--tk-radius-sm);
+}
+
+.assistant-sidebar__brand {
+  min-width: 0;
+}
+
+.assistant-sidebar__title {
+  display: block;
+  font-family: var(--tk-font-serif);
+  font-size: 16px;
+  font-weight: 900;
+  line-height: 22px;
+  color: var(--tk-assistant-ink);
+  letter-spacing: 0.6px;
+}
+
+.assistant-sidebar__sub {
+  display: block;
+  margin-top: 2px;
+  font-family: var(--tk-font-num);
+  font-size: 10px;
+  line-height: 13px;
+  color: var(--tk-assistant-muted);
+  text-transform: uppercase;
+  letter-spacing: 1.6px;
+}
+
+.pref-entry {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  width: 100%;
+  height: 44px;
+  padding: 0 12px;
+  margin-top: 14px;
+  font: inherit;
+  color: var(--tk-assistant-ink);
+  text-align: left;
   cursor: pointer;
-  transition: background 160ms ease;
+  background: var(--tk-assistant-raised);
+  border: 1px solid var(--tk-assistant-hairline);
+  border-radius: var(--tk-radius-sm);
+  box-shadow: 0 1px 2px rgb(20 19 19 / 4%);
+  transition: border-color var(--tk-assistant-motion-fast),
+  box-shadow var(--tk-assistant-motion-fast),
+  transform var(--tk-assistant-motion-fast);
 
   &:hover {
-    background: var(--tk-color-pill-bg);
+    border-color: var(--tk-assistant-hairline-strong);
+    box-shadow: var(--tk-assistant-shadow-float);
+  }
+
+  &:hover .pref-entry__meta svg {
+    color: var(--tk-assistant-accent);
+    transform: translateX(2px);
+  }
+
+  &:active {
+    transform: translateY(1px);
   }
 
   &:focus-visible {
-    outline: 2px solid var(--tk-color-primary);
-    outline-offset: -2px;
+    outline: 2px solid var(--tk-assistant-accent);
+    outline-offset: 2px;
   }
 }
 
-.side-action__icon {
+.pref-entry__icon {
   flex: none;
-  color: var(--tk-color-primary);
+  color: var(--tk-assistant-accent);
 }
 
-.side-action__meta {
-  margin-left: auto;
-  font-size: var(--tk-font-badge);
-  color: var(--tk-color-text-muted);
+.pref-entry__knob {
+  fill: var(--tk-assistant-raised);
 }
 
-.assistant-sidebar__divider {
-  height: 1px;
-  margin: 36px 0 var(--tk-space-4);
-  background: var(--tk-color-border);
-}
-
-.assistant-sidebar__section-title {
-  margin-bottom: var(--tk-space-2);
-  font-size: var(--tk-font-badge);
-  font-weight: 400;
-  color: var(--tk-color-text-muted);
-}
-
-.conversation-wrap {
-  position: relative;
+.pref-entry__label {
   flex: 1;
-  min-height: 0;
+  font-size: var(--tk-font-chip);
+  font-weight: 500;
 }
 
-.conversation-wrap::after {
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  left: 0;
-  height: 32px;
-  background: linear-gradient(to top, var(--tk-color-panel) 0%, transparent 100%);
-  content: '';
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 160ms ease;
+.pref-entry__meta {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  font-family: var(--tk-font-num);
+  font-size: var(--tk-font-badge);
+  color: var(--tk-assistant-muted);
+
+  svg {
+    display: block;
+    color: var(--tk-assistant-muted);
+    transition: transform var(--tk-assistant-motion-fast),
+    color var(--tk-assistant-motion-fast);
+  }
 }
 
-.conversation-wrap.has-more::after {
-  opacity: 1;
-}
-
-.conversation-list {
-  height: 100%;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scrollbar-width: none;
-}
-
-.conversation-list::-webkit-scrollbar {
+.assistant-sidebar__toggle {
   display: none;
 }
 
-.conversation-list__empty {
-  margin: var(--tk-space-6) 0;
-  font-size: var(--tk-font-xs);
-  line-height: 1.7;
-  color: var(--tk-color-text-muted);
-  text-align: center;
+.assistant-sidebar__details {
+  display: contents;
 }
 
-.conversation-item {
+.assistant-sidebar__rules {
   display: flex;
   flex-direction: column;
-  gap: var(--tk-space-1);
-  width: 100%;
-  min-height: 56px;
-  margin-bottom: var(--tk-space-2);
-  padding: var(--tk-space-2) var(--tk-space-3);
-  font: inherit;
-  text-align: left;
-  background: transparent;
-  border: 0;
-  border-radius: var(--tk-radius-md);
-  cursor: pointer;
-  transition: background 160ms ease;
-
-  &:hover {
-    background: var(--tk-color-pill-bg);
-  }
-
-  &.is-active {
-    background: var(--tk-color-selected-soft);
-  }
-
-  &:focus-visible {
-    outline: 2px solid var(--tk-color-primary);
-    outline-offset: -2px;
-  }
+  gap: 12px;
+  padding-top: 16px;
+  margin: 20px 2px 20px;
+  border-top: 1px solid var(--tk-assistant-hairline);
 }
 
-.conversation-item__title {
-  overflow: hidden;
-  font-size: var(--tk-font-xs);
-  color: var(--tk-color-text-secondary);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
+.assistant-sidebar__rule {
+  dt {
+    font-size: var(--tk-font-badge);
+    line-height: 16px;
+    color: var(--tk-assistant-muted);
+    letter-spacing: 0.3px;
+  }
 
-.conversation-item.is-active .conversation-item__title {
-  font-weight: 500;
-  color: var(--tk-color-text);
-}
-
-.conversation-item__meta {
-  overflow: hidden;
-  font-size: calc(var(--tk-font-badge) - 1px);
-  color: var(--tk-color-text-muted);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  dd {
+    margin: 2px 0 0;
+    font-size: var(--tk-font-xs);
+    line-height: 18px;
+    color: var(--tk-assistant-ink-2);
+  }
 }
 
 .assistant-sidebar__tip {
-  min-height: 100px;
-  padding: var(--tk-space-3);
-  margin-top: var(--tk-space-4);
-  background: var(--tk-color-field);
-  border-radius: var(--tk-radius-md);
+  padding-top: 14px;
+  margin-top: auto;
+  border-top: 1px solid var(--tk-assistant-hairline);
+
+  p {
+    margin: 6px 0 0;
+    font-size: var(--tk-font-xs);
+    line-height: 19px;
+    color: var(--tk-assistant-ink-2);
+  }
 }
 
-.assistant-sidebar__tip-title {
-  font-size: var(--tk-font-xs);
-  font-weight: 500;
-  color: var(--tk-color-text);
-}
-
-.assistant-sidebar__tip p {
-  margin: var(--tk-space-2) 0 0;
+.assistant-sidebar__tip-label {
+  display: flex;
+  gap: 6px;
+  align-items: center;
   font-size: var(--tk-font-badge);
-  line-height: 1.7;
-  color: var(--tk-color-text-secondary);
+  font-weight: 700;
+  line-height: 16px;
+  color: var(--tk-assistant-ink);
+  letter-spacing: 0.5px;
+}
+
+.assistant-sidebar__tip-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  background: var(--tk-color-acid);
+  border-radius: 50%;
+}
+
+@media (max-width: 900px) {
+  .assistant-sidebar {
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+    padding: 10px 12px;
+  }
+
+  .assistant-sidebar__head {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding: 0;
+    border-bottom: 0;
+  }
+
+  .assistant-sidebar__mark {
+    width: 28px;
+    height: 28px;
+    font-size: 10px;
+  }
+
+  .assistant-sidebar__title {
+    font-size: 15px;
+    line-height: 20px;
+  }
+
+  .assistant-sidebar__sub {
+    display: none;
+  }
+
+  .pref-entry {
+    flex: none;
+    gap: 6px;
+    width: auto;
+    height: 34px;
+    padding: 0 10px;
+    margin-top: 0;
+  }
+
+  .pref-entry__icon {
+    display: none;
+  }
+
+  .assistant-sidebar__toggle {
+    display: inline-flex;
+    flex: none;
+    gap: 2px;
+    align-items: center;
+    height: 34px;
+    padding: 0 9px;
+    font: inherit;
+    font-size: var(--tk-font-badge);
+    color: var(--tk-assistant-ink-2);
+    cursor: pointer;
+    background: transparent;
+    border: 1px solid var(--tk-assistant-hairline);
+    border-radius: var(--tk-radius-sm);
+  }
+
+  .assistant-sidebar__toggle-chevron {
+    transition: transform var(--tk-assistant-motion-fast);
+  }
+
+  .assistant-sidebar__toggle[aria-expanded='true'] .assistant-sidebar__toggle-chevron {
+    transform: rotate(180deg);
+  }
+
+  .assistant-sidebar__details {
+    display: none;
+    flex: 1 1 100%;
+    flex-direction: column;
+    min-width: 0;
+    padding: 2px 2px 4px;
+  }
+
+  .assistant-sidebar__details.is-open {
+    display: flex;
+  }
+
+  .assistant-sidebar__rules {
+    gap: 10px;
+    padding-top: 12px;
+    margin: 8px 0 0;
+  }
+
+  .assistant-sidebar__tip {
+    padding-top: 12px;
+    margin-top: 12px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pref-entry,
+  .pref-entry__meta svg,
+  .assistant-sidebar__toggle-chevron {
+    transition: none;
+  }
+
+  .pref-entry:active {
+    transform: none;
+  }
 }
 </style>
