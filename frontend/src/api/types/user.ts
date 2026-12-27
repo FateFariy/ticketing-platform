@@ -93,7 +93,7 @@ export interface AddTicketUserResp {
 }
 
 /** 收藏清单请求，用户归属取自身份上下文 */
-export interface ListWishlistReq {
+export interface ListFavoriteReq {
   /** 页码，从 1 起，缺省 1，非正由服务端返回参数错误 */
   page?: number
   /** 每页条数，缺省 20，上限 50，超过上限由服务端按 50 截断 */
@@ -101,7 +101,7 @@ export interface ListWishlistReq {
 }
 
 /** 收藏条目，携带节目摘要与节目状态 */
-export interface WishlistItem {
+export interface FavoriteItem {
   /** 节目 ID，雪花 ID 以字符串承载，避免 JavaScript 数值精度丢失 */
   programId: string
   /** 节目状态：1 在售 2 已下架 3 已失效 */
@@ -123,9 +123,9 @@ export interface WishlistItem {
 }
 
 /** 收藏清单响应，按收藏创建时间倒序，同一时刻按 programId 倒序 */
-export interface ListWishlistResp {
+export interface ListFavoriteResp {
   /** 当前页收藏条目 */
-  items: WishlistItem[]
+  items: FavoriteItem[]
   /** 该用户全部收藏条数，不受分页影响 */
   total: number
 }

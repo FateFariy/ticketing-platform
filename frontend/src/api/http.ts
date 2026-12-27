@@ -4,9 +4,9 @@ import axios, {
   type InternalAxiosRequestConfig,
 } from 'axios'
 
-import type { RefreshResp } from '@/api/types/user'
-import { useAuthStore } from '@/stores/auth'
-import { open as openLoginModal } from '@/stores/loginModal'
+import type {RefreshResp} from '@/api/types/user'
+import {useAuthStore} from '@/stores/auth'
+import {open as openLoginModal} from '@/stores/loginModal'
 
 /** 业务码：令牌无效，JWT 有效但与登录态存储不一致（已登出或他处登录覆盖） */
 const CODE_TOKEN_INVALID = 1004
@@ -15,8 +15,17 @@ const CODE_TOKEN_EXPIRE = 1005
 /** 业务码：服务不可用，网络错误、超时等传输层失败统一映射到此码 */
 const CODE_UNAVAILABLE = 1006
 
+/** 服务级业务前缀（相对 VITE_API_BASE），与后端各服务 rest.WithPrefix 一一对应 */
+export const SERVICE_BASE = {
+  user: '/user',
+  program: '/program',
+  order: '/order',
+  pay: '/pay',
+  assistant: '/assistant',
+} as const
+
 /** 续期端点路径：公开端点，不要求 Bearer 身份 */
-export const REFRESH_PATH = '/users/refresh'
+export const REFRESH_PATH = `${SERVICE_BASE.user}/refresh`
 
 /** 请求配置扩展：控制身份注入与静默续期行为 */
 export interface AuthRequestConfig extends AxiosRequestConfig {
@@ -62,8 +71,8 @@ export async function silentRefresh(): Promise<string> {
   }
   const resp = await post<RefreshResp>(
     REFRESH_PATH,
-    { refreshToken: auth.refreshToken },
-    { anonymous: true, skipRefresh: true },
+    {refreshToken: auth.refreshToken},
+    {anonymous: true, skipRefresh: true},
   )
   if (!resp.accessToken) {
     throw new BizError(CODE_TOKEN_EXPIRE, '登录已过期')
@@ -125,20 +134,20 @@ export function request<T>(config: AuthRequestConfig): Promise<T> {
 
 /** GET 请求 */
 export function get<T>(url: string, config?: AuthRequestConfig): Promise<T> {
-  return request<T>({ ...config, url, method: 'GET' })
+  return request<T>({...config, url, method: 'GET'})
 }
 
 /** POST 请求 */
 export function post<T>(url: string, data?: unknown, config?: AuthRequestConfig): Promise<T> {
-  return request<T>({ ...config, url, method: 'POST', data })
+  return request<T>({...config, url, method: 'POST', data})
 }
 
 /** PUT 请求 */
 export function put<T>(url: string, data?: unknown, config?: AuthRequestConfig): Promise<T> {
-  return request<T>({ ...config, url, method: 'PUT', data })
+  return request<T>({...config, url, method: 'PUT', data})
 }
 
 /** DELETE 请求；命名为 del 以避开 JS 保留字，data 用于携带删除条件的 JSON body */
 export function del<T>(url: string, data?: unknown, config?: AuthRequestConfig): Promise<T> {
-  return request<T>({ ...config, url, method: 'DELETE', data })
+  return request<T>({...config, url, method: 'DELETE', data})
 }

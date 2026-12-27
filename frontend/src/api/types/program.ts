@@ -44,6 +44,8 @@ export interface ProgramSummaryItem {
 export interface ProgramDetailItem extends ProgramSummaryItem {
   description: string
   detailImageUrls: string[] // 详情图地址，按入库顺序
+  /** 当前用户是否已收藏该节目，未登录或查询失败时为 false */
+  isFavorite: boolean
 }
 
 /** 节目类型树节点 */
