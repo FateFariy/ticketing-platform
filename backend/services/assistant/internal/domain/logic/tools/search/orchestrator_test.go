@@ -91,7 +91,7 @@ func TestOrchestrator_RunSearchThreshold(t *testing.T) {
 				minResults:     3,
 			}
 
-			passed, relaxation, err := orchestrator.runSearch(context.Background(), runSearchTestSpec(), relaxTestNow, 3)
+			passed, relaxation, err := orchestrator.runSearch(context.Background(), runSearchTestSpec(), 3)
 			if err != nil {
 				t.Fatalf("检索失败: %v", err)
 			}
@@ -127,7 +127,7 @@ func TestOrchestrator_CityNormalizedPushdown(t *testing.T) {
 	}
 	spec := &SearchSpec{Cities: []string{"上海"}}
 
-	passed, _, err := orchestrator.runSearch(context.Background(), spec, relaxTestNow, 3)
+	passed, _, err := orchestrator.runSearch(context.Background(), spec, 3)
 	if err != nil {
 		t.Fatalf("检索失败: %v", err)
 	}
@@ -157,7 +157,7 @@ func TestOrchestrator_MultipleCitiesPushdown(t *testing.T) {
 		searchMaxLimit: 50,
 	}
 	spec := &SearchSpec{Cities: []string{"上海", "北京"}}
-	passed, _, err := orchestrator.runSearch(context.Background(), spec, relaxTestNow, 0)
+	passed, _, err := orchestrator.runSearch(context.Background(), spec, 0)
 	if err != nil {
 		t.Fatalf("检索失败: %v", err)
 	}

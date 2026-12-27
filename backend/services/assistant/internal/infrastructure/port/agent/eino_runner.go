@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 	"time"
 
 	"github.com/cloudwego/eino/adk"
@@ -214,7 +215,7 @@ func (r *EinoRunner) consumeModelOutput(ctx context.Context, output *adk.Message
 	return nil
 }
 
-// messagesOf 把带 UTC+8 时间标注的历史问答与本轮发言转换为模型输入消息
+// messagesOf 把带 UTC+8 时间标注的历史问答、展示过的节目引用与本轮发言转换为模型输入消息
 func messagesOf(in *vo.RunInput) []adk.Message {
 	messages := make([]adk.Message, 0, len(in.History)*2+1)
 	for _, pair := range in.History {
@@ -222,7 +223,26 @@ func messagesOf(in *vo.RunInput) []adk.Message {
 		if pair.CreatedAt != "" {
 			user = fmt.Sprintf("[%s] %s", pair.CreatedAt, user)
 		}
-		messages = append(messages, schema.UserMessage(user), schema.AssistantMessage(pair.Assistant, nil))
+		assistant := pair.Assistant
+		if line := programRefsLine(pair.ProgramRefs); line != "" {
+			assistant += "\n" + line
+		}
+		messages = append(messages, schema.UserMessage(user), schema.AssistantMessage(assistant, nil))
 	}
 	return append(messages, schema.UserMessage(in.Message))
+}
+
+// programRefsLine 把历史轮次展示过的节目卡片引用拼为紧凑行；无引用时返回空串
+func programRefsLine(refs []*vo.ProgramRef) string {
+	items := make([]string, 0, len(refs))
+	for _, ref := range refs {
+		if ref == nil || ref.ProgramId == "" {
+			continue
+		}
+		items = append(items, fmt.Sprintf("[%s] %s", ref.ProgramId, ref.Title))
+	}
+	if len(items) == 0 {
+		return ""
+	}
+	return "本轮展示的节目卡片：" + strings.Join(items, "、")
 }

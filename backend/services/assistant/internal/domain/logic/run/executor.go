@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/swiftbit/ticketing-platform/pkg/logx"
-	"github.com/swiftbit/ticketing-platform/pkg/utils"
 	"github.com/swiftbit/ticketing-platform/services/assistant/internal/domain/adapter"
 	"github.com/swiftbit/ticketing-platform/services/assistant/internal/domain/logic/tools/memory"
 	"github.com/swiftbit/ticketing-platform/services/assistant/internal/domain/model/entity"
@@ -310,11 +309,7 @@ func (e *Executor) loadHistory(st *runState) ([]*vo.MessagePair, error) {
 		if turn.Answer == "" {
 			continue
 		}
-		pairs = append(pairs, &vo.MessagePair{
-			User:      turn.Question,
-			Assistant: turn.Answer,
-			CreatedAt: utils.FormatDateTime(turn.CreatedAt),
-		})
+		pairs = append(pairs, turn.ToMessagePair())
 	}
 	return pairs, nil
 }

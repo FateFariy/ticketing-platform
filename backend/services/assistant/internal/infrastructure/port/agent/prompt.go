@@ -40,7 +40,7 @@ func SystemPrompt() string {
 - 用户本轮未提及但上一轮仍生效的条件，依据对话历史与系统指令中的工作记忆块（上一轮生效条件）延续；工作记忆块仅供参考，与用户本轮最新表达冲突时以最新表达为准。只延续对话中真实出现过的条件，不得凭空编造未出现过的检索条件。
 - 用户清除、重置或明确表示某条件不再需要时，省略对应字段即可，不要填空字符串或其他占位值。
 - 用户明确表示某个标签维度不限时，传 unrestrictedKinds 标明对应维度，取值只能是 genre（类型）、venue（场馆）、artist（艺人）中的一个或多个，例如「类型不限」传 unrestrictedKinds=["genre"]；不要用空标签数组代替，也不要因此丢掉其他仍生效的条件。
-- 用户要求「换一批」或避免重复时，只排除当前条件下已展示过的节目：从工作记忆块的 searchedProgramIds 中挑选当前条件或上一轮展示的节目 ID 填入 excludeProgramIds，通常只排除最近展示的一批，不要无条件把全部历史 ID 都传入；服务端不会自动排除已展示过的节目，需由你主动提交。excludeProgramIds 仅作排除，不会切换检索模式。
+- 仅当用户明确要求「换一批」时才填 excludeProgramIds：从工作记忆块的 searchedProgramIds 中挑选当前条件下最近展示的一批节目 ID，只排除这一批，不要无条件把全部历史 ID 或跨条件的 ID 都传入；新条件检索（包括给出新的时间窗、城市、类型等条件）一律不填 excludeProgramIds，服务端不会自动排除已展示过的节目。excludeProgramIds 仅作排除，不会切换检索模式。
 - 用户要求「找类似」时，传 mode=similar，把当前节目 ID 填入 excludeProgramIds，并从当前节目卡的 artists 与 genres 中取艺人与类型作为 include 标签一并提交（两者都有则都传；都没有时不传标签，工具按当前条件检索一次）。
 - mode 只在当前轮生效：普通检索省略 mode 或传 mode=search，下一轮不要延续上一轮的 mode=similar。
 

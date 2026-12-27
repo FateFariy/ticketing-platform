@@ -29,7 +29,7 @@ type SearchProgramsInput struct {
 	DateTo            string     `json:"dateTo,omitempty" jsonschema_description:"截止时间，YYYY-MM-DD 或 YYYY-MM-DD HH:mm:ss，也可给相对表述如本周末"`
 	PriceMax          string     `json:"priceMax,omitempty" jsonschema_description:"单张预算上限，元，十进制字符串"`
 	UnrestrictedKinds []string   `json:"unrestrictedKinds,omitempty" jsonschema:"enum=genre,enum=venue,enum=artist" jsonschema_description:"用户明确不限的标签维度"`
-	ExcludeProgramIds []int64    `json:"excludeProgramIds,omitempty" jsonschema_description:"本轮不返回的节目 ID 列表，仅作排除，不改变检索模式"`
+	ExcludeProgramIds []int64    `json:"excludeProgramIds,omitempty" jsonschema_description:"仅用户明确要求换一批或找类似时填写的本轮排除节目 ID 列表，仅作排除，不改变检索模式"`
 	Mode              string     `json:"mode,omitempty" jsonschema:"enum=search,enum=similar" jsonschema_description:"检索模式：search 普通检索（默认），similar 相似推荐"`
 }
 

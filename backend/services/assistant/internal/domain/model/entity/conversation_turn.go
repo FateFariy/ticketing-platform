@@ -61,3 +61,18 @@ func (t *ConversationTurn) MessageSegments() []*vo.MessageSegment {
 	}
 	return segments
 }
+
+// ToMessagePair 将本轮问答转换为注入模型的历史问答对，携带创建时间标注与节目卡片引用
+func (t *ConversationTurn) ToMessagePair() *vo.MessagePair {
+	return &vo.MessagePair{
+		User:      t.Question,
+		Assistant: t.Answer,
+		CreatedAt: utils.FormatDateTime(t.CreatedAt),
+		ProgramRefs: utils.Map(t.ProgramCards, func(card *vo.ProgramCard) *vo.ProgramRef {
+			return &vo.ProgramRef{
+				ProgramId: strconv.FormatInt(card.ProgramId, 10),
+				Title:     card.Title,
+			}
+		}),
+	}
+}

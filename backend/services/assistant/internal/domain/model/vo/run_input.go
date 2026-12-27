@@ -14,9 +14,16 @@ type RunResult struct {
 	Steps     int32  `json:"steps"`
 }
 
+// ProgramRef 历史轮次中展示过的节目卡片引用，仅含 ID 与标题，用于模型指代消解
+type ProgramRef struct {
+	ProgramId string `json:"programId"` // 节目 ID 十进制字符串
+	Title     string `json:"title"`
+}
+
 // MessagePair 一轮历史问答
 type MessagePair struct {
-	User      string `json:"user"`
-	Assistant string `json:"assistant"`
-	CreatedAt string `json:"createdAt"` // 轮次创建时间，UTC+8 YYYY-MM-DD HH:mm:ss
+	User        string        `json:"user"`
+	Assistant   string        `json:"assistant"`   // 剥离卡标记后的干净回答文本
+	CreatedAt   string        `json:"createdAt"`   // 轮次创建时间，UTC+8 YYYY-MM-DD HH:mm:ss
+	ProgramRefs []*ProgramRef `json:"programRefs"` // 本轮展示的节目卡片引用，空切片表示无数据
 }

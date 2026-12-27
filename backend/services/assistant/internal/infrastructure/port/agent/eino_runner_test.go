@@ -715,7 +715,7 @@ func TestRunnerCardMarkerRewrite(t *testing.T) {
 	}
 }
 
-// TestMessagesOf 验证历史问答成对注入、带创建时间时加时间前缀、无时间时不加前缀且最后附本轮 Message
+// TestMessagesOf 验证历史问答成对注入、带创建时间时加时间前缀、无时间时不加前缀、节目卡片引用附于 assistant 消息后，且最后附本轮 Message
 func TestMessagesOf(t *testing.T) {
 	cases := []struct {
 		name         string
@@ -750,6 +750,41 @@ func TestMessagesOf(t *testing.T) {
 			input: &vo.RunInput{
 				History: []*vo.MessagePair{
 					{User: "上一问", Assistant: "上一答"},
+				},
+				Message: "本轮提问",
+			},
+			wantRoles:    []schema.RoleType{schema.User, schema.Assistant, schema.User},
+			wantContents: []string{"上一问", "上一答", "本轮提问"},
+		},
+		{
+			name: "历史展示的节目引用紧凑行附于 assistant 消息后",
+			input: &vo.RunInput{
+				History: []*vo.MessagePair{
+					{
+						User: "推荐演出", Assistant: "介绍两场",
+						CreatedAt: "2026-03-01 10:00:00",
+						ProgramRefs: []*vo.ProgramRef{
+							{ProgramId: "101", Title: "剧名A"},
+							{ProgramId: "102", Title: "剧名B"},
+						},
+					},
+					{User: "无卡提问", Assistant: "纯文本回答", ProgramRefs: []*vo.ProgramRef{}},
+				},
+				Message: "刚才那个多少钱",
+			},
+			wantRoles: []schema.RoleType{schema.User, schema.Assistant, schema.User, schema.Assistant, schema.User},
+			wantContents: []string{
+				"[2026-03-01 10:00:00] 推荐演出",
+				"介绍两场\n本轮展示的节目卡片：[101] 剧名A、[102] 剧名B",
+				"无卡提问", "纯文本回答",
+				"刚才那个多少钱",
+			},
+		},
+		{
+			name: "节目引用跳过空项且全无效时不追加",
+			input: &vo.RunInput{
+				History: []*vo.MessagePair{
+					{User: "上一问", Assistant: "上一答", ProgramRefs: []*vo.ProgramRef{nil, {ProgramId: "", Title: "无ID"}}},
 				},
 				Message: "本轮提问",
 			},

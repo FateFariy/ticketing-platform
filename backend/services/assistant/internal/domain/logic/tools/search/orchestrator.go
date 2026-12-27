@@ -131,7 +131,7 @@ func (m *Orchestrator) Search(ctx context.Context, in *SearchInput) (*SearchOutp
 	spec := build.Spec
 	// 无锚点时 spec 各条件为空，program.SearchPrograms 全条件可选，直接取回已上架全集
 	signals := m.signals.Load(ctx, in.UserId)
-	hits, reasons, relaxation, err := m.runStages(ctx, m.searchStages(spec, in.Mode), signals, now)
+	hits, reasons, relaxation, err := m.runStages(ctx, m.searchStages(spec, in.Mode), signals)
 	if err != nil {
 		return nil, err
 	}
@@ -166,8 +166,7 @@ func (m *Orchestrator) searchStages(spec *SearchSpec, mode string) []searchStage
 }
 
 // runStages 顺序执行检索阶段并累积排序结果：多阶段在达到条数上限后停止，后续阶段排除已选节目
-func (m *Orchestrator) runStages(ctx context.Context, stages []searchStage,
-	signals *BehaviorSignals, now time.Time) ([]*vo.ProgramHit, []*vo.RankReason, *vo.Relaxation, error) {
+func (m *Orchestrator) runStages(ctx context.Context, stages []searchStage, signals *BehaviorSignals) ([]*vo.ProgramHit, []*vo.RankReason, *vo.Relaxation, error) {
 	var (
 		hits       []*vo.ProgramHit
 		reasons    []*vo.RankReason
@@ -183,7 +182,7 @@ func (m *Orchestrator) runStages(ctx context.Context, stages []searchStage,
 				return hit.ProgramId
 			})...)
 		}
-		passed, stageRelaxation, err := m.runSearch(ctx, spec, now, stage.threshold)
+		passed, stageRelaxation, err := m.runSearch(ctx, spec, stage.threshold)
 		if err != nil {
 			return nil, nil, nil, err
 		}
@@ -214,8 +213,7 @@ func (m *Orchestrator) finalizeRanking(hits []*vo.ProgramHit, reasons []*vo.Rank
 
 // runSearch 下推检索并按阈值判定供给：低于阈值先翻倍重查到上限，仍不足才逐级扩大；
 // 初始与供给调节按排除数扩页，minResults 为 0 表示不参与阈值调节，只按原条件检索一次
-func (m *Orchestrator) runSearch(ctx context.Context, spec *SearchSpec,
-	now time.Time, minResults int) ([]*vo.ProgramHit, *vo.Relaxation, error) {
+func (m *Orchestrator) runSearch(ctx context.Context, spec *SearchSpec, minResults int) ([]*vo.ProgramHit, *vo.Relaxation, error) {
 	pageSize := min(m.searchLimit+len(spec.ExcludeProgramIds), m.searchMaxLimit)
 	hits, err := m.query.SearchPrograms(ctx, buildProgramQuery(spec, pageSize))
 	if err != nil {

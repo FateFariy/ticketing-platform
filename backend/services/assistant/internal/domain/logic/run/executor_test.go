@@ -410,6 +410,49 @@ func TestLoadHistoryTurnLimit(t *testing.T) {
 	}
 }
 
+// TestLoadHistoryProgramRefs 历史注入仅投影落库节目卡快照的 ID 与标题，回答文本保持干净
+func TestLoadHistoryProgramRefs(t *testing.T) {
+	base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	f := newRunFixture()
+	f.turns.turns = append(f.turns.turns,
+		&entity.ConversationTurn{
+			TurnId: "t-1", ConversationId: "conv-1", UserId: 1001,
+			Question: "推荐演出", Answer: "介绍两场", CreatedAt: base.Add(time.Second),
+			ProgramCards: []*vo.ProgramCard{
+				{ProgramCardBase: &vo.ProgramCardBase{ProgramId: 101, Title: "剧名A"}},
+				{ProgramCardBase: &vo.ProgramCardBase{ProgramId: 102, Title: "剧名B"}},
+			},
+		},
+		&entity.ConversationTurn{
+			TurnId: "t-2", ConversationId: "conv-1", UserId: 1001,
+			Question: "无卡提问", Answer: "纯文本回答", CreatedAt: base.Add(2 * time.Second),
+		},
+	)
+
+	pairs, err := f.newExecutor().loadHistory(testRunState(base.Add(-72 * time.Hour)))
+	if err != nil {
+		t.Fatalf("查询历史失败: %v", err)
+	}
+	if len(pairs) != 2 {
+		t.Fatalf("期望 2 组历史，实际 %d", len(pairs))
+	}
+	if pairs[0].Assistant != "介绍两场" {
+		t.Fatalf("回答文本应保持干净，实际 %q", pairs[0].Assistant)
+	}
+	wantRefs := []*vo.ProgramRef{{ProgramId: "101", Title: "剧名A"}, {ProgramId: "102", Title: "剧名B"}}
+	if len(pairs[0].ProgramRefs) != len(wantRefs) {
+		t.Fatalf("节目引用条数 = %d, 期望 %d", len(pairs[0].ProgramRefs), len(wantRefs))
+	}
+	for i, ref := range wantRefs {
+		if pairs[0].ProgramRefs[i].ProgramId != ref.ProgramId || pairs[0].ProgramRefs[i].Title != ref.Title {
+			t.Fatalf("第 %d 条节目引用不符: got %+v, want %+v", i, pairs[0].ProgramRefs[i], ref)
+		}
+	}
+	if len(pairs[1].ProgramRefs) != 0 {
+		t.Fatalf("无快照轮次应无节目引用，实际 %+v", pairs[1].ProgramRefs)
+	}
+}
+
 func TestResolveConversation(t *testing.T) {
 	insertErr := errors.New("写入会话失败")
 	queryErr := errors.New("查询会话失败")

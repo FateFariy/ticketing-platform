@@ -7,7 +7,8 @@ import (
 )
 
 // RegisterHandlers 注册 assistant 服务的六条受保护路由；
-// 鉴权中间件由装配层构造后在 RegisterHandlers 注入，身份只由中间件从 Bearer 令牌解析并写入上下文
+// 鉴权中间件由装配层构造后在 RegisterHandlers 注入，身份只由中间件从 Bearer 令牌解析并写入上下文；
+// 服务业务前缀 /api/v1/assistant 由 rest.WithPrefix 统一挂载
 func RegisterHandlers(server *rest.Server, srv HTTPServer, middlewares ...rest.Middleware) {
 	routes := []rest.Route{
 		{
@@ -41,5 +42,5 @@ func RegisterHandlers(server *rest.Server, srv HTTPServer, middlewares ...rest.M
 			Handler: DeletePreferencesHandler(srv),
 		},
 	}
-	server.AddRoutes(rest.WithMiddlewares(middlewares, routes...), rest.WithPrefix("/api/v1"))
+	server.AddRoutes(rest.WithMiddlewares(middlewares, routes...), rest.WithPrefix("/api/v1/assistant"))
 }
