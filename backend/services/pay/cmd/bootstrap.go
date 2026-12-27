@@ -54,11 +54,12 @@ func Build(c *svcconfig.Config) (*infra.Server, error) {
 	notifier := rpc.NewOrderNotifierClientFromConn(conn)
 	payLogic := logic.NewPayLogic(factory, notifier, time.Now)
 
-	orderEventConsumer, err := mqpkg.NewConsumer(&c.RocketMQ, paymq.NewOrderEventConsumer(payLogic).Handle)
+	orderEventsCfg := c.RocketMQ.Compose(c.OrderEvents)
+	orderEventConsumer, err := mqpkg.NewConsumer(&orderEventsCfg, paymq.NewOrderEventConsumer(payLogic).Handle)
 	if err != nil {
 		return nil, fmt.Errorf("装配订单事件消费者失败: %w", err)
 	}
-	logx.Infof("[pay] 订单事件消费者已装配: topic=%s group=%s", c.RocketMQ.Topic, c.RocketMQ.Group)
+	logx.Infof("[pay] 订单事件消费者已装配: topic=%s group=%s", c.OrderEvents.Topic, c.OrderEvents.Group)
 
 	// 构造 handler / grpc server
 	payService := handler.NewPayService(payLogic)

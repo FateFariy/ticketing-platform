@@ -13,11 +13,15 @@ type PayConfig struct {
 // Config pay 服务配置
 type Config struct {
 	pkgconfig.BaseConfig
-	Pay      PayConfig
-	RocketMQ mqconfig.Config // 订单事件订阅配置
+	Pay         PayConfig
+	RocketMQ    mqconfig.BaseConfig  // RocketMQ 连接配置
+	OrderEvents mqconfig.TopicConfig // 订单事件订阅主题配置
 }
 
 // Validate 校验支付服务专属配置
 func (c Config) Validate() error {
-	return c.RocketMQ.Validate()
+	if err := c.RocketMQ.Validate(); err != nil {
+		return err
+	}
+	return c.OrderEvents.Validate()
 }
