@@ -16,7 +16,8 @@ type Config struct {
 	ProgramTypeCache ProgramTypeCacheConf // 类型缓存配置
 	Image            ImageConf            // 节目图片静态托管配置
 	InventoryInit    InventoryInitConf    // 开售前节目库存定时初始化配置
-	RocketMQ         mqconfig.Config      // 订单事件订阅配置
+	RocketMQ         mqconfig.BaseConfig  // RocketMQ 连接配置
+	OrderEvents      mqconfig.TopicConfig // 订单事件订阅主题配置
 }
 
 // Validate 聚合节目服务专属配置校验
@@ -33,7 +34,10 @@ func (c Config) Validate() error {
 	if err := c.InventoryInit.Validate(); err != nil {
 		return err
 	}
-	return c.RocketMQ.Validate()
+	if err := c.RocketMQ.Validate(); err != nil {
+		return err
+	}
+	return c.OrderEvents.Validate()
 }
 
 // ImageConf 节目图片静态托管配置

@@ -32,19 +32,20 @@ type SearchProgramsParams struct {
 
 // ProgramQuery 检索领域入参
 type ProgramQuery struct {
-	Keyword  string
-	Cities   []string
-	Genres   []string
-	Venues   []string
-	Artists  []string
-	DateFrom time.Time
-	DateTo   time.Time
-	PriceMin *common.Decimal
-	PriceMax *common.Decimal
-	Page     int
-	PageSize int
-	Sort     enum.ProgramSort
-	SortDir  enum.SortDirection
+	Keyword   string
+	Cities    []string
+	Genres    []string
+	Venues    []string
+	Artists   []string
+	DateFrom  time.Time
+	DateTo    time.Time
+	NotBefore time.Time
+	PriceMin  *common.Decimal
+	PriceMax  *common.Decimal
+	Page      int
+	PageSize  int
+	Sort      enum.ProgramSort
+	SortDir   enum.SortDirection
 }
 
 // NewProgramQuery 归一并校验原始检索参数

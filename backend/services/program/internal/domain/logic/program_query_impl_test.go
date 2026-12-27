@@ -18,23 +18,24 @@ var programQueryTestNow = time.Date(2026, 7, 1, 10, 0, 0, 0, time.UTC)
 var programQueryTestNowFn = func() time.Time { return programQueryTestNow }
 
 type fakeProgramRepo struct {
-	programs       []*entity.Program
-	listPrograms   []*entity.Program
-	shows          map[int64][]*entity.ShowTime
-	categories     map[int64][]*entity.TicketCategory
-	seats          []*entity.Seat
-	seatsErr       error
-	detail         *entity.Program
-	detailErr      error
-	searchErr      error
-	searchPage     int
-	searchPageSize int
-	listIds        []int64
-	programTypes   []*entity.ProgramType
-	windowFrom     time.Time
-	windowTo       time.Time
-	windowIds      []int64
-	windowErr      error
+	programs        []*entity.Program
+	listPrograms    []*entity.Program
+	shows           map[int64][]*entity.ShowTime
+	categories      map[int64][]*entity.TicketCategory
+	seats           []*entity.Seat
+	seatsErr        error
+	detail          *entity.Program
+	detailErr       error
+	searchErr       error
+	searchPage      int
+	searchPageSize  int
+	searchNotBefore time.Time
+	listIds         []int64
+	programTypes    []*entity.ProgramType
+	windowFrom      time.Time
+	windowTo        time.Time
+	windowIds       []int64
+	windowErr       error
 }
 
 var _ adapter.ProgramRepository = (*fakeProgramRepo)(nil)
@@ -42,6 +43,7 @@ var _ adapter.ProgramRepository = (*fakeProgramRepo)(nil)
 func (f *fakeProgramRepo) SearchPrograms(_ context.Context, q *vo.ProgramQuery) ([]*entity.Program, int64, error) {
 	f.searchPage = q.Page
 	f.searchPageSize = q.PageSize
+	f.searchNotBefore = q.NotBefore
 	return f.programs, int64(len(f.programs)), f.searchErr
 }
 
@@ -187,6 +189,38 @@ func TestSearchPrograms_Pagination(t *testing.T) {
 	}
 	if repo.searchPage != 2 || repo.searchPageSize != 20 {
 		t.Fatalf("分页参数未透传: page=%d pageSize=%d", repo.searchPage, repo.searchPageSize)
+	}
+}
+
+// TestSearchPrograms_NotBefore 验证检索注入当前时钟下界且不改写入参，批量取回与详情不受影响
+func TestSearchPrograms_NotBefore(t *testing.T) {
+	ctx := context.Background()
+	repo := &fakeProgramRepo{
+		programs: []*entity.Program{sampleProgram(1001, 1)},
+		detail:   sampleProgram(1001, 1),
+	}
+	instance := NewProgramQueryImpl(repo, &fakeRemainStore{}, &fakeFavoriteClient{}, programQueryTestNowFn)
+
+	q := &vo.ProgramQuery{Page: 1, PageSize: 10}
+	if _, _, err := instance.SearchPrograms(ctx, q); err != nil {
+		t.Fatalf("检索失败: %v", err)
+	}
+	if !repo.searchNotBefore.Equal(programQueryTestNow) {
+		t.Fatalf("期望 NotBefore=%v，实际 %v", programQueryTestNow, repo.searchNotBefore)
+	}
+	if !q.NotBefore.IsZero() {
+		t.Fatalf("不应改写调用方查询入参: %v", q.NotBefore)
+	}
+
+	repo.searchNotBefore = time.Time{}
+	if _, err := instance.ListPrograms(ctx, []int64{1001}); err != nil {
+		t.Fatalf("批量取回失败: %v", err)
+	}
+	if _, err := instance.GetProgramDetail(ctx, 1001, 0); err != nil {
+		t.Fatalf("详情失败: %v", err)
+	}
+	if !repo.searchNotBefore.IsZero() {
+		t.Fatalf("批量取回与详情不应注入 NotBefore: %v", repo.searchNotBefore)
 	}
 }
 

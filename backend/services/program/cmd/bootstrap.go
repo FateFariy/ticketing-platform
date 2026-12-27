@@ -86,11 +86,12 @@ func Build(c *config.Config) (*infra.Server, error) {
 	)
 	logx.Infof("[program] 开售前库存初始化调度已装配: interval=%s aheadDays=%d",
 		c.InventoryInit.Interval, c.InventoryInit.AheadDays)
-	orderEventConsumer, err := mqpkg.NewConsumer(&c.RocketMQ, programmq.NewOrderEventConsumer(seatInventoryLogic).Handle)
+	orderEventsCfg := c.RocketMQ.Compose(c.OrderEvents)
+	orderEventConsumer, err := mqpkg.NewConsumer(&orderEventsCfg, programmq.NewOrderEventConsumer(seatInventoryLogic).Handle)
 	if err != nil {
 		return nil, fmt.Errorf("装配订单事件消费者失败: %w", err)
 	}
-	logx.Infof("[program] 订单事件消费者已装配: topic=%s group=%s", c.RocketMQ.Topic, c.RocketMQ.Group)
+	logx.Infof("[program] 订单事件消费者已装配: topic=%s group=%s", c.OrderEvents.Topic, c.OrderEvents.Group)
 	tagNormalizer := logic.NewTagNormalize(persistence.NewCachedTagDictionary(infra.NewTxManager(db), tagCache))
 	programSvc := handler.NewProgramService(programLogic)
 

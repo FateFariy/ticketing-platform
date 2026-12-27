@@ -36,8 +36,9 @@ func NewProgramQueryImpl(repo adapter.ProgramRepository, remainStore adapter.Sea
 	}
 }
 
-// SearchPrograms 按检索条件与分页取已上架节目，并按节目回填票档余量快照
+// SearchPrograms 按检索条件与分页取已上架且有未过期场次的节目，并按节目回填票档余量快照
 func (s *ProgramQueryImpl) SearchPrograms(ctx context.Context, q *vo.ProgramQuery) ([]*aggregate.Program, int64, error) {
+	q.NotBefore = s.now()
 	programs, total, err := s.repo.SearchPrograms(ctx, q)
 	if err != nil {
 		return nil, 0, err

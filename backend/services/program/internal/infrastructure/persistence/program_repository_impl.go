@@ -90,7 +90,7 @@ func (r *programRepositoryImpl) SearchPrograms(ctx context.Context, q *vo.Progra
 	if err != nil {
 		return nil, 0, err
 	}
-	if (!q.DateFrom.IsZero() || !q.DateTo.IsZero()) && len(showIds) == 0 {
+	if (!q.NotBefore.IsZero() || !q.DateFrom.IsZero() || !q.DateTo.IsZero()) && len(showIds) == 0 {
 		return []*entity.Program{}, 0, nil
 	}
 
@@ -119,14 +119,18 @@ func (r *programRepositoryImpl) SearchPrograms(ctx context.Context, q *vo.Progra
 	return programs, total, nil
 }
 
-// matchProgramIdsByShow 按演出时间窗筛选存在场次的节目 ID
+// matchProgramIdsByShow 反查存在未过期场次的节目 ID，下界取注入时钟与显式 dateFrom 的较大值
 func (r *programRepositoryImpl) matchProgramIdsByShow(ctx context.Context, q *vo.ProgramQuery) ([]int64, error) {
-	if q.DateFrom.IsZero() && q.DateTo.IsZero() {
+	if q.NotBefore.IsZero() && q.DateFrom.IsZero() && q.DateTo.IsZero() {
 		return nil, nil
 	}
+	lower := q.NotBefore
+	if !q.DateFrom.IsZero() && (lower.IsZero() || q.DateFrom.After(lower)) {
+		lower = q.DateFrom
+	}
 	sub := r.DBWithContext(ctx).Model(&model.ProgramShow{})
-	if !q.DateFrom.IsZero() {
-		sub = sub.Where("show_time >= ?", q.DateFrom)
+	if !lower.IsZero() {
+		sub = sub.Where("show_time >= ?", lower)
 	}
 	if !q.DateTo.IsZero() {
 		sub = sub.Where("show_time <= ?", q.DateTo)

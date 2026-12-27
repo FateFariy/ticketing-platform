@@ -2,6 +2,7 @@ package persistence
 
 import (
 	"context"
+	"database/sql/driver"
 	"errors"
 	"slices"
 	"strings"
@@ -20,15 +21,20 @@ import (
 	errorx "github.com/swiftbit/ticketing-platform/services/program/internal/error"
 )
 
-var lastSQL string // 记录 sqlmock 实际收到的完整 SQL，供断言 SQL 形状
+var (
+	lastSQL string   // 记录 sqlmock 实际收到的完整 SQL，供断言 SQL 形状
+	sqlLog  []string // 按执行顺序记录全部 SQL，供断言首条反查语句
+)
 
 // newTestDB 用 sqlmock 构造不连真实数据库的 GORM 实例，并记录实际 SQL
 func newTestDB(t *testing.T) (*gorm.DB, sqlmock.Sqlmock) {
 	t.Helper()
 	lastSQL = ""
+	sqlLog = nil
 	sqlDB, mock, err := sqlmock.New(sqlmock.QueryMatcherOption(
 		sqlmock.QueryMatcherFunc(func(_, actual string) error {
 			lastSQL = actual
+			sqlLog = append(sqlLog, actual)
 			return nil
 		}),
 	))
@@ -81,9 +87,17 @@ func emptyDetailRows() *sqlmock.Rows {
 
 func assertSQL(t *testing.T, fragments ...string) {
 	t.Helper()
+	assertSQLAt(t, len(sqlLog)-1, fragments...)
+}
+
+func assertSQLAt(t *testing.T, index int, fragments ...string) {
+	t.Helper()
+	if index < 0 || index >= len(sqlLog) {
+		t.Fatalf("SQL 序号 %d 越界，共 %d 条", index, len(sqlLog))
+	}
 	for _, fragment := range fragments {
-		if !strings.Contains(lastSQL, fragment) {
-			t.Fatalf("SQL 缺少片段 %q，实际: %s", fragment, lastSQL)
+		if !strings.Contains(sqlLog[index], fragment) {
+			t.Fatalf("第 %d 条 SQL 缺少片段 %q，实际: %s", index, fragment, sqlLog[index])
 		}
 	}
 }
@@ -186,6 +200,89 @@ func TestSearchPrograms_DateWindow(t *testing.T) {
 	assertSQL(t, "FROM `program`", "id IN (", "`program`.`deleted` = ?", "LIMIT ?")
 	if strings.Contains(lastSQL, "EXISTS") {
 		t.Fatalf("不应再出现 EXISTS 子查询: %s", lastSQL)
+	}
+	expectMet(t, mock)
+}
+
+// TestSearchPrograms_NotBefore 验证注入时钟下界与显式时间窗取较大值，反查排除过期与无场次节目
+func TestSearchPrograms_NotBefore(t *testing.T) {
+	cases := []struct {
+		name      string
+		from      time.Time
+		to        time.Time
+		wantLower time.Time
+	}{
+		{
+			name:      "无时间窗时以 now 为下界",
+			wantLower: time.Date(2026, 7, 1, 10, 0, 0, 0, time.UTC),
+		},
+		{
+			name:      "dateFrom 早于 now 时取 now",
+			from:      time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC),
+			to:        time.Date(2026, 7, 31, 23, 59, 59, 0, time.UTC),
+			wantLower: time.Date(2026, 7, 1, 10, 0, 0, 0, time.UTC),
+		},
+		{
+			name:      "dateFrom 晚于 now 时取 dateFrom",
+			from:      time.Date(2026, 7, 5, 0, 0, 0, 0, time.UTC),
+			to:        time.Date(2026, 7, 31, 23, 59, 59, 0, time.UTC),
+			wantLower: time.Date(2026, 7, 5, 0, 0, 0, 0, time.UTC),
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			db, mock := newTestDB(t)
+			repo := newProgramRepository(infra.NewTxManager(db))
+			now := time.Date(2026, 7, 1, 10, 0, 0, 0, time.UTC)
+
+			args := []driver.Value{tc.wantLower}
+			if !tc.to.IsZero() {
+				args = append(args, tc.to)
+			}
+			args = append(args, int64(0))
+			mock.ExpectQuery(".*").WithArgs(args...).
+				WillReturnRows(sqlmock.NewRows([]string{"program_id"}).AddRow(int64(1001)))
+			mock.ExpectQuery(".*").WillReturnRows(sqlmock.NewRows([]string{"count(*)"}).AddRow(int64(1)))
+			mock.ExpectQuery(".*").WillReturnRows(programRows())
+
+			_, total, err := repo.SearchPrograms(context.Background(), &vo.ProgramQuery{
+				NotBefore: now, DateFrom: tc.from, DateTo: tc.to, Page: 1, PageSize: 10,
+			})
+			if err != nil {
+				t.Fatalf("检索失败: %v", err)
+			}
+			if total != 1 {
+				t.Fatalf("期望 total=1，实际 %d", total)
+			}
+			assertSQLAt(t, 0, "SELECT DISTINCT `program_id` FROM `program_show`",
+				"show_time >= ?", "`program_show`.`deleted` = ?")
+			assertSQL(t, "FROM `program`", "id IN (", "LIMIT ?")
+			if strings.Contains(lastSQL, "EXISTS") {
+				t.Fatalf("不应再出现 EXISTS 子查询: %s", lastSQL)
+			}
+			expectMet(t, mock)
+		})
+	}
+}
+
+// TestSearchPrograms_NotBeforeNoMatch 验证无未过期场次（含空场次节目）时直接返回空结果，不发主查询
+func TestSearchPrograms_NotBeforeNoMatch(t *testing.T) {
+	db, mock := newTestDB(t)
+	repo := newProgramRepository(infra.NewTxManager(db))
+
+	mock.ExpectQuery(".*").WillReturnRows(sqlmock.NewRows([]string{"program_id"}))
+
+	got, total, err := repo.SearchPrograms(context.Background(), &vo.ProgramQuery{
+		NotBefore: time.Date(2026, 7, 1, 10, 0, 0, 0, time.UTC), Page: 1, PageSize: 10,
+	})
+	if err != nil {
+		t.Fatalf("检索失败: %v", err)
+	}
+	if len(got) != 0 || total != 0 {
+		t.Fatalf("期望空结果与 total=0，实际 %+v, %d", got, total)
+	}
+	if len(sqlLog) != 1 {
+		t.Fatalf("无命中时不应再执行主查询，实际 SQL 条数 %d: %v", len(sqlLog), sqlLog)
 	}
 	expectMet(t, mock)
 }
