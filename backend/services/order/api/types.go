@@ -35,9 +35,13 @@ type OrderItem struct {
 	TicketCategoryId int64          `json:"ticketCategoryId,string"`
 	Status           int32          `json:"status"`
 	OrderPrice       common.Decimal `json:"orderPrice"`
-	CreatedAt        string         `json:"createdAt"` // UTC+8 字符串
-	Title            string         `json:"title"`     // 节目标题
-	ImageUrl         string         `json:"imageUrl"`  // 节目海报地址
+	CreatedAt        string         `json:"createdAt"`    // UTC+8 字符串
+	Title            string         `json:"title"`        // 节目标题
+	ImageUrl         string         `json:"imageUrl"`     // 节目海报地址
+	City             string         `json:"city"`         // 城市
+	Venue            string         `json:"venue"`        // 场馆
+	CategoryName     string         `json:"categoryName"` // 票档名称
+	TicketCount      int32          `json:"ticketCount"`  // 票数
 }
 
 // ListOrdersResp 订单列表响应，空列表返回 []
@@ -58,11 +62,13 @@ type OrderTicketItem struct {
 	ColNo            int32          `json:"colNo"`
 	Price            common.Decimal `json:"price"`
 	TicketCategoryId int64          `json:"ticketCategoryId,string"`
+	CategoryName     string         `json:"categoryName"` // 票档名称，未命中为空串
 }
 
 // OrderResp 订单详情响应
 type OrderResp struct {
 	OrderNo     int64              `json:"orderNo,string"`
+	ProgramId   int64              `json:"programId,string"`
 	Status      int32              `json:"status"`
 	OrderPrice  common.Decimal     `json:"orderPrice"`
 	CreatedAt   string             `json:"createdAt"`   // UTC+8 字符串

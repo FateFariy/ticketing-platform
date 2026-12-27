@@ -74,6 +74,12 @@ func (c *ProgramClientImpl) ListPrograms(ctx context.Context, programIds []int64
 			Venue:     p.GetVenue(),
 			City:      p.GetCity(),
 			ShowTime:  p.GetShowTime(),
+			Categories: utils.Map(p.GetCategories(), func(c *pb.ProgramCategorySummary) *vo.CategoryBrief {
+				return &vo.CategoryBrief{
+					TicketCategoryId: c.GetTicketCategoryId(),
+					Name:             c.GetName(),
+				}
+			}),
 		}
 	}), nil
 }

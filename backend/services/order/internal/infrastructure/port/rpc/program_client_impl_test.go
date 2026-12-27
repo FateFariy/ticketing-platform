@@ -217,6 +217,7 @@ func TestListProgramsFieldMapping(t *testing.T) {
 	fake := &fakeProgramServer{listResp: []*pb.ProgramSummary{{
 		ProgramId: 34, Title: "音乐会", ImageUrl: "https://cdn/poster.png",
 		Venue: "大剧院", City: "上海", ShowTime: "2026-12-20 19:30",
+		Categories: []*pb.ProgramCategorySummary{{TicketCategoryId: 10, Name: "看台 B 区"}},
 	}, {ProgramId: 56, Title: "无海报节目"}}}
 	client := newProgramClient(t, fake)
 	briefs, err := client.ListPrograms(context.Background(), []int64{34, 56})
@@ -228,8 +229,12 @@ func TestListProgramsFieldMapping(t *testing.T) {
 		first.Venue != "大剧院" || first.City != "上海" || first.ShowTime != "2026-12-20 19:30" {
 		t.Errorf("字段映射错误: %+v", first)
 	}
-	if briefs[1].ImageUrl != "" || briefs[1].ProgramId != 56 {
-		t.Errorf("海报空串应保持空串: %+v", briefs[1])
+	if len(first.Categories) != 1 || first.Categories[0].TicketCategoryId != 10 ||
+		first.Categories[0].Name != "看台 B 区" {
+		t.Errorf("票档摘要映射错误: %+v", first.Categories)
+	}
+	if briefs[1].ImageUrl != "" || briefs[1].ProgramId != 56 || len(briefs[1].Categories) != 0 {
+		t.Errorf("空值字段应保持零值: %+v", briefs[1])
 	}
 }
 

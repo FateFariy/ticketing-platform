@@ -67,8 +67,12 @@ func (s *OrderService) GetOrder(ctx context.Context, req *api.GetOrderReq) (*api
 	if err != nil {
 		return nil, err
 	}
+	categoryNames := utils.MapBy(order.Program.Categories, func(c *vo.CategoryBrief) (int64, string) {
+		return c.TicketCategoryId, c.Name
+	})
 	return &api.OrderResp{
 		OrderNo:     order.Order.OrderNo,
+		ProgramId:   order.Order.ProgramId,
 		Status:      int32(order.Order.OrderStatus),
 		OrderPrice:  order.Order.OrderPrice,
 		CreatedAt:   utils.FormatDateTime(order.Order.CreatedAt),
@@ -79,7 +83,9 @@ func (s *OrderService) GetOrder(ctx context.Context, req *api.GetOrderReq) (*api
 		Venue:       order.Program.Venue,
 		City:        order.Program.City,
 		ShowTime:    order.Program.ShowTime,
-		Tickets:     utils.Map(order.Tickets, toOrderTicketItem),
+		Tickets: utils.Map(order.Tickets, func(u *entity.OrderTicket) *api.OrderTicketItem {
+			return toOrderTicketItem(u, categoryNames[u.TicketCategoryId])
+		}),
 	}, nil
 }
 
@@ -113,6 +119,9 @@ func (s *OrderService) RefundOrder(ctx context.Context, req *api.RefundOrderReq)
 
 // toOrderItem 把订单列表视图条目转换为 HTTP 列表条目，时间格式化为字符串
 func toOrderItem(item *aggregate.OrderListItem) *api.OrderItem {
+	category := utils.FindFunc(item.Program.Categories, func(c *vo.CategoryBrief) bool {
+		return item.Order.TicketCategoryId == c.TicketCategoryId
+	})
 	return &api.OrderItem{
 		OrderNo:          item.Order.OrderNo,
 		ProgramId:        item.Order.ProgramId,
@@ -122,16 +131,21 @@ func toOrderItem(item *aggregate.OrderListItem) *api.OrderItem {
 		CreatedAt:        utils.FormatDateTime(item.Order.CreatedAt),
 		Title:            item.Program.Title,
 		ImageUrl:         item.Program.ImageUrl,
+		City:             item.Program.City,
+		Venue:            item.Program.Venue,
+		CategoryName:     category.Name,
+		TicketCount:      item.Order.TicketCount,
 	}
 }
 
 // toOrderTicketItem 把座位明细实体转换为 HTTP 条目
-func toOrderTicketItem(u *entity.OrderTicket) *api.OrderTicketItem {
+func toOrderTicketItem(u *entity.OrderTicket, categoryName string) *api.OrderTicketItem {
 	return &api.OrderTicketItem{
 		SeatId:           u.SeatId,
 		RowNo:            u.RowNo,
 		ColNo:            u.ColNo,
 		Price:            u.Price,
 		TicketCategoryId: u.TicketCategoryId,
+		CategoryName:     categoryName,
 	}
 }
