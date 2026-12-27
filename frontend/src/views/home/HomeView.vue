@@ -1,10 +1,10 @@
-<script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { RouterLink, useRouter } from 'vue-router'
+<script lang="ts" setup>
+import {onBeforeUnmount, onMounted, ref, watch} from 'vue'
+import {RouterLink, useRouter} from 'vue-router'
 
 import ProgramCard from '@/components/program/ProgramCard.vue'
-import { useStaggerReveal } from '@/composables/useStaggerReveal'
-import { useHomePrograms } from './composables/useHomePrograms'
+import {useScrollSlide} from '@/composables/useScrollSlide'
+import {useHomePrograms} from './composables/useHomePrograms'
 import HomeAsidePanel from './components/HomeAsidePanel.vue'
 import ProgramCarousel from './components/ProgramCarousel.vue'
 import QuickSearchBar from './components/QuickSearchBar.vue'
@@ -29,9 +29,9 @@ const {
   hotItems,
 } = useHomePrograms()
 
-/** 热门网格容器，用于首屏错峰入场 */
-const gridRef = ref<HTMLElement | null>(null)
-useStaggerReveal(gridRef, () => hotItems.value.length)
+/** 热门网格容器：首屏与滚动进场均按批次错峰，离开上沿时滑出 */
+const hotGridRef = ref<HTMLElement | null>(null)
+useScrollSlide(hotGridRef, {stagger: true})
 
 /** 热门区底部的 IntersectionObserver 哨兵 */
 const sentinel = ref<HTMLElement | null>(null)
@@ -74,7 +74,7 @@ function handleSelect(programId: string): void {
 
 /** 检索条只做导航，关键词随查询串带到检索页 */
 function handleSearch(payload: SearchPayload): void {
-  void router.push({ path: '/search', query: { keyword: payload.keyword } })
+  void router.push({path: '/search', query: {keyword: payload.keyword}})
 }
 
 onMounted(() => {
@@ -85,7 +85,7 @@ onMounted(() => {
         void loadMore()
       }
     },
-    { rootMargin: '200px' },
+    {rootMargin: '200px'},
   )
   if (sentinel.value) {
     observer.observe(sentinel.value)
@@ -110,18 +110,18 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="home">
-    <QuickSearchBar @search="handleSearch" />
+    <QuickSearchBar @search="handleSearch"/>
 
     <div class="home__content">
       <div class="home__layout">
-        <ProgramCarousel :items="carouselItems" />
+        <ProgramCarousel :items="carouselItems"/>
 
         <aside class="home__aside">
-          <HomeAsidePanel :items="saleItems" @select="handleSelect" />
+          <HomeAsidePanel :items="saleItems" @select="handleSelect"/>
         </aside>
       </div>
 
-      <section class="home__hot" aria-labelledby="homeHotTitle">
+      <section aria-labelledby="homeHotTitle" class="home__hot">
         <div class="home__hot-head">
           <h2 id="homeHotTitle" class="home__section-title">正在热售</h2>
           <RouterLink v-if="total > 0" class="home__hot-more" to="/search">
@@ -129,7 +129,7 @@ onBeforeUnmount(() => {
           </RouterLink>
         </div>
 
-        <div v-if="hotItems.length > 0" ref="gridRef" class="home__grid">
+        <div v-if="hotItems.length > 0" ref="hotGridRef" class="home__grid">
           <ProgramCard
             v-for="item in hotItems"
             :key="item.programId"
@@ -139,7 +139,7 @@ onBeforeUnmount(() => {
         </div>
         <p v-else class="home__empty">暂无推荐的演出</p>
 
-        <div ref="sentinel" class="home__sentinel" aria-hidden="true"></div>
+        <div ref="sentinel" aria-hidden="true" class="home__sentinel"></div>
 
         <div class="home__load-state">
           <template v-if="programs.length > 0">
@@ -152,7 +152,7 @@ onBeforeUnmount(() => {
   </div>
 </template>
 
-<style scoped lang="scss">
+<style lang="scss" scoped>
 .home {
   display: flex;
   flex-direction: column;

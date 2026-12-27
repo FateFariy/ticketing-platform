@@ -1,6 +1,6 @@
-<script setup lang="ts">
-import type { ProgramSummaryItem } from '@/api/types/program'
-import { formatPriceInteger, formatSaleStartTime } from '@/utils/format'
+<script lang="ts" setup>
+import type {ProgramSummaryItem} from '@/api/types/program'
+import {formatPriceInteger, formatSaleStartTime} from '@/utils/format'
 
 interface Props {
   items: ProgramSummaryItem[]
@@ -13,7 +13,7 @@ const emit = defineEmits<{ (e: 'select', programId: string): void }>()
 </script>
 
 <template>
-  <section class="sale-calendar" aria-label="本周开售">
+  <section aria-label="本周开售" class="sale-calendar">
     <div class="sale-calendar__head">
       <h2 class="sale-calendar__title">开售日历</h2>
       <span class="sale-calendar__sub">按开售日排列</span>
@@ -37,7 +37,7 @@ const emit = defineEmits<{ (e: 'select', programId: string): void }>()
   </section>
 </template>
 
-<style scoped lang="scss">
+<style lang="scss" scoped>
 .sale-calendar__head {
   display: flex;
   align-items: baseline;

@@ -1,10 +1,10 @@
-<script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { RouterLink } from 'vue-router'
+<script lang="ts" setup>
+import {computed, onBeforeUnmount, onMounted, ref, watch} from 'vue'
+import {RouterLink} from 'vue-router'
 
-import type { ProgramSummaryItem } from '@/api/types/program'
+import type {ProgramSummaryItem} from '@/api/types/program'
 import ImageWithFallback from '@/components/ImageWithFallback.vue'
-import { formatPriceInteger, formatShowTime } from '@/utils/format'
+import {formatPriceInteger, formatShowTime} from '@/utils/format'
 
 interface Props {
   items: ProgramSummaryItem[]
@@ -13,12 +13,12 @@ interface Props {
 const props = defineProps<Props>()
 
 /** 自动轮播间隔，与进度条动画时长保持一致 */
-const AUTOPLAY_MS = 4500
+const AUTOPLAY_MS = 4000
 const SEASON_CN = '2026 冬季演出季'
 const SEASON_EN = 'WINTER SEASON'
 
-// 顺序由 useHomePrograms 按最近开演排好，这里只取前三个轮播位，不改动传入数组
-const slides = computed<ProgramSummaryItem[]>(() => props.items.slice(0, 3))
+// 顺序由 useHomePrograms 按最近开演排好，这里只取前五个轮播位，不改动传入数组
+const slides = computed<ProgramSummaryItem[]>(() => props.items.slice(0, 5))
 
 const currentIndex = ref(0)
 /** 进度条重播计数：值与下标变化时重挂 <i>，让动画从头开始 */
@@ -30,9 +30,10 @@ let timer: number | undefined
 
 const paused = computed(() => hoverPaused.value || focusPaused.value)
 
-// 轮播项变少或换批时收敛下标，避免指向已不存在的幻灯片
+// 轮播项变少或换批时收敛下标并重启计时，避免首屏数据晚到时轮播不启动
 watch(slides, (value) => {
   if (currentIndex.value >= value.length) currentIndex.value = 0
+  startTimer()
 })
 
 /** 清空轮播定时器 */
@@ -99,7 +100,7 @@ function handleKeydown(event: KeyboardEvent): void {
 function dateParts(value: string): { month: string; day: string; weekday: string; time: string } {
   const [date = '', weekday = '', time = ''] = formatShowTime(value).split(' ')
   const [month = '', day = ''] = date.split('-')
-  return { month, day, weekday, time }
+  return {month, day, weekday, time}
 }
 
 /** 副标题优先艺人，其次类型，最后回落到城市与场馆 */
@@ -117,18 +118,18 @@ function flagText(item: ProgramSummaryItem): string {
 }
 
 function dateText(item: ProgramSummaryItem): string {
-  const { month, day, weekday } = dateParts(item.showTime)
+  const {month, day, weekday} = dateParts(item.showTime)
   if (!month || !day) return ''
   return `${Number(month)} 月 ${Number(day)} 日 ${weekday}`
 }
 
 function ticketDate(item: ProgramSummaryItem): string {
-  const { month, day } = dateParts(item.showTime)
+  const {month, day} = dateParts(item.showTime)
   return month && day ? `${month}.${day}` : ''
 }
 
 function ticketTime(item: ProgramSummaryItem): string {
-  const { weekday, time } = dateParts(item.showTime)
+  const {weekday, time} = dateParts(item.showTime)
   return [weekday, time].filter(Boolean).join(' ')
 }
 
@@ -150,25 +151,25 @@ onBeforeUnmount(clearTimer)
 
 <template>
   <section
-    class="hero"
     :class="{ 'hero--paused': paused }"
-    aria-roledescription="carousel"
     aria-label="本周主推"
-    @mouseenter="syncHover(true)"
-    @mouseleave="syncHover(false)"
+    aria-roledescription="carousel"
+    class="hero"
     @focusin="handleFocusIn"
     @focusout="handleFocusOut"
     @keydown="handleKeydown"
+    @mouseenter="syncHover(true)"
+    @mouseleave="syncHover(false)"
   >
     <div v-if="slides.length > 0" class="hero__slides">
       <article
         v-for="(slide, index) in slides"
         :key="slide.programId"
-        class="hero__slide"
-        :class="{ 'is-active': index === currentIndex }"
-        role="group"
-        aria-roledescription="slide"
         :aria-label="`第 ${index + 1} 张，共 ${slides.length} 张`"
+        :class="{ 'is-active': index === currentIndex }"
+        aria-roledescription="slide"
+        class="hero__slide"
+        role="group"
       >
         <div class="hero__copy">
           <div class="hero__masthead">
@@ -177,9 +178,9 @@ onBeforeUnmount(clearTimer)
             <i></i>
             <span class="hero__season-en">{{ seasonEn(slide) }}</span>
           </div>
-          <div class="hero__ghost" aria-hidden="true">{{ pad(index + 1) }}</div>
+          <div aria-hidden="true" class="hero__ghost">{{ pad(index + 1) }}</div>
           <div class="hero__title-row">
-            <h2 class="hero__title" :class="{ 'is-long': slide.title.length > 8 }">
+            <h2 :class="{ 'is-long': slide.title.length > 8 }" class="hero__title">
               <span>{{ slide.title }}</span>
               <em>{{ subtitle(slide) }}</em>
             </h2>
@@ -201,13 +202,13 @@ onBeforeUnmount(clearTimer)
         </div>
 
         <RouterLink
-          class="hero__figure"
-          :to="`/programs/${slide.programId}`"
           :aria-label="`查看演出详情：${slide.title}`"
+          :to="`/programs/${slide.programId}`"
+          class="hero__figure"
         >
           <div class="hero__frame">
             <div class="hero__shot">
-              <ImageWithFallback :src="slide.imageUrl" :alt="slide.title" loading="eager" />
+              <ImageWithFallback :alt="slide.title" :src="slide.imageUrl" loading="eager"/>
             </div>
             <div class="hero__ticket">
               <b>{{ ticketDate(slide) }}</b>
@@ -225,16 +226,16 @@ onBeforeUnmount(clearTimer)
     <p v-else class="hero__empty">暂无推荐的演出</p>
 
     <div v-if="slides.length > 1" class="hero__pager">
-      <div class="hero__tabs" role="tablist" aria-label="选择主推演出">
+      <div aria-label="选择主推演出" class="hero__tabs" role="tablist">
         <button
           v-for="(slide, index) in slides"
           :key="slide.programId"
-          class="hero__tab"
-          :class="{ 'is-active': index === currentIndex }"
-          type="button"
-          role="tab"
           :aria-label="`第 ${index + 1} 张：${slide.title}`"
           :aria-selected="index === currentIndex"
+          :class="{ 'is-active': index === currentIndex }"
+          class="hero__tab"
+          role="tab"
+          type="button"
           @click="select(index)"
         >
           <i :key="progressKey"></i>
@@ -244,7 +245,7 @@ onBeforeUnmount(clearTimer)
   </section>
 </template>
 
-<style scoped lang="scss">
+<style lang="scss" scoped>
 .hero {
   position: relative;
   height: 468px;
@@ -255,6 +256,7 @@ onBeforeUnmount(clearTimer)
   border-radius: 2px;
 
   // 左侧文案区的竖向细格线，模拟节目单栅格
+
   &::before {
     position: absolute;
     inset: 0 auto 0 0;
@@ -270,6 +272,8 @@ onBeforeUnmount(clearTimer)
 .hero__slides {
   position: relative;
   display: grid;
+  // 固定行高，避免海报固有宽高比撑高自动行，使海报与票根超出轮播被裁剪
+  grid-template-rows: minmax(0, 1fr);
   height: 100%;
 }
 
@@ -277,12 +281,12 @@ onBeforeUnmount(clearTimer)
   display: grid;
   grid-area: 1 / 1;
   grid-template-columns: minmax(0, 1fr) 340px;
+  grid-template-rows: minmax(0, 1fr);
   height: 100%;
   visibility: hidden;
   opacity: 0;
-  transition:
-    opacity 0.4s ease,
-    visibility 0s linear 0.4s;
+  transition: opacity 0.4s ease,
+  visibility 0s linear 0.4s;
 
   &.is-active {
     visibility: visible;
@@ -312,9 +316,8 @@ onBeforeUnmount(clearTimer)
   letter-spacing: 1.4px;
   opacity: 0;
   transform: translateY(10px);
-  transition:
-    opacity 0.3s ease,
-    transform 0.3s ease;
+  transition: opacity 0.3s ease,
+  transform 0.3s ease;
 
   i {
     flex: 1;
@@ -362,9 +365,8 @@ onBeforeUnmount(clearTimer)
   user-select: none;
   opacity: 0;
   transform: translateX(-14px);
-  transition:
-    opacity 0.3s ease,
-    transform 0.3s ease;
+  transition: opacity 0.3s ease,
+  transform 0.3s ease;
   -webkit-text-stroke: 1px rgb(18 19 22 / 16%);
 }
 
@@ -377,9 +379,8 @@ onBeforeUnmount(clearTimer)
   margin: auto 0 0;
   opacity: 0;
   transform: translateY(18px);
-  transition:
-    opacity 0.3s ease,
-    transform 0.3s ease;
+  transition: opacity 0.3s ease,
+  transform 0.3s ease;
 }
 
 .hero__title {
@@ -402,6 +403,7 @@ onBeforeUnmount(clearTimer)
   }
 
   // 长标题降一档字号，避免撑破 468px 高的主推区
+
   &.is-long span {
     font-size: 44px;
     line-height: 1.14;
@@ -435,9 +437,8 @@ onBeforeUnmount(clearTimer)
   border-top: 1px solid var(--tk-color-ink);
   opacity: 0;
   transform: translateY(14px);
-  transition:
-    opacity 0.3s ease,
-    transform 0.3s ease;
+  transition: opacity 0.3s ease,
+  transform 0.3s ease;
 }
 
 .hero__cell {
@@ -484,33 +485,29 @@ onBeforeUnmount(clearTimer)
   .hero__masthead {
     opacity: 1;
     transform: none;
-    transition:
-      opacity 0.5s ease 0.08s,
-      transform 0.6s cubic-bezier(0.16, 1, 0.3, 1) 0.08s;
+    transition: opacity 0.5s ease 0.08s,
+    transform 0.6s cubic-bezier(0.16, 1, 0.3, 1) 0.08s;
   }
 
   .hero__ghost {
     opacity: 1;
     transform: none;
-    transition:
-      opacity 0.7s ease 0.12s,
-      transform 0.8s cubic-bezier(0.16, 1, 0.3, 1) 0.12s;
+    transition: opacity 0.7s ease 0.12s,
+    transform 0.8s cubic-bezier(0.16, 1, 0.3, 1) 0.12s;
   }
 
   .hero__title-row {
     opacity: 1;
     transform: none;
-    transition:
-      opacity 0.55s ease 0.14s,
-      transform 0.65s cubic-bezier(0.16, 1, 0.3, 1) 0.14s;
+    transition: opacity 0.55s ease 0.14s,
+    transform 0.65s cubic-bezier(0.16, 1, 0.3, 1) 0.14s;
   }
 
   .hero__meta {
     opacity: 1;
     transform: none;
-    transition:
-      opacity 0.5s ease 0.22s,
-      transform 0.6s cubic-bezier(0.16, 1, 0.3, 1) 0.22s;
+    transition: opacity 0.5s ease 0.22s,
+    transform 0.6s cubic-bezier(0.16, 1, 0.3, 1) 0.22s;
   }
 }
 
@@ -526,6 +523,7 @@ onBeforeUnmount(clearTimer)
   height: 100%;
 
   // 海报背后错位的钴蓝色块
+
   &::before {
     position: absolute;
     top: -12px;
@@ -586,14 +584,10 @@ onBeforeUnmount(clearTimer)
   filter: drop-shadow(0 10px 16px rgb(18 19 22 / 20%));
   opacity: 0;
   transform: translateY(14px) rotate(-4deg);
-  transition:
-    opacity 0.3s ease,
-    transform 0.35s ease;
-  mask:
-    radial-gradient(circle 7px at calc(100% - 44px) 0, transparent 6px, #000 6.8px) top / 100% 51%
-      no-repeat,
-    radial-gradient(circle 7px at calc(100% - 44px) 100%, transparent 6px, #000 6.8px) bottom / 100%
-      51% no-repeat;
+  transition: opacity 0.3s ease,
+  transform 0.35s ease;
+  mask: radial-gradient(circle 7px at calc(100% - 44px) 0, transparent 6px, #000 6.8px) top / 100% 51% no-repeat,
+  radial-gradient(circle 7px at calc(100% - 44px) 100%, transparent 6px, #000 6.8px) bottom / 100% 51% no-repeat;
 
   b {
     font-family: var(--tk-font-num);
@@ -640,9 +634,8 @@ onBeforeUnmount(clearTimer)
 .hero__slide.is-active .hero__ticket {
   opacity: 1;
   transform: rotate(-2deg);
-  transition:
-    opacity 0.35s ease 0.26s,
-    transform 0.7s cubic-bezier(0.16, 1, 0.3, 1) 0.26s;
+  transition: opacity 0.35s ease 0.26s,
+  transform 0.7s cubic-bezier(0.16, 1, 0.3, 1) 0.26s;
 }
 
 .hero__slide.is-active .hero__figure:hover .hero__ticket {
@@ -707,7 +700,7 @@ onBeforeUnmount(clearTimer)
   }
 
   &.is-active i {
-    animation: tabFill 4500ms linear forwards;
+    animation: tabFill 4000ms linear forwards;
   }
 }
 

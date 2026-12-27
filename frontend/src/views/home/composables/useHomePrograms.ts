@@ -1,9 +1,9 @@
-import { computed, ref, watch } from 'vue'
-import type { ComputedRef, Ref } from 'vue'
+import type {ComputedRef, Ref} from 'vue'
+import {computed, ref, watch} from 'vue'
 
-import { searchPrograms } from '@/api/program'
-import type { ProgramSummaryItem, SearchProgramsReq } from '@/api/types/program'
-import { NATIONWIDE, useCityStore } from '@/stores/city'
+import {searchPrograms} from '@/api/program'
+import type {ProgramSummaryItem, SearchProgramsReq} from '@/api/types/program'
+import {NATIONWIDE, useCityStore} from '@/stores/city'
 
 /** 单页拉取条数 */
 const PAGE_SIZE = 50
@@ -66,9 +66,14 @@ export function useHomePrograms(): {
 
   const hasMore: ComputedRef<boolean> = computed(() => programs.value.length < total.value)
 
-  /** 按当前城市构造检索 body，全国口径不携带 city */
+  /** 按当前城市构造检索 body，全国口径不携带 city；排序交由服务端在分页前执行，保证跨页严格升序 */
   function buildRequest(pageNumber: number): SearchProgramsReq {
-    const body: SearchProgramsReq = { page: pageNumber, pageSize: PAGE_SIZE }
+    const body: SearchProgramsReq = {
+      page: pageNumber,
+      pageSize: PAGE_SIZE,
+      sort: 'time',
+      sortDir: 'asc',
+    }
     if (cityStore.city !== NATIONWIDE) {
       body.city = cityStore.city
     }
@@ -136,7 +141,7 @@ export function useHomePrograms(): {
     [...programs.value]
       .filter((item) => item.showTime)
       .sort((left, right) => left.showTime.localeCompare(right.showTime))
-      .slice(0, 3),
+      .slice(0, 5),
   )
 
   const saleItems: ComputedRef<ProgramSummaryItem[]> = computed(() => {

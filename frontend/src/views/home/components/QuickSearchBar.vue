@@ -1,5 +1,5 @@
-<script setup lang="ts">
-import { ref } from 'vue'
+<script lang="ts" setup>
+import {ref} from 'vue'
 
 /** 快捷检索提交给父级的检索条件 */
 interface QuickSearchPayload {
@@ -19,30 +19,30 @@ function clearKeyword(): void {
 
 // 表单提交统一承接按钮点击与输入框回车，保证两种触发方式生成相同的 payload
 function submitSearch(): void {
-  emit('search', { keyword: keyword.value.trim() })
+  emit('search', {keyword: keyword.value.trim()})
 }
 </script>
 
 <template>
   <form class="quick-search" role="search" @submit.prevent="submitSearch">
-    <svg class="quick-search__icon" viewBox="0 0 20 20" aria-hidden="true">
-      <circle cx="8.5" cy="8.5" r="5.6" />
-      <path d="m13 13 4 4" stroke-linecap="round" />
+    <svg aria-hidden="true" class="quick-search__icon" viewBox="0 0 20 20">
+      <circle cx="8.5" cy="8.5" r="5.6"/>
+      <path d="m13 13 4 4" stroke-linecap="round"/>
     </svg>
     <input
       ref="inputRef"
       v-model="keyword"
+      aria-label="搜索关键词"
       class="quick-search__input"
-      type="text"
       name="keyword"
       placeholder="搜索演出、艺人或场馆"
-      aria-label="搜索关键词"
+      type="text"
     />
     <button
       v-if="keyword"
+      aria-label="清空关键词"
       class="quick-search__clear"
       type="button"
-      aria-label="清空关键词"
       @click="clearKeyword"
     >
       ✕
@@ -51,7 +51,7 @@ function submitSearch(): void {
   </form>
 </template>
 
-<style scoped lang="scss">
+<style lang="scss" scoped>
 .quick-search {
   display: flex;
   align-items: center;
@@ -100,9 +100,8 @@ function submitSearch(): void {
   border: 0;
   border-radius: 50%;
   cursor: pointer;
-  transition:
-    background 0.16s,
-    color 0.16s;
+  transition: background 0.16s,
+  color 0.16s;
 
   &:hover {
     color: var(--tk-color-paper);
