@@ -9,7 +9,7 @@
     "preview": "vite preview",
     "build-only": "vite build",
     "type-check": "vue-tsc --build",
-    "test": "node --experimental-strip-types --test src/utils/__tests__/format.test.ts",
+    "test": "node --experimental-strip-types --test \"src/**/__tests__/*.test.ts\"",
     "lint": "run-s \"lint:*\"",
     "lint:oxlint": "oxlint .",
     "lint:eslint": "eslint . --cache",
@@ -17,6 +17,7 @@
   },
   "dependencies": {
     "@element-plus/icons-vue": "^2.3.2",
+    "animejs": "^4.5.0",
     "axios": "^1.22.0",
     "element-plus": "^2.14.9",
     "pinia": "^4.1.0",

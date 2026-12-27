@@ -1,4 +1,5 @@
-import { fileURLToPath, URL } from 'node:url'
+import { readFileSync } from 'node:fs'
+import { fileURLToPath, pathToFileURL, URL } from 'node:url'
 
 import { defineConfig, loadEnv } from 'vite'
 import vue from '@vitejs/plugin-vue'
@@ -11,6 +12,10 @@ import { ElementPlusResolver } from 'unplugin-vue-components/resolvers'
 export default defineConfig(({ mode }) => {
   // 读取当前 mode 下的环境变量，代理目标地址全部来自环境变量
   const env = loadEnv(mode, process.cwd())
+
+  // Element Plus 主题入口同时作为注入模块与组件库裸名 common/var 的统一落点
+  const elementThemePath = fileURLToPath(new URL('./src/styles/element/index.scss', import.meta.url))
+  const elementThemeUrl = pathToFileURL(elementThemePath)
 
   return {
     plugins: [
@@ -35,31 +40,52 @@ export default defineConfig(({ mode }) => {
     css: {
       preprocessorOptions: {
         scss: {
-          // 注入 Element Plus 主题变量与自定义样式
-          additionalData: '@use "@/styles/element/index.scss" as *;',
+          // 注入 Element Plus 主题变量与自定义样式；
+          // 主题入口与 var.scss 自身经主题入口转发，跳过注入以免形成自引用循环
+          additionalData: (source: string, filename: string) =>
+            /(?:theme-chalk[\\/]src[\\/]common[\\/]var|styles[\\/]element[\\/]index)\.scss$/.test(
+              filename,
+            )
+              ? source
+              : `@use "@/styles/element/index.scss" as *;\n${source}`,
+          importers: [
+            {
+              canonicalize(url: string) {
+                // Element Plus 组件样式以裸名引用 common/var；统一指向主题入口，
+                // 避免与注入的 @use 形成两个全局模块导致变量名歧义
+                if (
+                  url === '@/styles/element/index.scss' ||
+                  url === 'common/var' ||
+                  url === 'common/var.scss' ||
+                  url === '../common/var' ||
+                  url === '../common/var.scss'
+                ) {
+                  return elementThemeUrl
+                }
+                return null
+              },
+              load(canonicalUrl: URL) {
+                if (canonicalUrl.href === elementThemeUrl.href) {
+                  return { contents: readFileSync(elementThemePath, 'utf8'), syntax: 'scss' }
+                }
+                return null
+              },
+            },
+          ],
         },
       },
     },
     server: {
-      // 单入口代理：前端只请求 /api/v1，按业务路径前缀转发到各服务
+      // 允许通过预览/隧道域名访问 dev server（Vite 默认会拦截未知 Host）
+      allowedHosts: ['99eeb56145874ac095bab0dae3d96d67.hn.takin.cc'],
+      // 单入口代理：前端只请求 /api/v1，按服务级业务前缀转发到各服务；
+      // 尾斜杠键避免命中相邻服务名，服务路由均带具名子路径，不存在服务根端点
       proxy: {
-        '/api/v1/users': {
+        '/api/v1/user/': {
           target: env.VITE_USER_API,
           changeOrigin: true,
         },
-        '/api/v1/ticket-users': {
-          target: env.VITE_USER_API,
-          changeOrigin: true,
-        },
-        '/api/v1/wishlists': {
-          target: env.VITE_USER_API,
-          changeOrigin: true,
-        },
-        '/api/v1/program-types': {
-          target: env.VITE_PROGRAM_API,
-          changeOrigin: true,
-        },
-        '/api/v1/programs': {
+        '/api/v1/program/': {
           target: env.VITE_PROGRAM_API,
           changeOrigin: true,
         },
@@ -68,19 +94,15 @@ export default defineConfig(({ mode }) => {
           target: env.VITE_PROGRAM_API,
           changeOrigin: true,
         },
-        '/api/v1/orders': {
+        '/api/v1/order/': {
           target: env.VITE_ORDER_API,
           changeOrigin: true,
         },
-        '/api/v1/runs': {
-          target: env.VITE_ASSISTANT_API,
+        '/api/v1/pay/': {
+          target: env.VITE_PAY_API,
           changeOrigin: true,
         },
-        '/api/v1/conversations': {
-          target: env.VITE_ASSISTANT_API,
-          changeOrigin: true,
-        },
-        '/api/v1/preferences': {
+        '/api/v1/assistant/': {
           target: env.VITE_ASSISTANT_API,
           changeOrigin: true,
         },

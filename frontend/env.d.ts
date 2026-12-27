@@ -16,6 +16,8 @@ interface ImportMetaEnv {
   readonly VITE_PROGRAM_API: string
   // 订单服务地址
   readonly VITE_ORDER_API: string
+  // 支付服务地址
+  readonly VITE_PAY_API: string
   // 智能助手服务地址
   readonly VITE_ASSISTANT_API: string
 }
