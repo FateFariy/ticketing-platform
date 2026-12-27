@@ -1,16 +1,16 @@
-import { ref } from 'vue'
-import type { Ref } from 'vue'
+import type {Ref} from 'vue'
+import {ref} from 'vue'
 
-import { listOrders } from '@/api/order'
-import type { OrderItem } from '@/api/types/order'
+import {listOrders} from '@/api/order'
+import type {OrderItem} from '@/api/types/order'
 import {
   addTicketUser as createTicketUser,
   deleteTicketUser as removeTicketUser,
   getMe,
   listTicketUsers,
 } from '@/api/user'
-import type { AddTicketUserReq } from '@/api/types/user'
-import type { TicketUserItem, UserProfile } from '@/api/types/user'
+import type {AddTicketUserReq, TicketUserItem, UserProfile} from '@/api/types/user'
+import {useAuthStore} from '@/stores/auth'
 
 /** 最近订单固定取数条数 */
 const RECENT_ORDER_SIZE = 4
@@ -42,6 +42,7 @@ export interface UseProfile {
  * 删除购票人成功后本地移除并按当前列表长度派生计数。
  */
 export function useProfile(): UseProfile {
+  const auth = useAuthStore()
   const profile: Ref<UserProfile | null> = ref<UserProfile | null>(null)
   const profileFailed: Ref<boolean> = ref(false)
   const orders: Ref<OrderItem[]> = ref<OrderItem[]>([])
@@ -62,6 +63,7 @@ export function useProfile(): UseProfile {
       const resp = await getMe()
       if (seq !== profileSeq) return
       profile.value = resp
+      auth.setProfile(resp)
       profileFailed.value = false
     } catch {
       if (seq !== profileSeq) return
@@ -73,7 +75,7 @@ export function useProfile(): UseProfile {
   async function loadOrders(): Promise<void> {
     const seq = ++ordersSeq
     try {
-      const resp = await listOrders({ page: 1, pageSize: RECENT_ORDER_SIZE })
+      const resp = await listOrders({page: 1, pageSize: RECENT_ORDER_SIZE})
       if (seq !== ordersSeq) return
       orders.value = resp.list
       ordersFailed.value = false

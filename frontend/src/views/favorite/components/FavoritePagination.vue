@@ -1,5 +1,5 @@
-<script setup lang="ts">
-import { computed } from 'vue'
+<script lang="ts" setup>
+import {computed} from 'vue'
 
 interface Props {
   total: number
@@ -30,23 +30,23 @@ function nextPage(): void {
 </script>
 
 <template>
-  <nav v-if="props.total > 0" class="favorite-pagination" aria-label="收藏分页">
+  <nav v-if="props.total > 0" aria-label="收藏分页" class="favorite-pagination">
     <span class="favorite-pagination__info">
       共 {{ props.total }} 条 · 第 {{ props.page }}/{{ totalPages }} 页
     </span>
     <div class="favorite-pagination__actions">
       <button
-        type="button"
-        class="favorite-pagination__button"
         :disabled="atFirstPage"
+        class="favorite-pagination__button"
+        type="button"
         @click="prevPage"
       >
         上一页
       </button>
       <button
-        type="button"
-        class="favorite-pagination__button"
         :disabled="atLastPage"
+        class="favorite-pagination__button"
+        type="button"
         @click="nextPage"
       >
         下一页
@@ -55,12 +55,13 @@ function nextPage(): void {
   </nav>
 </template>
 
-<style scoped lang="scss">
+<style lang="scss" scoped>
 .favorite-pagination {
   display: flex;
   align-items: center;
   justify-content: flex-end;
   gap: var(--tk-space-5);
+  margin-top: var(--tk-space-6);
 }
 
 .favorite-pagination__info {

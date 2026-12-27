@@ -1,10 +1,10 @@
-<script setup lang="ts">
-import { ref } from 'vue'
+<script lang="ts" setup>
+import {computed, ref} from 'vue'
 
-import type { AddTicketUserReq } from '@/api/types/user'
+import type {AddTicketUserReq} from '@/api/types/user'
 
 import BaseFormDialog from './BaseFormDialog.vue'
-import { ID_TYPE_OPTIONS, isValidIdNumber } from '../utils/profileFormat'
+import {ID_TYPE_OPTIONS, isValidIdNumber} from '../utils/profileFormat'
 
 interface Props {
   modelValue: boolean
@@ -19,9 +19,15 @@ const emit = defineEmits<{
   save: [body: AddTicketUserReq]
 }>()
 
-/** 姓名与证件号码的字段级提示 */
-const nameError = ref('')
-const numberError = ref('')
+/** 前端校验提示，与服务端失败共用底部单错误框 */
+const validationError = ref('')
+const displayError = computed(() => validationError.value || props.saveError)
+
+/** 当前校验失败的字段，用于输入框错误态描边 */
+const invalidField = ref<'' | 'name' | 'number'>('')
+
+const nameInput = ref<HTMLInputElement | null>(null)
+const numberInput = ref<HTMLInputElement | null>(null)
 
 /** 表单字段，证件类型默认身份证 */
 const name = ref('')
@@ -33,65 +39,83 @@ function reset(): void {
   name.value = ''
   idType.value = 1
   idNumber.value = ''
-  nameError.value = ''
-  numberError.value = ''
+  validationError.value = ''
+  invalidField.value = ''
+}
+
+/** 输入变化即清空校验提示与错误态 */
+function clearValidation(): void {
+  validationError.value = ''
+  invalidField.value = ''
 }
 
 /** 校验必填项与号码格式，通过后把表单交给父级提交 */
 function submit(): void {
   if (props.saving) return
+  validationError.value = ''
+  invalidField.value = ''
   const trimmedName = name.value.trim()
   const trimmedNumber = idNumber.value.trim()
-  nameError.value = trimmedName === '' ? '请输入购票人真实姓名' : ''
-  numberError.value =
-    trimmedNumber === ''
-      ? '请输入证件号码'
-      : isValidIdNumber(trimmedNumber)
-        ? ''
-        : '证件号码格式不正确'
-  if (nameError.value || numberError.value) {
+  if (trimmedName === '') {
+    validationError.value = '请输入购票人真实姓名'
+    invalidField.value = 'name'
+    nameInput.value?.focus()
     return
   }
-  emit('save', { relName: trimmedName, idType: idType.value, idNumber: trimmedNumber })
+  if (trimmedNumber === '') {
+    validationError.value = '请输入证件号码'
+    invalidField.value = 'number'
+    numberInput.value?.focus()
+    return
+  }
+  if (!isValidIdNumber(trimmedNumber)) {
+    validationError.value = '证件号码格式不正确'
+    invalidField.value = 'number'
+    numberInput.value?.focus()
+    return
+  }
+  emit('save', {relName: trimmedName, idType: idType.value, idNumber: trimmedNumber})
 }
 </script>
 
 <template>
   <BaseFormDialog
+    :error="displayError"
     :model-value="props.modelValue"
-    title="新增购票人"
     :saving="props.saving"
-    :submit-error="props.saveError"
+    kicker="Attendee"
     submit-text="保存"
-    @update:model-value="emit('update:modelValue', $event)"
-    @submit="submit"
+    title="新增购票人"
     @closed="reset"
+    @submit="submit"
+    @update:model-value="emit('update:modelValue', $event)"
   >
     <div class="add-dialog">
-      <div class="add-dialog__field">
+      <div class="add-dialog__group">
         <label class="add-dialog__label" for="add-name">姓名</label>
         <input
           id="add-name"
+          ref="nameInput"
           v-model="name"
-          class="add-dialog__input"
-          type="text"
+          :class="{ 'is-error': invalidField === 'name' }"
+          class="add-dialog__field"
           placeholder="请输入购票人真实姓名"
-          @input="nameError = ''"
+          type="text"
+          @input="clearValidation"
         />
-        <p v-if="nameError" class="add-dialog__error">{{ nameError }}</p>
       </div>
 
-      <div class="add-dialog__field">
+      <div class="add-dialog__group">
         <span class="add-dialog__label">证件类型</span>
-        <div class="add-dialog__types" role="radiogroup" aria-label="证件类型">
+        <div aria-label="证件类型" class="add-dialog__types" role="radiogroup">
           <button
             v-for="option in ID_TYPE_OPTIONS"
             :key="option.value"
-            type="button"
-            class="add-dialog__type"
-            :class="{ 'is-on': idType === option.value }"
-            role="radio"
             :aria-checked="idType === option.value"
+            :class="{ 'is-on': idType === option.value }"
+            class="add-dialog__type"
+            role="radio"
+            type="button"
             @click="idType = option.value"
           >
             {{ option.label }}
@@ -99,94 +123,108 @@ function submit(): void {
         </div>
       </div>
 
-      <div class="add-dialog__field">
+      <div class="add-dialog__group">
         <label class="add-dialog__label" for="add-number">证件号码</label>
         <input
           id="add-number"
+          ref="numberInput"
           v-model="idNumber"
-          class="add-dialog__input"
-          type="text"
+          :class="{ 'is-error': invalidField === 'number' }"
+          class="add-dialog__field"
           placeholder="请输入证件号码"
-          @input="numberError = ''"
+          type="text"
+          @input="clearValidation"
         />
-        <p v-if="numberError" class="add-dialog__error">{{ numberError }}</p>
       </div>
     </div>
   </BaseFormDialog>
 </template>
 
-<style scoped lang="scss">
+<style lang="scss" scoped>
 .add-dialog {
   display: flex;
   flex-direction: column;
-  gap: var(--tk-space-5);
 }
 
-.add-dialog__field {
-  display: flex;
-  flex-direction: column;
-  gap: var(--tk-space-2);
+.add-dialog__group {
+  margin-top: 14px;
+
+  &:first-child {
+    margin-top: 16px;
+  }
 }
 
 .add-dialog__label {
+  display: block;
+  margin-bottom: 7px;
   color: var(--tk-color-text-secondary);
   font-size: var(--tk-font-xs);
-  font-weight: 500;
+  font-weight: 600;
+  letter-spacing: 0.3px;
 }
 
-.add-dialog__input {
+.add-dialog__field {
+  width: 100%;
   height: 42px;
-  padding: 0 var(--tk-space-4);
+  padding: 0 14px;
   color: var(--tk-color-text);
   font-family: inherit;
   font-size: var(--tk-font-sm);
   background: var(--tk-color-field);
-  border: 1px solid var(--tk-color-field-border);
-  border-radius: 10px;
+  border: 1px solid var(--tk-color-border);
+  border-radius: var(--tk-radius-sm);
+  outline: none;
+  transition: border-color 0.16s,
+  background 0.16s;
 
   &::placeholder {
-    color: var(--tk-color-placeholder);
+    color: var(--tk-color-text-muted);
   }
 
   &:focus {
+    background: var(--tk-color-surface-raised);
     border-color: var(--tk-color-primary);
-    outline: none;
+  }
+
+  &.is-error {
+    background: var(--tk-color-field-error-bg);
+    border-color: var(--tk-color-danger);
   }
 }
 
 .add-dialog__types {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--tk-space-2);
+  gap: 8px;
 }
 
 .add-dialog__type {
-  min-width: 96px;
-  height: 36px;
-  padding: 0 var(--tk-space-3);
+  display: inline-flex;
+  align-items: center;
+  height: 34px;
+  padding: 0 16px;
   color: var(--tk-color-text-secondary);
   font-family: inherit;
   font-size: var(--tk-font-xs);
-  background: var(--tk-color-pill-bg);
-  border: none;
-  border-radius: 18px;
+  white-space: nowrap;
+  background: var(--tk-color-surface);
+  border: 1px solid var(--tk-color-border);
+  border-radius: var(--tk-radius-sm);
   cursor: pointer;
+  transition: background 0.16s,
+  border-color 0.16s,
+  color 0.16s;
 
   &.is-on {
-    color: var(--tk-color-accent);
+    color: var(--tk-color-paper);
     font-weight: 500;
-    background: var(--tk-color-selected-soft);
+    background: var(--tk-color-ink);
+    border-color: var(--tk-color-ink);
   }
 
   &:focus-visible {
     outline: 1px solid var(--tk-color-primary);
     outline-offset: var(--tk-space-1);
   }
-}
-
-.add-dialog__error {
-  margin: 0;
-  color: var(--tk-color-danger);
-  font-size: var(--tk-font-xs);
 }
 </style>

@@ -56,7 +56,7 @@ export function idTypeLabel(idType: number): string {
 /** 证件类型可选项，供新增购票人表单使用 */
 export const ID_TYPE_OPTIONS: ReadonlyArray<{ value: number; label: string }> = Object.entries(
   ID_TYPE_LABELS,
-).map(([value, label]) => ({ value: Number(value), label }))
+).map(([value, label]) => ({value: Number(value), label}))
 
 /** 订单状态中文名，未知状态返回空串 */
 export function orderStatusLabel(status: number): string {
