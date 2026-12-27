@@ -1,9 +1,9 @@
-<script setup lang="ts">
-import { computed } from 'vue'
+<script lang="ts" setup>
+import {computed} from 'vue'
 
-import type { OrderResp } from '@/api/types/order'
+import type {OrderResp} from '@/api/types/order'
 import ImageWithFallback from '@/components/ImageWithFallback.vue'
-import { formatPrice } from '@/utils/format'
+import {formatPrice} from '@/utils/format'
 
 interface Props {
   order: OrderResp
@@ -24,19 +24,19 @@ const location = computed<string>(() => {
 </script>
 
 <template>
-  <section class="order-program">
+  <RouterLink :to="`/programs/${order.programId}`" class="order-program">
     <div class="order-program__poster">
-      <ImageWithFallback :src="order.imageUrl" :alt="order.title" fallback-icon-size="18px" />
+      <ImageWithFallback :alt="order.title" :src="order.imageUrl" fallback-icon-size="18px"/>
     </div>
     <div class="order-program__info">
       <h2 class="order-program__title">{{ order.title }}</h2>
       <p class="order-program__location">{{ location }}</p>
     </div>
     <p class="order-program__unit">¥{{ unitPrice }}<small>/ 张</small></p>
-  </section>
+  </RouterLink>
 </template>
 
-<style scoped lang="scss">
+<style lang="scss" scoped>
 .order-program {
   display: grid;
   grid-template-columns: 72px minmax(0, 1fr) auto;
@@ -44,6 +44,17 @@ const location = computed<string>(() => {
   align-items: center;
   padding-bottom: 18px;
   border-bottom: 1px solid var(--tk-color-divider);
+  cursor: pointer;
+  text-decoration: none;
+
+  &:hover .order-program__title {
+    color: var(--tk-color-primary);
+  }
+
+  &:focus-visible {
+    outline: 1px solid var(--tk-color-primary);
+    outline-offset: 4px;
+  }
 }
 
 .order-program__poster {
@@ -72,6 +83,7 @@ const location = computed<string>(() => {
   line-height: 28px;
   text-overflow: ellipsis;
   white-space: nowrap;
+  transition: color 0.16s;
 }
 
 .order-program__location {

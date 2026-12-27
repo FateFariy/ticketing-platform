@@ -1,13 +1,15 @@
-import { computed, ref, watch } from 'vue'
-import type { ComputedRef, Ref } from 'vue'
-import { useRoute } from 'vue-router'
+import type {ComputedRef, Ref} from 'vue'
+import {computed, ref, watch} from 'vue'
+import {useRoute} from 'vue-router'
 
-import { BizError } from '@/api/http'
-import { createOrder, cancelOrder, payOrder } from '@/api/order'
-import { getProgramDetail, getRemain } from '@/api/program'
-import { listTicketUsers } from '@/api/user'
-import type { ProgramCategoryItem, ShowTimeItem } from '@/api/types/program'
-import type { TicketUserItem } from '@/api/types/user'
+import {BizError} from '@/api/http'
+import {cancelOrder, createOrder, payOrder} from '@/api/order'
+import {getProgramDetail, getRemain} from '@/api/program'
+import {listTicketUsers} from '@/api/user'
+import type {ProgramCategoryItem, ShowTimeItem} from '@/api/types/program'
+import type {TicketUserItem} from '@/api/types/user'
+
+import {canConfirmOrder, CONFIRM_QUANTITY} from './orderConfirmValidation'
 
 /** 业务码：节目不存在 */
 const CODE_PROGRAM_NOT_FOUND = 3001
@@ -36,9 +38,9 @@ export interface ChannelOption {
 
 /** 渠道固定选项，顺序即展示顺序 */
 export const CHANNEL_OPTIONS: ChannelOption[] = [
-  { value: 'alipay', label: '支付宝' },
-  { value: 'wechat', label: '微信支付' },
-  { value: 'unionpay', label: '银联云闪付' },
+  {value: 'alipay', label: '支付宝'},
+  {value: 'wechat', label: '微信支付'},
+  {value: 'unionpay', label: '银联云闪付'},
 ]
 
 export interface UseOrderConfirm {
@@ -51,6 +53,8 @@ export interface UseOrderConfirm {
   venue: ComputedRef<string>
   categoryName: ComputedRef<string>
   price: ComputedRef<string>
+  /** 固定购票数量，与购票人数量一一对应 */
+  quantity: number
   limitPerUser: Ref<number>
   ticketUsers: Ref<TicketUserItem[]>
   selectedTicketUserIds: Ref<string[]>
@@ -107,12 +111,14 @@ export function useOrderConfirm(): UseOrderConfirm {
 
   const canSubmit = computed(
     () =>
-      !loading.value &&
-      !notFound.value &&
-      !failed.value &&
       !submitting.value &&
-      selectedTicketUserIds.value.length > 0 &&
-      price.value !== '',
+      canConfirmOrder({
+        quantity: CONFIRM_QUANTITY,
+        ticketUserIds: selectedTicketUserIds.value,
+        limitPerUser: limitPerUser.value,
+        remain: remainChecked.value ? remain.value : null,
+        ready: !loading.value && !notFound.value && !failed.value && price.value !== '',
+      }),
   )
 
   function queryValue(name: string): string {
@@ -236,8 +242,8 @@ export function useOrderConfirm(): UseOrderConfirm {
   }
 
   function setTicketUsers(ids: string[]): void {
-    selectedTicketUserIds.value = ids
-    if (ids.length > 0) setError('', '')
+    selectedTicketUserIds.value = [...new Set(ids)].slice(0, CONFIRM_QUANTITY)
+    if (selectedTicketUserIds.value.length > 0) setError('', '')
   }
 
   function selectChannel(value: string): void {
@@ -252,7 +258,7 @@ export function useOrderConfirm(): UseOrderConfirm {
     setStep(2, 'active')
     let payUrl = ''
     try {
-      const resp = await payOrder(currentOrderNo, { channel: channel.value })
+      const resp = await payOrder(currentOrderNo, {channel: channel.value})
       payUrl = resp.payUrl
     } catch (error) {
       setStep(2, 'failed')
@@ -275,11 +281,6 @@ export function useOrderConfirm(): UseOrderConfirm {
       await retryPay()
       return
     }
-    if (remainChecked.value && remain.value <= 0) {
-      setError('soldout', '')
-      soldoutTick.value += 1
-      return
-    }
     const programId = queryValue('programId')
     const ticketCategoryId = queryValue('ticketCategoryId')
     setError('', '')
@@ -294,7 +295,7 @@ export function useOrderConfirm(): UseOrderConfirm {
         ticketCategoryId,
         type: 2,
         seatIds: [],
-        count: 1,
+        count: CONFIRM_QUANTITY,
         price: price.value,
         ticketUserIds: selectedTicketUserIds.value.slice(),
       })
@@ -359,6 +360,7 @@ export function useOrderConfirm(): UseOrderConfirm {
     venue,
     categoryName,
     price,
+    quantity: CONFIRM_QUANTITY,
     limitPerUser,
     ticketUsers,
     selectedTicketUserIds,

@@ -1,11 +1,11 @@
-<script setup lang="ts">
-import { Check, Close, WarningFilled } from '@element-plus/icons-vue'
-import { computed, onUnmounted, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+<script lang="ts" setup>
+import {Check, Close, WarningFilled} from '@element-plus/icons-vue'
+import {computed, onUnmounted, ref, watch} from 'vue'
+import {useRouter} from 'vue-router'
 
 import ImageWithFallback from '@/components/ImageWithFallback.vue'
-import { formatPrice, formatPriceInteger, formatShowTime } from '@/utils/format'
-import { CHANNEL_OPTIONS, useOrderConfirm, type StepState } from './composables/useOrderConfirm'
+import {formatPrice, formatPriceInteger, formatShowTime} from '@/utils/format'
+import {CHANNEL_OPTIONS, type StepState, useOrderConfirm} from './composables/useOrderConfirm'
 
 const router = useRouter()
 const {
@@ -18,6 +18,7 @@ const {
   venue,
   categoryName,
   price,
+  quantity,
   limitPerUser,
   ticketUsers,
   selectedTicketUserIds,
@@ -117,10 +118,8 @@ function goProfile(): void {
   void router.push('/profile')
 }
 
-function onTicketUsersChange(value: unknown): void {
-  if (Array.isArray(value)) {
-    setTicketUsers(value.filter((item): item is string => typeof item === 'string'))
-  }
+function onTicketUserChange(value: unknown): void {
+  setTicketUsers(typeof value === 'string' ? [value] : [])
 }
 
 function onChannelChange(value: unknown): void {
@@ -137,15 +136,15 @@ void load()
     <el-result
       v-else-if="notFound"
       icon="warning"
-      title="购票信息不存在"
       sub-title="节目或票档已不可用，请返回演出详情重新选择"
+      title="购票信息不存在"
     >
       <template #extra>
         <el-button type="primary" @click="goBack">返回演出详情</el-button>
       </template>
     </el-result>
 
-    <el-result v-else-if="failed" icon="error" title="信息加载失败" sub-title="请稍后重试">
+    <el-result v-else-if="failed" icon="error" sub-title="请稍后重试" title="信息加载失败">
       <template #extra>
         <el-button type="primary" @click="retry">重试</el-button>
       </template>
@@ -153,18 +152,18 @@ void load()
 
     <template v-else>
       <div class="order-confirm__heading">
-        <button type="button" class="order-confirm__back" aria-label="返回演出详情" @click="goBack">
+        <button aria-label="返回演出详情" class="order-confirm__back" type="button" @click="goBack">
           <svg
-            viewBox="0 0 24 24"
+            aria-hidden="true"
             fill="none"
             stroke="currentColor"
-            stroke-width="2"
             stroke-linecap="round"
             stroke-linejoin="round"
-            aria-hidden="true"
+            stroke-width="2"
+            viewBox="0 0 24 24"
           >
-            <path d="M19 12H5" />
-            <path d="m12 19-7-7 7-7" />
+            <path d="M19 12H5"/>
+            <path d="m12 19-7-7 7-7"/>
           </svg>
         </button>
         <div class="order-confirm__heading-text">
@@ -174,10 +173,10 @@ void load()
       </div>
 
       <div class="order-confirm__columns">
-        <section class="order-confirm__card" aria-label="订单信息">
+        <section aria-label="订单信息" class="order-confirm__card">
           <div class="order-confirm__program">
             <div class="order-confirm__poster">
-              <ImageWithFallback :src="imageUrl" fallback-icon-size="18px" />
+              <ImageWithFallback :src="imageUrl" fallback-icon-size="18px"/>
             </div>
             <div class="order-confirm__program-info">
               <p class="order-confirm__program-title">{{ title }}</p>
@@ -202,9 +201,9 @@ void load()
             <span class="order-confirm__label">购买数量</span>
             <div class="order-confirm__quantity">
               <div class="order-confirm__stepper">
-                <el-button disabled aria-label="减少数量">−</el-button>
-                <span class="order-confirm__stepper-value">1</span>
-                <el-button disabled aria-label="增加数量">+</el-button>
+                <el-button aria-label="减少数量" disabled>−</el-button>
+                <span class="order-confirm__stepper-value">{{ quantity }}</span>
+                <el-button aria-label="增加数量" disabled>+</el-button>
               </div>
               <span v-if="limitPerUser > 0" class="order-confirm__limit">
                 每位用户限购 {{ limitPerUser }} 张
@@ -217,21 +216,22 @@ void load()
           <div class="order-confirm__kv">
             <span class="order-confirm__label">购票人</span>
             <div class="order-confirm__picks">
-              <el-checkbox-group
-                :model-value="selectedTicketUserIds"
+              <el-radio-group
+                :model-value="selectedTicketUserIds[0] ?? ''"
+                aria-label="购票人"
                 class="order-confirm__ticket-users"
-                @change="onTicketUsersChange"
+                @change="onTicketUserChange"
               >
-                <el-checkbox
+                <el-radio
                   v-for="item in ticketUsers"
                   :key="item.id"
                   :value="item.id"
                   class="order-confirm__pick"
                 >
                   {{ item.relName }}
-                </el-checkbox>
-              </el-checkbox-group>
-              <el-button link class="order-confirm__add-user" @click="goProfile">
+                </el-radio>
+              </el-radio-group>
+              <el-button class="order-confirm__add-user" link @click="goProfile">
                 + 添加购票人
               </el-button>
               <p v-if="ticketUsers.length === 0" class="order-confirm__hint">暂无可用购票人</p>
@@ -261,13 +261,13 @@ void load()
           </div>
         </section>
 
-        <aside class="order-confirm__card order-confirm__summary" aria-label="金额明细">
+        <aside aria-label="金额明细" class="order-confirm__card order-confirm__summary">
           <div class="order-confirm__sum-head">
             <h2 class="order-confirm__summary-title">金额明细</h2>
             <span class="order-confirm__summary-en">SUMMARY</span>
           </div>
           <div class="order-confirm__sum-row">
-            <span>票价 × 1</span>
+            <span>票价 × {{ quantity }}</span>
             <span class="order-confirm__sum-money">¥{{ formatPrice(price) }}</span>
           </div>
           <div class="order-confirm__sum-row">
@@ -284,18 +284,18 @@ void load()
             <span class="order-confirm__payable">¥{{ formatPriceInteger(price) }}</span>
           </div>
 
-          <div v-if="flowVisible" class="order-confirm__flow" aria-label="提交进度">
+          <div v-if="flowVisible" aria-label="提交进度" class="order-confirm__flow">
             <ol class="order-confirm__flow-steps">
               <li
                 v-for="(label, index) in STEP_LABELS"
                 :key="label"
-                class="order-confirm__flow-step"
                 :class="flowStepClass(steps[index])"
+                class="order-confirm__flow-step"
               >
-                <span class="order-confirm__flow-badge" aria-hidden="true">
+                <span aria-hidden="true" class="order-confirm__flow-badge">
                   <span v-if="steps[index] === 'active'" class="order-confirm__flow-spin"></span>
-                  <el-icon v-else-if="steps[index] === 'done'"><Check /></el-icon>
-                  <el-icon v-else-if="steps[index] === 'failed'"><Close /></el-icon>
+                  <el-icon v-else-if="steps[index] === 'done'"><Check/></el-icon>
+                  <el-icon v-else-if="steps[index] === 'failed'"><Close/></el-icon>
                   <span v-else>{{ index + 1 }}</span>
                 </span>
                 <span class="order-confirm__flow-label">{{ label }}</span>
@@ -307,9 +307,9 @@ void load()
           </div>
 
           <el-button
+            :disabled="!canSubmit"
             class="order-confirm__submit"
             type="primary"
-            :disabled="!canSubmit"
             @click="submit"
           >
             {{ submitLabel }}
@@ -324,23 +324,23 @@ void load()
 
       <p class="order-confirm__terms">
         提交订单即表示同意<a class="order-confirm__terms-link" href="#">《购票须知》</a>与<a
-          class="order-confirm__terms-link"
-          href="#"
-          >《退换政策》</a
-        >
+        class="order-confirm__terms-link"
+        href="#"
+      >《退换政策》</a
+      >
       </p>
     </template>
 
     <Teleport to="body">
       <div
         v-if="toastVisible"
-        class="tk-confirm-toast"
         :class="{ 'tk-confirm-toast--compact': toastKind === 'error' }"
-        role="alert"
         aria-live="assertive"
+        class="tk-confirm-toast"
+        role="alert"
       >
-        <span class="tk-confirm-toast__icon" aria-hidden="true">
-          <el-icon><WarningFilled /></el-icon>
+        <span aria-hidden="true" class="tk-confirm-toast__icon">
+          <el-icon><WarningFilled/></el-icon>
         </span>
         <div v-if="toastKind === 'soldout'" class="tk-confirm-toast__body">
           <p class="tk-confirm-toast__title">所选票档已售罄</p>
@@ -352,7 +352,7 @@ void load()
   </div>
 </template>
 
-<style scoped lang="scss">
+<style lang="scss" scoped>
 .order-confirm {
   display: flex;
   flex-direction: column;
@@ -383,10 +383,9 @@ void load()
   border-radius: 50%;
   place-items: center;
   cursor: pointer;
-  transition:
-    background 0.16s,
-    border-color 0.16s,
-    color 0.16s;
+  transition: background 0.16s,
+  border-color 0.16s,
+  color 0.16s;
 
   svg {
     width: 14px;
@@ -450,13 +449,10 @@ void load()
 }
 
 .order-confirm__card {
+  padding: 24px 24px 22px;
   background: var(--tk-color-surface);
   border: 1px solid var(--tk-color-border);
   border-radius: var(--tk-radius-sm);
-
-  :deep(.el-card__body) {
-    padding: 24px 24px 22px;
-  }
 }
 
 .order-confirm__program {
@@ -628,10 +624,9 @@ void load()
   background: var(--tk-color-surface);
   border: 1px solid var(--tk-color-border);
   border-radius: var(--tk-radius-sm);
-  transition:
-    background-color 0.16s ease,
-    border-color 0.16s ease,
-    color 0.16s ease;
+  transition: background-color 0.16s ease,
+  border-color 0.16s ease,
+  color 0.16s ease;
 
   &:hover {
     color: var(--tk-color-text);
@@ -649,7 +644,7 @@ void load()
     font-weight: 500;
   }
 
-  :deep(.el-checkbox__input) {
+  :deep(.el-radio__input) {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -657,7 +652,7 @@ void load()
     opacity: 0;
   }
 
-  :deep(.el-checkbox__label) {
+  :deep(.el-radio__label) {
     padding: 0 var(--tk-space-4);
     color: inherit;
     font-size: var(--tk-font-chip);
@@ -697,10 +692,9 @@ void load()
     border: 1px solid var(--tk-color-border);
     border-radius: var(--tk-radius-sm);
     box-shadow: none;
-    transition:
-      background-color 0.16s ease,
-      border-color 0.16s ease,
-      color 0.16s ease;
+    transition: background-color 0.16s ease,
+    border-color 0.16s ease,
+    color 0.16s ease;
   }
 
   :deep(.el-radio-button:not(:first-child) .el-radio-button__inner) {
@@ -719,12 +713,6 @@ void load()
 .order-confirm__summary {
   display: flex;
   flex-direction: column;
-
-  :deep(.el-card__body) {
-    display: flex;
-    flex: 1;
-    flex-direction: column;
-  }
 }
 
 .order-confirm__sum-head {
@@ -883,10 +871,9 @@ void load()
   background: var(--tk-color-surface);
   border: 1px solid var(--tk-color-border);
   border-radius: 999px;
-  transition:
-    background-color 180ms ease,
-    border-color 180ms ease,
-    color 180ms ease;
+  transition: background-color 180ms ease,
+  border-color 180ms ease,
+  color 180ms ease;
 
   :deep(.el-icon) {
     font-size: 12px;
@@ -945,9 +932,8 @@ void load()
   background: var(--tk-color-primary);
   border: 0;
   border-radius: var(--tk-radius-sm);
-  transition:
-    background-color 0.16s,
-    color 0.16s;
+  transition: background-color 0.16s,
+  color 0.16s;
 
   &:hover,
   &:focus {
@@ -1032,8 +1018,8 @@ void load()
   gap: 10px;
   width: 420px;
   padding: 12px 14px;
-  background: var(--tk-color-danger-toast-bg);
-  border: 1px solid var(--tk-color-danger);
+  background: var(--tk-color-toast-bg);
+  border: 1px solid var(--tk-color-toast-border);
   border-radius: var(--tk-radius-sm);
   box-shadow: var(--tk-shadow-panel);
   transform: translateX(-50%);
@@ -1052,9 +1038,9 @@ void load()
   place-items: center;
   width: 28px;
   height: 28px;
-  color: var(--tk-color-danger);
+  color: var(--tk-color-primary);
   font-size: 16px;
-  background: var(--tk-color-danger-soft);
+  background: var(--tk-color-primary-light);
   border-radius: 999px;
 }
 

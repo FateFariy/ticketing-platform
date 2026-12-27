@@ -1,8 +1,8 @@
-<script setup lang="ts">
-import { computed, onUnmounted, ref, watch } from 'vue'
+<script lang="ts" setup>
+import {computed, onUnmounted, ref, watch} from 'vue'
 
-import type { OrderResp } from '@/api/types/order'
-import { formatCountdown } from '@/utils/format'
+import type {OrderResp} from '@/api/types/order'
+import {formatCountdown} from '@/utils/format'
 
 interface Props {
   order: OrderResp
@@ -107,35 +107,33 @@ watch(
   () => {
     startTimer()
   },
-  { immediate: true },
+  {immediate: true},
 )
 
 onUnmounted(stopTimer)
 </script>
 
 <template>
-  <section class="status-card" :class="cardClass" aria-label="订单状态">
-    <div class="status-card__body">
-      <div class="status-card__title" aria-live="polite">{{ statusTitle }}</div>
-      <p v-if="isCountdownDesc" class="status-card__desc">
-        请在 <b class="status-card__countdown">{{ remaining }}</b> 内完成支付，超时订单将自动取消
-      </p>
-      <p v-else-if="statusDesc" class="status-card__desc">{{ statusDesc }}</p>
-    </div>
+  <section :class="cardClass" aria-label="订单状态" class="status-card">
+    <div aria-live="polite" class="status-card__title">{{ statusTitle }}</div>
+    <p v-if="isCountdownDesc" class="status-card__desc">
+      请在 <b class="status-card__countdown">{{ remaining }}</b> 内完成支付，超时订单将自动取消
+    </p>
+    <p v-else-if="statusDesc" class="status-card__desc">{{ statusDesc }}</p>
 
     <div v-if="showActions" class="status-card__actions">
       <template v-if="props.order.status === 0">
-        <button v-if="canPay" type="button" class="status-card__pay" @click="emit('pay')">
+        <button v-if="canPay" class="status-card__pay" type="button" @click="emit('pay')">
           去支付
         </button>
-        <button v-if="canPay" type="button" class="status-card__ghost" @click="emit('cancel')">
+        <button v-if="canPay" class="status-card__ghost" type="button" @click="emit('cancel')">
           取消订单
         </button>
       </template>
       <button
         v-else-if="props.order.status === 1"
-        type="button"
         class="status-card__ghost"
+        type="button"
         @click="emit('refund')"
       >
         申请退款
@@ -144,7 +142,7 @@ onUnmounted(stopTimer)
   </section>
 </template>
 
-<style scoped lang="scss">
+<style lang="scss" scoped>
 .status-card {
   display: flex;
   gap: var(--tk-space-5);
@@ -154,9 +152,8 @@ onUnmounted(stopTimer)
   background: var(--tk-color-surface);
   border: 1px solid var(--tk-color-border);
   border-radius: var(--tk-radius-sm);
-  transition:
-    background 0.24s,
-    border-color 0.24s;
+  transition: background 0.24s,
+  border-color 0.24s;
 
   &.is-warn {
     background: var(--tk-color-warn-bg);
@@ -204,14 +201,8 @@ onUnmounted(stopTimer)
   }
 }
 
-.status-card__body {
-  display: flex;
-  flex-direction: column;
-  gap: var(--tk-space-2);
-  min-width: 0;
-}
-
 .status-card__title {
+  flex: none;
   color: var(--tk-color-text);
   font-family: var(--tk-font-serif);
   font-size: var(--tk-font-status);
@@ -222,6 +213,7 @@ onUnmounted(stopTimer)
 }
 
 .status-card__desc {
+  min-width: 0;
   margin: 0;
   color: var(--tk-color-text-secondary);
   font-size: var(--tk-font-chip);
@@ -255,10 +247,9 @@ onUnmounted(stopTimer)
   font-size: var(--tk-font-sm);
   border-radius: var(--tk-radius-sm);
   cursor: pointer;
-  transition:
-    background 0.16s,
-    border-color 0.16s,
-    color 0.16s;
+  transition: background 0.16s,
+  border-color 0.16s,
+  color 0.16s;
 }
 
 .status-card__pay {
@@ -292,11 +283,15 @@ onUnmounted(stopTimer)
   outline-offset: 2px;
 }
 
-@media (max-width: 768px) {
+@media (max-width: 900px) {
   .status-card {
     flex-wrap: wrap;
     gap: var(--tk-space-4);
     padding: var(--tk-space-4) var(--tk-space-5);
+  }
+
+  .status-card__desc {
+    flex: 1 1 0;
   }
 
   .status-card__actions {

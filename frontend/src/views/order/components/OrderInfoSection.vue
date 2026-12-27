@@ -1,8 +1,8 @@
-<script setup lang="ts">
-import { computed } from 'vue'
+<script lang="ts" setup>
+import {computed} from 'vue'
 
-import type { OrderResp } from '@/api/types/order'
-import { formatShowTime } from '@/utils/format'
+import type {OrderResp} from '@/api/types/order'
+import {formatShowTime} from '@/utils/format'
 
 interface Props {
   order: OrderResp
@@ -65,7 +65,7 @@ const payChannelLabel = computed<string>(() => {
   </section>
 </template>
 
-<style scoped lang="scss">
+<style lang="scss" scoped>
 .order-info {
   padding-top: 18px;
 }

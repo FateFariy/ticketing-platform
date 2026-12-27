@@ -40,6 +40,14 @@ export interface OrderItem {
   title: string
   /** 节目海报地址 */
   imageUrl: string
+  /** 城市，未命中为空串 */
+  city: string
+  /** 场馆，未命中为空串 */
+  venue: string
+  /** 票档名称，未命中为空串 */
+  categoryName: string
+  /** 票数 */
+  ticketCount: number
 }
 
 /** 订单列表响应 */
@@ -56,11 +64,15 @@ export interface OrderTicketItem {
   colNo: number
   price: string
   ticketCategoryId: string
+  /** 票档名称，未命中为空串 */
+  categoryName: string
 }
 
 /** 订单详情响应 */
 export interface OrderResp {
   orderNo: string
+  /** 所属节目 ID，十进制字符串 */
+  programId: string
   status: number
   orderPrice: string
   createdAt: string

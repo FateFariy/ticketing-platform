@@ -1,6 +1,6 @@
-<script setup lang="ts">
-import type { OrderResp } from '@/api/types/order'
-import { formatPrice, formatSeatNo } from '@/utils/format'
+<script lang="ts" setup>
+import type {OrderResp} from '@/api/types/order'
+import {formatPrice, formatSeatNo} from '@/utils/format'
 
 interface Props {
   order: OrderResp
@@ -22,7 +22,7 @@ const PLACEHOLDER = '—'
         </div>
         <div class="order-tickets__cell">
           <small>票档</small>
-          <b class="is-sub">{{ PLACEHOLDER }}</b>
+          <b class="is-sub">{{ ticket.categoryName || PLACEHOLDER }}</b>
         </div>
         <div class="order-tickets__cell">
           <small>单价</small>
@@ -48,13 +48,13 @@ const PLACEHOLDER = '—'
     <div class="order-tickets__total">
       <span class="order-tickets__count">共 {{ props.order.tickets.length }} 张</span>
       <span class="order-tickets__sum"
-        ><em>合计</em>¥{{ formatPrice(props.order.orderPrice) }}</span
+      ><em>合计</em>¥{{ formatPrice(props.order.orderPrice) }}</span
       >
     </div>
   </section>
 </template>
 
-<style scoped lang="scss">
+<style lang="scss" scoped>
 .order-tickets {
   margin-top: 18px;
   padding-top: 18px;

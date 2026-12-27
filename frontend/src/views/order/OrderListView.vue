@@ -1,11 +1,11 @@
-<script setup lang="ts">
-import { onMounted } from 'vue'
-import { useRouter } from 'vue-router'
+<script lang="ts" setup>
+import {onMounted} from 'vue'
+import {useRouter} from 'vue-router'
 
 import OrderPagination from './components/OrderPagination.vue'
 import OrderStatusTabs from './components/OrderStatusTabs.vue'
 import OrderTable from './components/OrderTable.vue'
-import { useMeOrders } from './composables/useMeOrders'
+import {useMeOrders} from './composables/useMeOrders'
 
 const router = useRouter()
 
@@ -46,26 +46,26 @@ function goDetail(orderNo: string): void {
       <div class="order-list__kicker">My Account</div>
     </div>
 
-    <OrderStatusTabs :status="status" @change="selectStatus" />
+    <OrderStatusTabs :status="status" @change="selectStatus"/>
 
     <div v-if="failed" class="order-list__state">
       <p class="order-list__state-text">{{ failedMessage }}</p>
-      <button type="button" class="order-list__action" @click="retry">重试</button>
+      <button class="order-list__action" type="button" @click="retry">重试</button>
     </div>
 
     <template v-else>
       <p v-if="actionError" class="order-list__action-error">{{ actionError }}</p>
-      <section class="order-list__card" aria-label="订单列表">
+      <section aria-label="订单列表" class="order-list__card">
         <template v-if="orders.length > 0">
           <OrderTable
             :orders="orders"
-            @pay="goPay"
-            @open="goDetail"
             @cancel="cancel"
+            @open="goDetail"
+            @pay="goPay"
             @refund="refund"
           />
-          <div class="order-list__hairline" aria-hidden="true"></div>
-          <OrderPagination :total="total" :page="page" :page-size="pageSize" @change="goToPage" />
+          <div aria-hidden="true" class="order-list__hairline"></div>
+          <OrderPagination :page="page" :page-size="pageSize" :total="total" @change="goToPage"/>
         </template>
         <div v-else class="order-list__empty">
           <b>该状态下暂无订单</b>
@@ -76,7 +76,7 @@ function goDetail(orderNo: string): void {
   </section>
 </template>
 
-<style scoped lang="scss">
+<style lang="scss" scoped>
 .order-list {
   display: flex;
   flex-direction: column;

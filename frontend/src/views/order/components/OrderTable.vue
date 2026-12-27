@@ -1,10 +1,10 @@
-<script setup lang="ts">
-import { ref } from 'vue'
+<script lang="ts" setup>
+import {ref} from 'vue'
 
-import type { OrderItem } from '@/api/types/order'
+import type {OrderItem} from '@/api/types/order'
 import ImageWithFallback from '@/components/ImageWithFallback.vue'
-import { useStaggerReveal } from '@/composables/useStaggerReveal'
-import { formatPrice } from '@/utils/format'
+import {useStaggerReveal} from '@/composables/useStaggerReveal'
+import {formatPrice} from '@/utils/format'
 
 interface Props {
   orders: OrderItem[]
@@ -79,16 +79,18 @@ function amountLabel(status: number): string {
       @click="emit('open', item.orderNo)"
     >
       <div class="order-table__poster">
-        <ImageWithFallback :src="item.imageUrl" :alt="item.title" fallback-icon-size="18px" />
+        <ImageWithFallback :alt="item.title" :src="item.imageUrl" fallback-icon-size="18px"/>
       </div>
 
       <div class="order-table__info">
         <h3 class="order-table__title">{{ item.title }}</h3>
-        <p class="order-table__where">{{ PLACEHOLDER }} · {{ PLACEHOLDER }}</p>
+        <p class="order-table__where">
+          {{ item.city || PLACEHOLDER }} · {{ item.venue || PLACEHOLDER }}
+        </p>
         <div class="order-table__foot">
           <div class="order-table__chips">
-            <span class="order-table__chip">票档 {{ PLACEHOLDER }}</span>
-            <span class="order-table__chip">{{ PLACEHOLDER }} 张</span>
+            <span class="order-table__chip">{{ item.categoryName || PLACEHOLDER }}</span>
+            <span class="order-table__chip">{{ item.ticketCount }} 张</span>
           </div>
           <span class="order-table__meta">下单 {{ item.createdAt }}</span>
         </div>
@@ -102,8 +104,8 @@ function amountLabel(status: number): string {
       <div class="order-table__status">
         <span
           v-if="statusLabel(item.status)"
-          class="order-table__badge"
           :class="statusClass(item.status)"
+          class="order-table__badge"
         >
           {{ statusLabel(item.status) }}
         </span>
@@ -112,15 +114,15 @@ function amountLabel(status: number): string {
       <div class="order-table__actions">
         <template v-if="item.status === 0">
           <button
-            type="button"
             class="order-table__action is-primary"
+            type="button"
             @click.stop="emit('pay', item.orderNo)"
           >
             去支付
           </button>
           <button
-            type="button"
             class="order-table__action is-ghost"
+            type="button"
             @click.stop="emit('cancel', item.orderNo)"
           >
             取消
@@ -128,8 +130,8 @@ function amountLabel(status: number): string {
         </template>
         <button
           v-else-if="item.status === 1"
-          type="button"
           class="order-table__action is-ghost"
+          type="button"
           @click.stop="emit('refund', item.orderNo)"
         >
           退款
@@ -139,7 +141,7 @@ function amountLabel(status: number): string {
   </div>
 </template>
 
-<style scoped lang="scss">
+<style lang="scss" scoped>
 .order-table {
   display: flex;
   flex-direction: column;
@@ -321,10 +323,9 @@ function amountLabel(status: number): string {
   border: 1px solid transparent;
   border-radius: var(--tk-radius-sm);
   cursor: pointer;
-  transition:
-    background 0.16s,
-    border-color 0.16s,
-    color 0.16s;
+  transition: background 0.16s,
+  border-color 0.16s,
+  color 0.16s;
 
   &.is-primary {
     color: var(--tk-color-on-primary);

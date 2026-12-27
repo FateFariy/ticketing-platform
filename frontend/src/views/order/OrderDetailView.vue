@@ -1,12 +1,12 @@
-<script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+<script lang="ts" setup>
+import {computed, onMounted, ref} from 'vue'
+import {useRoute, useRouter} from 'vue-router'
 
 import OrderInfoSection from './components/OrderInfoSection.vue'
 import OrderProgramCard from './components/OrderProgramCard.vue'
 import OrderStatusBanner from './components/OrderStatusBanner.vue'
 import OrderTicketSection from './components/OrderTicketSection.vue'
-import { useOrderDetail } from './composables/useOrderDetail'
+import {useOrderDetail} from './composables/useOrderDetail'
 
 type ConfirmKind = 'cancel' | 'refund'
 
@@ -100,18 +100,18 @@ async function confirmAction(): Promise<void> {
 <template>
   <section class="order-detail">
     <div class="order-detail__head">
-      <button type="button" class="order-detail__back" aria-label="返回订单列表" @click="goBack">
+      <button aria-label="返回订单列表" class="order-detail__back" type="button" @click="goBack">
         <svg
-          viewBox="0 0 24 24"
+          aria-hidden="true"
           fill="none"
           stroke="currentColor"
-          stroke-width="2"
           stroke-linecap="round"
           stroke-linejoin="round"
-          aria-hidden="true"
+          stroke-width="2"
+          viewBox="0 0 24 24"
         >
-          <path d="M19 12H5" />
-          <path d="m12 19-7-7 7-7" />
+          <path d="M19 12H5"/>
+          <path d="m12 19-7-7 7-7"/>
         </svg>
       </button>
       <div class="order-detail__heading">
@@ -123,40 +123,40 @@ async function confirmAction(): Promise<void> {
     <section v-if="notFound" class="order-detail__missing">
       <b>订单不存在或无权查看</b>
       <p>请确认订单号是否正确，或返回订单列表重新选择。</p>
-      <button type="button" class="order-detail__missing-btn" @click="goBack">返回我的订单</button>
+      <button class="order-detail__missing-btn" type="button" @click="goBack">返回我的订单</button>
     </section>
 
     <div v-else-if="failed" class="order-detail__state">
       <p class="order-detail__state-text">{{ failedMessage }}</p>
-      <button type="button" class="order-detail__action" @click="retry">重试</button>
+      <button class="order-detail__action" type="button" @click="retry">重试</button>
     </div>
 
     <template v-else-if="order">
       <p v-if="actionError" class="order-detail__action-error">{{ actionError }}</p>
       <OrderStatusBanner
-        class="order-detail__status"
-        :order="order"
         :confirming="payConfirming"
+        :order="order"
         :timed-out="payCheckTimedOut"
-        @pay="goPay"
+        class="order-detail__status"
         @cancel="openConfirm('cancel')"
+        @pay="goPay"
         @refund="openConfirm('refund')"
       />
-      <section class="order-detail__panel" aria-label="订单与座位明细">
-        <OrderProgramCard :order="order" />
-        <OrderInfoSection :order="order" />
-        <OrderTicketSection :order="order" />
+      <section aria-label="订单与座位明细" class="order-detail__panel">
+        <OrderProgramCard :order="order"/>
+        <OrderInfoSection :order="order"/>
+        <OrderTicketSection :order="order"/>
       </section>
     </template>
 
     <el-dialog
       v-model="confirmVisible"
-      class="order-confirm-dialog"
-      width="440px"
-      align-center
-      :show-close="false"
       :close-on-click-modal="!confirmSubmitting"
       :close-on-press-escape="!confirmSubmitting"
+      :show-close="false"
+      align-center
+      class="order-confirm-dialog"
+      width="440px"
     >
       <template #header>
         <h2 class="order-confirm-dialog__title">{{ confirmConfig.title }}</h2>
@@ -165,16 +165,16 @@ async function confirmAction(): Promise<void> {
       <template #footer>
         <div class="order-confirm-dialog__foot">
           <el-button
-            class="order-confirm-dialog__ghost"
             :disabled="confirmSubmitting"
+            class="order-confirm-dialog__ghost"
             @click="confirmVisible = false"
           >
             {{ confirmConfig.cancelText }}
           </el-button>
           <el-button
+            :loading="confirmSubmitting"
             class="order-confirm-dialog__danger"
             type="danger"
-            :loading="confirmSubmitting"
             @click="confirmAction"
           >
             {{ confirmConfig.okText }}
@@ -185,7 +185,7 @@ async function confirmAction(): Promise<void> {
   </section>
 </template>
 
-<style scoped lang="scss">
+<style lang="scss" scoped>
 .order-detail {
   display: flex;
   flex-direction: column;
@@ -209,10 +209,9 @@ async function confirmAction(): Promise<void> {
   border-radius: 50%;
   place-items: center;
   cursor: pointer;
-  transition:
-    background 0.16s,
-    border-color 0.16s,
-    color 0.16s;
+  transition: background 0.16s,
+  border-color 0.16s,
+  color 0.16s;
 
   svg {
     width: 14px;
@@ -318,10 +317,9 @@ async function confirmAction(): Promise<void> {
   border: 1px solid var(--tk-color-border);
   border-radius: var(--tk-radius-sm);
   cursor: pointer;
-  transition:
-    background 0.16s,
-    border-color 0.16s,
-    color 0.16s;
+  transition: background 0.16s,
+  border-color 0.16s,
+  color 0.16s;
 
   &:hover {
     color: var(--tk-color-text);

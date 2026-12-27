@@ -1,4 +1,4 @@
-<script setup lang="ts">
+<script lang="ts" setup>
 interface StatusTab {
   label: string
   value: number
@@ -14,23 +14,23 @@ const emit = defineEmits<{ change: [status: number] }>()
 
 /** 状态页签与请求状态的映射，默认「全部」 */
 const TABS: StatusTab[] = [
-  { label: '全部', value: -1 },
-  { label: '待支付', value: 0 },
-  { label: '已支付', value: 1 },
-  { label: '已取消', value: 2 },
-  { label: '已退款', value: 3 },
+  {label: '全部', value: -1},
+  {label: '待支付', value: 0},
+  {label: '已支付', value: 1},
+  {label: '已取消', value: 2},
+  {label: '已退款', value: 3},
 ]
 </script>
 
 <template>
-  <nav class="order-status-tabs" aria-label="订单状态">
+  <nav aria-label="订单状态" class="order-status-tabs">
     <button
       v-for="tab in TABS"
       :key="tab.value"
-      type="button"
-      class="order-status-tabs__tab"
-      :class="{ 'is-active': props.status === tab.value }"
       :aria-current="props.status === tab.value ? 'true' : undefined"
+      :class="{ 'is-active': props.status === tab.value }"
+      class="order-status-tabs__tab"
+      type="button"
       @click="emit('change', tab.value)"
     >
       <span>{{ tab.label }}</span>
@@ -38,7 +38,7 @@ const TABS: StatusTab[] = [
   </nav>
 </template>
 
-<style scoped lang="scss">
+<style lang="scss" scoped>
 .order-status-tabs {
   display: flex;
   flex-wrap: wrap;
@@ -59,9 +59,8 @@ const TABS: StatusTab[] = [
   border-radius: var(--tk-radius-sm);
   cursor: pointer;
   white-space: nowrap;
-  transition:
-    color 0.14s,
-    background 0.14s;
+  transition: color 0.14s,
+  background 0.14s;
 
   &:hover {
     color: var(--tk-color-text);

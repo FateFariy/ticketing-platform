@@ -1,9 +1,9 @@
-import { onUnmounted, ref, watch } from 'vue'
-import type { Ref } from 'vue'
+import type {Ref} from 'vue'
+import {onUnmounted, ref, watch} from 'vue'
 
-import { BizError } from '@/api/http'
-import { cancelOrder, getOrder, refundOrder } from '@/api/order'
-import type { OrderResp } from '@/api/types/order'
+import {BizError} from '@/api/http'
+import {cancelOrder, getOrder, refundOrder} from '@/api/order'
+import type {OrderResp} from '@/api/types/order'
 
 /** 业务码：订单不存在或不属于当前用户 */
 const CODE_ORDER_NOT_FOUND = 4001

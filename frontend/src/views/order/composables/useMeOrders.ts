@@ -1,8 +1,8 @@
-import { ref } from 'vue'
-import type { Ref } from 'vue'
+import type {Ref} from 'vue'
+import {ref} from 'vue'
 
-import { cancelOrder, listOrders, refundOrder } from '@/api/order'
-import type { ListOrdersReq, OrderItem } from '@/api/types/order'
+import {cancelOrder, listOrders, refundOrder} from '@/api/order'
+import type {ListOrdersReq, OrderItem} from '@/api/types/order'
 
 /** 每页固定条数 */
 const PAGE_SIZE = 20
@@ -47,7 +47,7 @@ export function useMeOrders(): UseMeOrders {
   /** 按当前状态与页码拉取订单；刷新失败时可选择保留列表并只置行内提示 */
   async function loadOrders(keepListOnFailure = false): Promise<void> {
     const seq = ++requestSeq
-    const query: ListOrdersReq = { status: status.value, page: page.value, pageSize: PAGE_SIZE }
+    const query: ListOrdersReq = {status: status.value, page: page.value, pageSize: PAGE_SIZE}
     try {
       const resp = await listOrders(query)
       if (seq !== requestSeq) {

@@ -1,5 +1,5 @@
-<script setup lang="ts">
-import { computed } from 'vue'
+<script lang="ts" setup>
+import {computed} from 'vue'
 
 interface Props {
   total: number
@@ -30,23 +30,23 @@ function nextPage(): void {
 </script>
 
 <template>
-  <nav v-if="props.total > 0" class="order-pagination" aria-label="订单分页">
+  <nav v-if="props.total > 0" aria-label="订单分页" class="order-pagination">
     <span class="order-pagination__info">
       共 {{ props.total }} 条 · 第 {{ props.page }}/{{ totalPages }} 页
     </span>
     <div class="order-pagination__actions">
       <button
-        type="button"
-        class="order-pagination__button"
         :disabled="atFirstPage"
+        class="order-pagination__button"
+        type="button"
         @click="prevPage"
       >
         上一页
       </button>
       <button
-        type="button"
-        class="order-pagination__button"
         :disabled="atLastPage"
+        class="order-pagination__button"
+        type="button"
         @click="nextPage"
       >
         下一页
@@ -55,7 +55,7 @@ function nextPage(): void {
   </nav>
 </template>
 
-<style scoped lang="scss">
+<style lang="scss" scoped>
 .order-pagination {
   display: flex;
   gap: var(--tk-space-3);
@@ -89,9 +89,8 @@ function nextPage(): void {
   border: 1px solid var(--tk-color-border);
   border-radius: var(--tk-radius-sm);
   cursor: pointer;
-  transition:
-    border-color 0.16s,
-    color 0.16s;
+  transition: border-color 0.16s,
+  color 0.16s;
 
   &:hover:not(:disabled) {
     color: var(--tk-color-text);
