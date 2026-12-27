@@ -79,6 +79,7 @@
   --tk-color-on-night-faint: rgb(255 255 255 / 50%); // 深墨底版权文案
   --tk-color-on-night-brand: rgb(255 255 255 / 60%); // 深墨底品牌英文
   --tk-color-on-night-badge: rgb(252 251 248 / 94%); // 海报卡角标底色
+  --tk-color-on-night-danger: #ffb4a8; // 深墨底错误提示文字色
   --tk-color-acid-underline: rgb(216 255 62 / 55%); // 深墨底酸橙链接下划线
   --tk-gradient-poster: linear-gradient(
     to top,
@@ -107,19 +108,33 @@
   --tk-shadow-search: 0 2px 10px rgb(18 19 22 / 5%); // 检索条投影
   --tk-shadow-search-focus: 0 2px 16px rgb(30 63 255 / 12%); // 检索框聚焦投影
 
-  // AI 助手作用域（Claude 暖色编辑层，与主站冷色纸面彼此隔离，见 DESIGN.md §3）
-  --tk-assistant-canvas: #faf9f5; // 助手画布
-  --tk-assistant-surface: #f5f0e8; // 助手卡面
-  --tk-assistant-surface-card: #efe9de; // 助手消息卡
-  --tk-assistant-accent: #cc785c; // 助手点缀
-  --tk-assistant-accent-active: #a9583e; // 助手点缀按下态
+  // AI 助手作用域（暖纸编辑层，点缀与主站同用钴蓝）
+  --tk-assistant-canvas: #faf9f5; // 助手画布（主区纸面）
+  --tk-assistant-surface: #f3eee5; // 助手暖砂纸（侧栏与内嵌底色）
+  --tk-assistant-surface-card: #efe9de; // 助手用户气泡与选中底色
+  --tk-assistant-raised: #fffdf9; // 助手抬升纸面（输入区、偏好入口、节目卡）
+  --tk-assistant-accent: #1e3fff; // 助手点缀
+  --tk-assistant-accent-active: #152fd6; // 助手点缀按下态
   --tk-assistant-on-accent: #ffffff; // 助手点缀上的反色文案
   --tk-assistant-hairline: #e6dfd8; // 助手描边
+  --tk-assistant-hairline-strong: #d2c9bd; // 助手悬停与聚焦描边
   --tk-assistant-ink: #141413; // 助手正文
+  --tk-assistant-ink-2: #4b4a45; // 助手次级正文
   --tk-assistant-muted: #6c6a64; // 助手弱化文案
   --tk-assistant-success: #5db872; // 助手成功态
+  --tk-assistant-reading-width: 760px; // 助手阅读列最大宽度
+  --tk-assistant-sidebar-width: 272px; // 助手侧栏宽度
+  --tk-assistant-card-width: 420px; // 助手横向节目卡宽度
+  --tk-assistant-card-poster-width: 104px; // 助手横向节目卡海报宽度
+  --tk-assistant-shadow-panel:
+    0 1px 2px rgb(20 19 19 / 4%), 0 14px 36px rgb(20 19 19 / 5%); // 助手主区纸面投影
+  --tk-assistant-shadow-float:
+    0 1px 2px rgb(20 19 19 / 5%), 0 10px 28px rgb(20 19 19 / 8%); // 输入区与节目卡悬停投影
+  --tk-assistant-ease-out: cubic-bezier(0.16, 1, 0.3, 1); // 助手进入缓动
+  --tk-assistant-motion-fast: 160ms; // 助手悬停与颜色过渡
+  --tk-assistant-motion-base: 240ms; // 助手状态切换与入场
 
-  // 金额数字（Stripe 等宽数字层，配合 formatPrice 两位小数，见 DESIGN.md §4）
+  // 金额数字（Stripe 等宽数字层，配合 formatPrice 两位小数）
   --tk-money-font-variant: tabular-nums;
 
   // 字体族：标题走宋体，数字走窄体，正文按系统无衬线回落
@@ -138,6 +153,7 @@
   --tk-radius-purchase-bar: 6px; // 详情页底部购买条圆角
 
   // 间距（4 的倍数）
+  --tk-control-height: 48px; // 详情页主操作与收藏按钮高度
   --tk-space-1: 4px;
   --tk-space-2: 8px;
   --tk-space-3: 12px;

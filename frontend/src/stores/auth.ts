@@ -1,7 +1,9 @@
-import { computed, ref } from 'vue'
-import { defineStore } from 'pinia'
+import {computed, ref} from 'vue'
+import {defineStore} from 'pinia'
 
-import type { LoginResp, UserProfile } from '@/api/types/user'
+import type {LoginResp, UserProfile} from '@/api/types/user'
+
+import {useAssistantStore} from './assistant'
 
 /** 登录态持久化键 */
 const STORAGE_KEY = 'ticketing.auth'
@@ -20,7 +22,7 @@ interface PersistedAuth {
 function readPersistedAuth(): PersistedAuth {
   const raw = localStorage.getItem(STORAGE_KEY)
   if (!raw) {
-    return { userId: null, name: '', avatarUrl: '', accessToken: '', refreshToken: '', profile: null }
+    return {userId: null, name: '', avatarUrl: '', accessToken: '', refreshToken: '', profile: null}
   }
   try {
     const parsed = JSON.parse(raw) as Partial<PersistedAuth>
@@ -33,7 +35,7 @@ function readPersistedAuth(): PersistedAuth {
       profile: parsed.profile ?? null,
     }
   } catch {
-    return { userId: null, name: '', avatarUrl: '', accessToken: '', refreshToken: '', profile: null }
+    return {userId: null, name: '', avatarUrl: '', accessToken: '', refreshToken: '', profile: null}
   }
 }
 
@@ -100,8 +102,9 @@ export const useAuthStore = defineStore('auth', () => {
     persist()
   }
 
-  /** 清空登录态并移除持久化 */
+  /** 清空登录态并移除持久化，同时中止助手运行并清理该用户的会话状态 */
   function logout(): void {
+    const previousUserId = userId.value
     userId.value = null
     name.value = ''
     avatarUrl.value = ''
@@ -109,7 +112,20 @@ export const useAuthStore = defineStore('auth', () => {
     refreshToken.value = ''
     profile.value = null
     localStorage.removeItem(STORAGE_KEY)
+    useAssistantStore().reset(previousUserId)
   }
 
-  return { userId, name, avatarUrl, accessToken, refreshToken, profile, isLoggedIn, login, setTokens, setProfile, logout }
+  return {
+    userId,
+    name,
+    avatarUrl,
+    accessToken,
+    refreshToken,
+    profile,
+    isLoggedIn,
+    login,
+    setTokens,
+    setProfile,
+    logout
+  }
 })

@@ -1,8 +1,8 @@
-import { createRouter, createWebHistory } from 'vue-router'
+import {createRouter, createWebHistory} from 'vue-router'
 
 import AppLayout from '@/layouts/AppLayout.vue'
-import { useAuthStore } from '@/stores/auth'
-import { open as openLoginModal } from '@/stores/loginModal'
+import {useAuthStore} from '@/stores/auth'
+import {open as openLoginModal} from '@/stores/loginModal'
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
@@ -15,63 +15,63 @@ const router = createRouter({
           path: '',
           name: 'home',
           component: () => import('@/views/home/HomeView.vue'),
-          meta: { title: '首页' },
+          meta: {title: '首页'},
         },
         {
           path: 'programs/:programId',
           name: 'program-detail',
           component: () => import('@/views/program/ProgramDetailView.vue'),
-          meta: { title: '演出详情' },
+          meta: {title: '演出详情'},
         },
         {
           path: 'search',
           name: 'search',
           component: () => import('@/views/search/SearchView.vue'),
-          meta: { title: '演出检索' },
+          meta: {title: '演出检索'},
         },
         {
           path: 'assistant',
           name: 'assistant',
           component: () => import('@/views/assistant/AssistantView.vue'),
-          meta: { title: 'AI 助手', requiresAuth: true },
+          meta: {title: 'AI 助手'},
         },
         {
           path: 'orders',
           name: 'orders',
           component: () => import('@/views/order/OrderListView.vue'),
-          meta: { title: '我的订单', requiresAuth: true, meSidebar: true },
+          meta: {title: '我的订单', requiresAuth: true, meSidebar: true},
         },
         {
           path: 'profile',
           name: 'profile',
           component: () => import('@/views/profile/ProfileView.vue'),
-          meta: { title: '我的信息', requiresAuth: true, meSidebar: true },
+          meta: {title: '我的信息', requiresAuth: true, meSidebar: true},
         },
         {
           path: 'favorites',
           name: 'favorites',
           component: () => import('@/views/favorite/FavoriteListView.vue'),
-          meta: { title: '我的收藏', requiresAuth: true, meSidebar: true },
+          meta: {title: '我的收藏', requiresAuth: true, meSidebar: true},
         },
         {
           // 支付发起跳板：调起支付后以 payUrl 跳转第三方支付页
           path: 'pay/:orderNo',
           name: 'pay',
-          component: () => import('@/views/order/OrderPlaceholderView.vue'),
-          meta: { title: '支付中' },
+          component: () => import('@/views/order/PayTransitView.vue'),
+          meta: {title: '支付中'},
         },
         {
           // 确认订单：承接节目详情交接的 programId 与 ticketCategoryId
           path: 'orders/confirm',
           name: 'order-confirm',
           component: () => import('@/views/order/OrderConfirmView.vue'),
-          meta: { title: '确认订单', requiresAuth: true },
+          meta: {title: '确认订单', requiresAuth: true},
         },
         {
           path: 'orders/:orderNo',
           name: 'order-detail',
           component: () => import('@/views/order/OrderDetailView.vue'),
-          meta: { title: '订单详情', requiresAuth: true },
+          meta: {title: '订单详情', requiresAuth: true},
         },
       ],
     },
@@ -89,7 +89,7 @@ router.beforeEach((to, from) => {
   const auth = useAuthStore()
   if (to.meta.requiresAuth && !auth.isLoggedIn) {
     openLoginModal(to.fullPath)
-    return from.matched.length === 0 ? { path: '/' } : false
+    return from.matched.length === 0 ? {path: '/'} : false
   }
   return true
 })
