@@ -1,39 +1,39 @@
-<script setup lang="ts">
-import { RouterLink } from 'vue-router'
+<script lang="ts" setup>
+import {RouterLink} from 'vue-router'
 
 const COLUMNS = [
   {
     title: '发现',
     links: [
-      { label: '首页推荐', to: '/' },
-      { label: '演出检索', to: '/search' },
-      { label: 'AI 助手', to: '/assistant' },
+      {label: '首页推荐', to: '/'},
+      {label: '演出检索', to: '/search'},
+      {label: 'AI 助手', to: '/assistant'},
     ],
   },
   {
     title: '我的',
     links: [
-      { label: '我的订单', to: '/orders' },
-      { label: '我的收藏', to: '/favorites' },
-      { label: '我的信息', to: '/profile' },
+      {label: '我的订单', to: '/orders'},
+      {label: '我的收藏', to: '/favorites'},
+      {label: '我的信息', to: '/profile'},
     ],
   },
 ] as const
 </script>
 
 <template>
-  <footer class="site-foot" aria-label="页脚">
+  <footer aria-label="页脚" class="site-foot">
     <div class="site-foot__inner">
       <div class="site-foot__brand">
-        <RouterLink class="site-foot__logo" to="/" aria-label="聚票首页">
-          <span class="site-foot__mark" aria-hidden="true">
+        <RouterLink aria-label="聚票首页" class="site-foot__logo" to="/">
+          <span aria-hidden="true" class="site-foot__mark">
             <svg viewBox="0 0 24 24">
               <path
                 d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"
               />
-              <path d="M13 5v2" />
-              <path d="M13 17v2" />
-              <path d="M13 11v2" />
+              <path d="M13 5v2"/>
+              <path d="M13 17v2"/>
+              <path d="M13 11v2"/>
             </svg>
           </span>
           <span class="site-foot__wordmark">
@@ -50,8 +50,8 @@ const COLUMNS = [
       <nav
         v-for="column in COLUMNS"
         :key="column.title"
-        class="site-foot__col"
         :aria-label="column.title"
+        class="site-foot__col"
       >
         <h2>{{ column.title }}</h2>
         <ul>
@@ -61,7 +61,7 @@ const COLUMNS = [
         </ul>
       </nav>
 
-      <nav class="site-foot__col" aria-label="帮助">
+      <nav aria-label="帮助" class="site-foot__col">
         <h2>帮助</h2>
         <ul>
           <li><a href="#">购票须知</a></li>
@@ -73,7 +73,7 @@ const COLUMNS = [
   </footer>
 </template>
 
-<style scoped lang="scss">
+<style lang="scss" scoped>
 .site-foot {
   margin-top: auto;
   background: var(--tk-color-surface);

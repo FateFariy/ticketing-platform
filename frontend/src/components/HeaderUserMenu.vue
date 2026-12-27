@@ -1,19 +1,19 @@
-<script setup lang="ts">
-import { computed, ref } from 'vue'
-import { useRouter } from 'vue-router'
+<script lang="ts" setup>
+import {computed, ref} from 'vue'
+import {useRouter} from 'vue-router'
 
-import { logout } from '@/api/user'
+import {logout} from '@/api/user'
 import UserAvatar from '@/components/UserAvatar.vue'
-import { useAuthStore } from '@/stores/auth'
+import {useAuthStore} from '@/stores/auth'
 import ChangePasswordDialog from '@/views/profile/components/ChangePasswordDialog.vue'
 
 /** 菜单命令与展示文案 */
 const MENU_ITEMS = [
-  { command: 'orders', label: '我的订单' },
-  { command: 'favorites', label: '我的收藏' },
-  { command: 'profile', label: '我的信息' },
-  { command: 'password', label: '修改密码' },
-  { command: 'logout', label: '退出登录' },
+  {command: 'orders', label: '我的订单'},
+  {command: 'favorites', label: '我的收藏'},
+  {command: 'profile', label: '我的信息'},
+  {command: 'password', label: '修改密码'},
+  {command: 'logout', label: '退出登录'},
 ] as const
 
 type MenuCommand = (typeof MENU_ITEMS)[number]['command']
@@ -58,15 +58,15 @@ async function handleCommand(command: MenuCommand): Promise<void> {
 
 <template>
   <el-dropdown
-    trigger="click"
     placement="bottom-end"
     popper-class="tk-user-menu-popper"
+    trigger="hover"
     @command="handleCommand"
   >
-    <button class="tk-user-menu__trigger" type="button" aria-label="用户菜单">
+    <button aria-label="用户菜单" class="tk-user-menu__trigger" type="button">
       <span class="tk-user-menu__name">{{ displayName }}</span>
-      <UserAvatar class="tk-user-menu__avatar" :src="avatarUrl" :text="avatarText" />
-      <span class="tk-user-menu__caret" aria-hidden="true">▾</span>
+      <UserAvatar :src="avatarUrl" :text="avatarText" class="tk-user-menu__avatar"/>
+      <span aria-hidden="true" class="tk-user-menu__caret">▾</span>
     </button>
 
     <template #dropdown>
@@ -83,10 +83,10 @@ async function handleCommand(command: MenuCommand): Promise<void> {
     </template>
   </el-dropdown>
 
-  <ChangePasswordDialog v-model="passwordDialogVisible" />
+  <ChangePasswordDialog v-model="passwordDialogVisible"/>
 </template>
 
-<style scoped lang="scss">
+<style lang="scss" scoped>
 .tk-user-menu__trigger {
   display: flex;
   align-items: center;
@@ -96,13 +96,8 @@ async function handleCommand(command: MenuCommand): Promise<void> {
   cursor: pointer;
   background: none;
   border: 0;
+  outline: none;
   border-radius: 999px;
-  transition: background 0.16s;
-
-  &:hover,
-  &:focus-visible {
-    background: rgb(18 19 22 / 4%);
-  }
 }
 
 .tk-user-menu__avatar {
@@ -133,9 +128,9 @@ async function handleCommand(command: MenuCommand): Promise<void> {
 .tk-user-menu-popper.el-dropdown__popper {
   max-width: min(240px, calc(100vw - var(--tk-space-8)));
   background: var(--tk-color-panel);
-  border: 1px solid var(--tk-color-border);
+  border: 0;
   border-radius: var(--tk-radius-md);
-  box-shadow: var(--tk-shadow-panel);
+  box-shadow: none;
 
   .el-dropdown-menu__item {
     color: var(--tk-color-text-secondary);

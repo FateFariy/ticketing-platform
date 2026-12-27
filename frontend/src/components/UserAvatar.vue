@@ -1,5 +1,5 @@
-<script setup lang="ts">
-import { ref, watch } from 'vue'
+<script lang="ts" setup>
+import {ref, watch} from 'vue'
 
 interface Props {
   /** 头像地址，非空时优先展示图片 */
@@ -23,13 +23,13 @@ watch(
 </script>
 
 <template>
-  <span class="user-avatar" aria-hidden="true">
-    <img v-if="src && !failed" class="user-avatar__img" :src="src" alt="" @error="failed = true" />
+  <span aria-hidden="true" class="user-avatar">
+    <img v-if="src && !failed" :src="src" alt="" class="user-avatar__img" @error="failed = true"/>
     <template v-else>{{ text }}</template>
   </span>
 </template>
 
-<style scoped lang="scss">
+<style lang="scss" scoped>
 .user-avatar {
   display: grid;
   flex: none;

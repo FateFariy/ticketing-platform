@@ -1,11 +1,11 @@
-<script setup lang="ts">
-import { ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+<script lang="ts" setup>
+import {ref, watch} from 'vue'
+import {useRouter} from 'vue-router'
 
-import { BizError } from '@/api/http'
-import { login as loginRequest, register as registerRequest } from '@/api/user'
-import { useAuthStore } from '@/stores/auth'
-import { close, loginModalState } from '@/stores/loginModal'
+import {BizError} from '@/api/http'
+import {login as loginRequest, register as registerRequest} from '@/api/user'
+import {useAuthStore} from '@/stores/auth'
+import {close, loginModalState} from '@/stores/loginModal'
 
 type AuthView = 'login' | 'register'
 
@@ -43,7 +43,7 @@ function switchView(next: AuthView): void {
   loginError.value = ''
   regError.value = ''
   const heading = next === 'login' ? loginHeading.value : registerHeading.value
-  heading?.focus({ preventScroll: true })
+  heading?.focus({preventScroll: true})
 }
 
 /** 关闭弹窗后复位视图、演示预填与两态提示 */
@@ -84,7 +84,7 @@ async function handleLoginSubmit(): Promise<void> {
   }
   submitting.value = true
   try {
-    const resp = await loginRequest({ mobile: mobile.value.trim(), password: password.value })
+    const resp = await loginRequest({mobile: mobile.value.trim(), password: password.value})
     auth.login(resp)
     const redirect = loginModalState.redirect
     close()
@@ -131,8 +131,8 @@ async function handleRegisterSubmit(): Promise<void> {
   const registerName = regName.value.trim()
   const registerPassword = regPassword.value
   try {
-    await registerRequest({ mobile: registerMobile, name: registerName, password: registerPassword })
-    const resp = await loginRequest({ mobile: registerMobile, password: registerPassword })
+    await registerRequest({mobile: registerMobile, name: registerName, password: registerPassword})
+    const resp = await loginRequest({mobile: registerMobile, password: registerPassword})
     auth.login(resp)
     const redirect = loginModalState.redirect
     close()
@@ -154,10 +154,10 @@ async function handleRegisterSubmit(): Promise<void> {
   <Teleport to="body">
     <div
       v-if="loginModalState.visible"
+      :aria-label="view === 'login' ? '登录' : '注册'"
+      aria-modal="true"
       class="login-modal"
       role="dialog"
-      aria-modal="true"
-      :aria-label="view === 'login' ? '登录' : '注册'"
     >
       <div class="login-modal__scrim"></div>
       <section class="login-modal__panel">
@@ -166,10 +166,10 @@ async function handleRegisterSubmit(): Promise<void> {
             <b>聚票</b>
             <span>Performing Arts</span>
           </div>
-          <h2 class="login-modal__art-headline">好演出，<br />不用抢</h2>
+          <h2 class="login-modal__art-headline">好演出，<br/>不用抢</h2>
           <p class="login-modal__art-sub">一站选座 · 安心入场</p>
           <p class="login-modal__art-desc">实时余票 · 电子票核验 · 15 分钟占座</p>
-          <div class="login-modal__art-rule" aria-hidden="true"></div>
+          <div aria-hidden="true" class="login-modal__art-rule"></div>
           <div class="login-modal__art-stats">
             <div>
               <strong>10 万+</strong>
@@ -184,7 +184,8 @@ async function handleRegisterSubmit(): Promise<void> {
         </div>
 
         <div class="login-modal__panel-body">
-          <button class="login-modal__close" type="button" aria-label="关闭" @click="close">×</button>
+          <button aria-label="关闭" class="login-modal__close" type="button" @click="close">×
+          </button>
 
           <form
             v-if="view === 'login'"
@@ -196,33 +197,33 @@ async function handleRegisterSubmit(): Promise<void> {
             <input
               ref="mobileInput"
               v-model="mobile"
+              aria-label="手机号"
               class="login-modal__input"
-              type="tel"
               inputmode="numeric"
               maxlength="11"
               placeholder="请输入 11 位手机号"
-              aria-label="手机号"
+              type="tel"
             />
             <input
               ref="passwordInput"
               v-model="password"
+              aria-label="密码"
               class="login-modal__input"
-              type="password"
               maxlength="20"
               placeholder="请输入密码（6-20 位）"
-              aria-label="密码"
+              type="password"
             />
             <p v-if="loginError" class="login-modal__error" role="alert">{{ loginError }}</p>
 
-            <button class="login-modal__submit" type="submit" :disabled="submitting">登录</button>
+            <button :disabled="submitting" class="login-modal__submit" type="submit">登录</button>
 
             <div class="login-modal__foot">
               <span
-                >还没有账号？<button
-                  class="login-modal__link"
-                  type="button"
-                  @click="switchView('register')"
-                >
+              >还没有账号？<button
+                class="login-modal__link"
+                type="button"
+                @click="switchView('register')"
+              >
                   立即注册
                 </button></span
               >
@@ -236,69 +237,69 @@ async function handleRegisterSubmit(): Promise<void> {
             <input
               ref="regNameInput"
               v-model="regName"
+              aria-label="昵称"
               class="login-modal__input"
-              type="text"
               maxlength="20"
               placeholder="请输入昵称（2-20 位）"
-              aria-label="昵称"
+              type="text"
             />
             <input
               ref="regMobileInput"
               v-model="regMobile"
+              aria-label="手机号"
               class="login-modal__input"
-              type="tel"
               inputmode="numeric"
               maxlength="11"
               placeholder="请输入 11 位手机号"
-              aria-label="手机号"
+              type="tel"
             />
             <div class="login-modal__code-row">
               <input
+                aria-label="验证码"
                 class="login-modal__input"
-                type="text"
                 inputmode="numeric"
                 maxlength="6"
                 placeholder="请输入验证码"
-                aria-label="验证码"
+                type="text"
               />
               <button class="login-modal__code-btn" type="button">获取验证码</button>
             </div>
             <input
               ref="regPasswordInput"
               v-model="regPassword"
+              aria-label="密码"
               class="login-modal__input"
-              type="password"
               maxlength="20"
               placeholder="6-20 位密码，需包含字母与数字"
-              aria-label="密码"
+              type="password"
             />
             <input
               ref="regConfirmInput"
               v-model="regConfirmPassword"
+              aria-label="确认密码"
               class="login-modal__input"
-              type="password"
               maxlength="20"
               placeholder="请再次输入密码"
-              aria-label="确认密码"
+              type="password"
             />
             <p v-if="regError" class="login-modal__error" role="alert">{{ regError }}</p>
 
             <p class="login-modal__terms">
               注册即表示同意<span class="login-modal__terms-link">《用户协议》</span>与<span
-                class="login-modal__terms-link"
-                >《隐私政策》</span
-              >
+              class="login-modal__terms-link"
+            >《隐私政策》</span
+            >
             </p>
 
-            <button class="login-modal__submit" type="submit" :disabled="submitting">注册</button>
+            <button :disabled="submitting" class="login-modal__submit" type="submit">注册</button>
 
             <div class="login-modal__foot">
               <span
-                >已有账号？<button
-                  class="login-modal__link"
-                  type="button"
-                  @click="switchView('login')"
-                >
+              >已有账号？<button
+                class="login-modal__link"
+                type="button"
+                @click="switchView('login')"
+              >
                   返回登录
                 </button></span
               >
@@ -310,7 +311,7 @@ async function handleRegisterSubmit(): Promise<void> {
   </Teleport>
 </template>
 
-<style scoped lang="scss">
+<style lang="scss" scoped>
 .login-modal {
   position: fixed;
   inset: 0;
@@ -461,9 +462,8 @@ async function handleRegisterSubmit(): Promise<void> {
   border: 0;
   border-radius: var(--tk-radius-sm);
   cursor: pointer;
-  transition:
-    background 0.16s,
-    color 0.16s;
+  transition: background 0.16s,
+  color 0.16s;
 
   &:hover {
     color: var(--tk-color-text);
@@ -498,10 +498,9 @@ async function handleRegisterSubmit(): Promise<void> {
   border: 1px solid var(--tk-color-border);
   border-radius: var(--tk-radius-sm);
   outline: none;
-  transition:
-    border-color 0.16s,
-    background 0.16s,
-    box-shadow 0.16s;
+  transition: border-color 0.16s,
+  background 0.16s,
+  box-shadow 0.16s;
 
   &::placeholder {
     color: var(--tk-color-text-muted);
@@ -613,9 +612,8 @@ async function handleRegisterSubmit(): Promise<void> {
   border: 1px solid var(--tk-color-border);
   border-radius: var(--tk-radius-sm);
   cursor: pointer;
-  transition:
-    border-color 0.16s,
-    background 0.16s;
+  transition: border-color 0.16s,
+  background 0.16s;
 
   &:hover {
     background: var(--tk-color-selected-soft);

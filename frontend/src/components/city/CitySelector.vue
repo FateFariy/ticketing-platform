@@ -1,8 +1,8 @@
-<script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+<script lang="ts" setup>
+import {computed, nextTick, onBeforeUnmount, onMounted, ref} from 'vue'
 
-import { ALL_CITIES, HOT_CITIES, NATIONWIDE } from '@/constants/cities'
-import type { CityOption } from '@/constants/cities'
+import type {CityOption} from '@/constants/cities'
+import {ALL_CITIES, HOT_CITIES, NATIONWIDE} from '@/constants/cities'
 
 const props = defineProps<{ modelValue: string; triggerLabel?: string }>()
 const emit = defineEmits<{ (e: 'update:modelValue', value: string): void }>()
@@ -14,7 +14,7 @@ const searchInput = ref<HTMLInputElement | null>(null)
 const root = ref<HTMLElement | null>(null)
 
 /** 全国常驻项：拼音固定为 quanguo */
-const NATIONWIDE_OPTION: CityOption = { name: NATIONWIDE, pinyin: 'quanguo' }
+const NATIONWIDE_OPTION: CityOption = {name: NATIONWIDE, pinyin: 'quanguo'}
 
 /** 热门分组：全国常驻首项，其后为热门城市 */
 const hotOptions = computed<CityOption[]>(() => [NATIONWIDE_OPTION, ...HOT_CITIES])
@@ -177,35 +177,35 @@ onBeforeUnmount(() => {
 <template>
   <div ref="root" class="city-selector">
     <button
+      :aria-expanded="isOpen"
+      aria-haspopup="dialog"
       class="city-selector__trigger"
       type="button"
-      aria-haspopup="dialog"
-      :aria-expanded="isOpen"
       @click="togglePanel"
     >
       <span class="city-selector__label">{{ triggerLabel ?? modelValue }}</span>
-      <span class="city-selector__arrow" :class="{ 'is-open': isOpen }" aria-hidden="true">▾</span>
+      <span :class="{ 'is-open': isOpen }" aria-hidden="true" class="city-selector__arrow">▾</span>
     </button>
 
     <div
       v-if="isOpen"
+      aria-label="选择城市"
       class="city-selector__panel"
       role="dialog"
-      aria-label="选择城市"
       @keydown="handleKeydown"
     >
       <div class="city-selector__search">
-        <svg viewBox="0 0 16 16" aria-hidden="true">
+        <svg aria-hidden="true" viewBox="0 0 16 16">
           <circle cx="7" cy="7" r="4.6" stroke-width="1.4"></circle>
-          <path d="M10.4 10.4 14 14" stroke-width="1.4" stroke-linecap="round"></path>
+          <path d="M10.4 10.4 14 14" stroke-linecap="round" stroke-width="1.4"></path>
         </svg>
         <input
           ref="searchInput"
           v-model="query"
-          class="city-selector__input"
-          type="text"
-          placeholder="搜索城市或拼音"
           aria-label="搜索城市"
+          class="city-selector__input"
+          placeholder="搜索城市或拼音"
+          type="text"
           @input="resetHighlight"
         />
       </div>
@@ -216,15 +216,15 @@ onBeforeUnmount(() => {
           <div
             v-for="(option, index) in filteredHot"
             :key="option.name"
-            class="city-selector__chip"
+            :aria-selected="option.name === modelValue"
             :class="{
               'is-active': option.name === modelValue,
               'is-highlighted': index === activeIndex,
             }"
+            class="city-selector__chip"
             role="option"
-            :aria-selected="option.name === modelValue"
-            @mouseenter="setHighlight(index)"
             @click="selectOption(option)"
+            @mouseenter="setHighlight(index)"
           >
             {{ option.name }}
           </div>
@@ -235,21 +235,21 @@ onBeforeUnmount(() => {
           <div
             v-for="(option, index) in filteredAll"
             :key="option.name"
-            class="city-selector__chip"
+            :aria-selected="option.name === modelValue"
             :class="{
               'is-active': option.name === modelValue,
               'is-highlighted': filteredHot.length + index === activeIndex,
             }"
+            class="city-selector__chip"
             role="option"
-            :aria-selected="option.name === modelValue"
-            @mouseenter="setHighlight(filteredHot.length + index)"
             @click="selectOption(option)"
+            @mouseenter="setHighlight(filteredHot.length + index)"
           >
             {{ option.name }}
           </div>
         </div>
 
-        <p class="city-selector__empty" :class="{ 'is-on': query.trim() && !hasCityMatch }">
+        <p :class="{ 'is-on': query.trim() && !hasCityMatch }" class="city-selector__empty">
           没有找到匹配的城市
         </p>
       </div>
@@ -259,7 +259,7 @@ onBeforeUnmount(() => {
   </div>
 </template>
 
-<style scoped lang="scss">
+<style lang="scss" scoped>
 .city-selector {
   position: relative;
   z-index: 20;
@@ -278,9 +278,8 @@ onBeforeUnmount(() => {
   border: none;
   border-radius: var(--tk-radius-sm);
   cursor: pointer;
-  transition:
-    color 0.16s,
-    background 0.16s;
+  transition: color 0.16s,
+  background 0.16s;
 
   &:hover {
     color: var(--tk-color-primary);
@@ -296,9 +295,8 @@ onBeforeUnmount(() => {
 .city-selector__arrow {
   font-size: 10px;
   color: var(--tk-color-text-secondary);
-  transition:
-    color 160ms ease,
-    rotate 200ms ease;
+  transition: color 160ms ease,
+  rotate 200ms ease;
 
   .city-selector__trigger:hover & {
     color: var(--tk-color-primary);

@@ -1,6 +1,6 @@
-<script setup lang="ts">
-import { Picture } from '@element-plus/icons-vue'
-import { computed, ref, watch } from 'vue'
+<script lang="ts" setup>
+import {Picture} from '@element-plus/icons-vue'
+import {computed, ref, watch} from 'vue'
 
 interface Props {
   /** 为空时由占位内容占满整个填充框 */
@@ -57,38 +57,42 @@ function setFallback(value: boolean): void {
 
 <template>
   <el-image
-    class="image-with-fallback"
-    :src="src"
     :alt="alt"
     :fit="fit"
     :loading="loading"
-    @load="handleLoad"
+    :src="src"
+    class="image-with-fallback"
     @error="handleError"
+    @load="handleLoad"
   >
     <template #placeholder>
       <div
         v-if="state === 'loading'"
+        aria-busy="true"
         class="image-with-fallback__loading"
         role="status"
-        aria-busy="true"
       >
         <span class="image-with-fallback__sr-only">图片加载中</span>
       </div>
       <div v-else class="image-with-fallback__fallback" role="status">
-        <el-icon :size="fallbackIconSize" aria-hidden="true"><Picture /></el-icon>
+        <el-icon :size="fallbackIconSize" aria-hidden="true">
+          <Picture/>
+        </el-icon>
         <span>{{ fallbackText }}</span>
       </div>
     </template>
     <template #error>
       <div class="image-with-fallback__fallback" role="status">
-        <el-icon :size="fallbackIconSize" aria-hidden="true"><Picture /></el-icon>
+        <el-icon :size="fallbackIconSize" aria-hidden="true">
+          <Picture/>
+        </el-icon>
         <span>{{ fallbackText }}</span>
       </div>
     </template>
   </el-image>
 </template>
 
-<style scoped lang="scss">
+<style lang="scss" scoped>
 .image-with-fallback {
   position: relative;
   display: block;

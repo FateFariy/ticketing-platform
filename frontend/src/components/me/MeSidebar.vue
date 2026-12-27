@@ -1,12 +1,12 @@
-<script setup lang="ts">
-import { computed, ref } from 'vue'
-import { RouterLink, useRoute, useRouter } from 'vue-router'
+<script lang="ts" setup>
+import {computed, ref} from 'vue'
+import {RouterLink, useRoute, useRouter} from 'vue-router'
 
-import { logout } from '@/api/user'
+import {logout} from '@/api/user'
 import UserAvatar from '@/components/UserAvatar.vue'
-import { useAuthStore } from '@/stores/auth'
+import {useAuthStore} from '@/stores/auth'
 import ChangePasswordDialog from '@/views/profile/components/ChangePasswordDialog.vue'
-import { maskMobile } from '@/views/profile/utils/profileFormat'
+import {maskMobile} from '@/views/profile/utils/profileFormat'
 
 const auth = useAuthStore()
 const route = useRoute()
@@ -28,9 +28,9 @@ const avatarText = computed(
 
 /** 个人中心三项导航 */
 const navItems = [
-  { path: '/orders', label: '我的订单' },
-  { path: '/favorites', label: '我的收藏' },
-  { path: '/profile', label: '我的信息' },
+  {path: '/orders', label: '我的订单'},
+  {path: '/favorites', label: '我的收藏'},
+  {path: '/profile', label: '我的信息'},
 ] as const
 
 /** 修改密码弹窗显隐 */
@@ -48,22 +48,22 @@ async function handleLogout(): Promise<void> {
 </script>
 
 <template>
-  <aside class="me-sidebar" aria-label="个人中心">
+  <aside aria-label="个人中心" class="me-sidebar">
     <div class="me-sidebar__identity">
-      <UserAvatar class="me-sidebar__avatar" :src="avatarUrl" :text="avatarText" />
+      <UserAvatar :src="avatarUrl" :text="avatarText" class="me-sidebar__avatar"/>
       <div class="me-sidebar__user">
         <span class="me-sidebar__name">{{ displayName }}</span>
         <span v-if="maskedMobile" class="me-sidebar__mobile">{{ maskedMobile }}</span>
       </div>
     </div>
 
-    <nav class="me-sidebar__nav" aria-label="个人中心导航">
+    <nav aria-label="个人中心导航" class="me-sidebar__nav">
       <RouterLink
         v-for="item in navItems"
         :key="item.path"
-        class="me-sidebar__link"
         :class="{ 'is-active': route.path === item.path }"
         :to="item.path"
+        class="me-sidebar__link"
       >
         {{ item.label }}
       </RouterLink>
@@ -78,11 +78,11 @@ async function handleLogout(): Promise<void> {
       </button>
     </div>
 
-    <ChangePasswordDialog v-model="passwordDialogVisible" />
+    <ChangePasswordDialog v-model="passwordDialogVisible"/>
   </aside>
 </template>
 
-<style scoped lang="scss">
+<style lang="scss" scoped>
 .me-sidebar {
   display: flex;
   flex-direction: column;
@@ -154,9 +154,8 @@ async function handleLogout(): Promise<void> {
   font-weight: 500;
   text-decoration: none;
   border-radius: var(--tk-radius-sm);
-  transition:
-    background-color 0.16s ease,
-    color 0.16s ease;
+  transition: background-color 0.16s ease,
+  color 0.16s ease;
 
   &:hover {
     color: var(--tk-color-text);
@@ -198,9 +197,8 @@ async function handleLogout(): Promise<void> {
   border: 0;
   border-radius: var(--tk-radius-sm);
   cursor: pointer;
-  transition:
-    background-color 0.16s ease,
-    color 0.16s ease;
+  transition: background-color 0.16s ease,
+  color 0.16s ease;
 
   &:hover {
     color: var(--tk-color-text);
