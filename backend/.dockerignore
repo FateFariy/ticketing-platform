@@ -1,0 +1,4 @@
+bin/
+bench/bin/
+static/uploads/programs/
+*.log

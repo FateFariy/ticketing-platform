@@ -127,7 +127,7 @@ func TestMiddleware(t *testing.T) {
 				w.WriteHeader(http.StatusOK)
 			}
 
-			req := httptest.NewRequest(http.MethodGet, "/api/v1/orders", nil)
+			req := httptest.NewRequest(http.MethodGet, "/api/v1/order/list", nil)
 			if tt.header != "" {
 				req.Header.Set("Authorization", tt.header)
 			}
@@ -192,7 +192,7 @@ func TestMiddlewareTokenValidator(t *testing.T) {
 			called = true
 			w.WriteHeader(http.StatusOK)
 		}
-		req := httptest.NewRequest(http.MethodGet, "/api/v1/orders", nil)
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/order/list", nil)
 		req.Header.Set("Authorization", "Bearer "+token)
 		rec := httptest.NewRecorder()
 		Middleware(testSecret)(next)(rec, req)
@@ -208,7 +208,7 @@ func TestMiddlewareTokenValidator(t *testing.T) {
 			called = true
 			w.WriteHeader(http.StatusOK)
 		}
-		req := httptest.NewRequest(http.MethodGet, "/api/v1/orders", nil)
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/order/list", nil)
 		req.Header.Set("Authorization", "Bearer "+token)
 		rec := httptest.NewRecorder()
 		Middleware(testSecret, WithTokenValidator(v))(next)(rec, req)
@@ -237,7 +237,7 @@ func TestMiddlewareTokenValidator(t *testing.T) {
 				called = true
 				w.WriteHeader(http.StatusOK)
 			}
-			req := httptest.NewRequest(http.MethodGet, "/api/v1/orders", nil)
+			req := httptest.NewRequest(http.MethodGet, "/api/v1/order/list", nil)
 			req.Header.Set("Authorization", "Bearer "+token)
 			rec := httptest.NewRecorder()
 			Middleware(testSecret, WithTokenValidator(tt.validator))(next)(rec, req)

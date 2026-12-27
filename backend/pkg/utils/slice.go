@@ -188,3 +188,12 @@ func NonNil[T any](values []T) []T {
 	}
 	return values
 }
+
+func FindFunc[T any](values []*T, f func(c *T) bool) *T {
+	for _, value := range values {
+		if f(value) {
+			return value
+		}
+	}
+	return nil
+}
