@@ -1,15 +1,15 @@
-<script setup lang="ts">
-import { computed } from 'vue'
-import { RouterLink, useRoute } from 'vue-router'
+<script lang="ts" setup>
+import {computed} from 'vue'
+import {RouterLink, useRoute} from 'vue-router'
 
 import CitySelector from '@/components/city/CitySelector.vue'
 import HeaderUserMenu from '@/components/HeaderUserMenu.vue'
 import LoginModal from '@/components/LoginModal.vue'
 import MeSidebar from '@/components/me/MeSidebar.vue'
 import SiteFooter from '@/components/SiteFooter.vue'
-import { useAuthStore } from '@/stores/auth'
-import { useCityStore } from '@/stores/city'
-import { open as openLoginModal } from '@/stores/loginModal'
+import {useAuthStore} from '@/stores/auth'
+import {useCityStore} from '@/stores/city'
+import {open as openLoginModal} from '@/stores/loginModal'
 
 const auth = useAuthStore()
 const cityStore = useCityStore()
@@ -20,9 +20,9 @@ const showMeSidebar = computed(() => route.meta.meSidebar === true)
 
 /** 顶栏导航按当前路由高亮，离开对应页面后不再保持选中态 */
 const navItems = [
-  { path: '/', label: '首页' },
-  { path: '/search', label: '搜索' },
-  { path: '/assistant', label: 'AI 助手' },
+  {path: '/', label: '首页'},
+  {path: '/search', label: '搜索'},
+  {path: '/assistant', label: 'AI 助手'},
 ] as const
 
 /** 主动登录不记录回跳路径，登录后停留在当前页面 */
@@ -40,45 +40,45 @@ function handleLoginClick(): void {
           <span class="tk-brand__sub">Performing Arts</span>
         </RouterLink>
         <CitySelector
-          class="tk-header__city"
           :model-value="cityStore.city"
+          class="tk-header__city"
           @update:model-value="cityStore.selectCity"
         />
         <nav class="tk-nav">
           <RouterLink
             v-for="item in navItems"
             :key="item.path"
-            class="tk-nav__link"
             :class="{ 'is-active': route.path === item.path }"
             :to="item.path"
+            class="tk-nav__link"
           >
             {{ item.label }}
           </RouterLink>
         </nav>
 
         <div class="tk-header__right">
-          <HeaderUserMenu v-if="auth.isLoggedIn" />
+          <HeaderUserMenu v-if="auth.isLoggedIn"/>
           <button v-else class="tk-login" type="button" @click="handleLoginClick">登录</button>
         </div>
       </div>
     </header>
 
-    <main class="tk-main" :class="{ 'tk-main--me': showMeSidebar }">
-      <div class="tk-container" :class="{ 'tk-container--me': showMeSidebar }">
-        <MeSidebar v-if="showMeSidebar" />
+    <main :class="{ 'tk-main--me': showMeSidebar }" class="tk-main">
+      <div :class="{ 'tk-container--me': showMeSidebar }" class="tk-container">
+        <MeSidebar v-if="showMeSidebar"/>
         <div class="tk-content">
-          <router-view />
+          <router-view/>
         </div>
       </div>
     </main>
 
-    <SiteFooter />
+    <SiteFooter/>
 
-    <LoginModal />
+    <LoginModal/>
   </div>
 </template>
 
-<style scoped lang="scss">
+<style lang="scss" scoped>
 .tk-layout {
   display: flex;
   flex-direction: column;
@@ -195,9 +195,8 @@ function handleLoginClick(): void {
   border: 0;
   border-radius: 999px;
   cursor: pointer;
-  transition:
-    background 0.16s,
-    color 0.16s;
+  transition: background 0.16s,
+  color 0.16s;
 
   &:hover {
     color: var(--tk-color-on-primary);

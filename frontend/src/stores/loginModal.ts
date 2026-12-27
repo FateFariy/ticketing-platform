@@ -1,4 +1,4 @@
-import { reactive } from 'vue'
+import {reactive} from 'vue'
 
 /** 弹窗状态：显隐与登录后回跳路径，与登录态职责分离 */
 interface LoginModalState {

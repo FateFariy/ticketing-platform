@@ -1,9 +1,9 @@
-import { ref } from 'vue'
-import { defineStore } from 'pinia'
+import {ref} from 'vue'
+import {defineStore} from 'pinia'
 
-import { NATIONWIDE } from '@/constants/cities'
+import {NATIONWIDE} from '@/constants/cities'
 
-export { NATIONWIDE } from '@/constants/cities'
+export {NATIONWIDE} from '@/constants/cities'
 
 /** 当前城市持久化键 */
 const STORAGE_KEY = 'ticketing.city'
@@ -32,5 +32,5 @@ export const useCityStore = defineStore('city', () => {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(next))
   }
 
-  return { city, selectCity }
+  return {city, selectCity}
 })

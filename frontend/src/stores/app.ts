@@ -1,5 +1,5 @@
-import { computed, ref } from 'vue'
-import { defineStore } from 'pinia'
+import {computed, ref} from 'vue'
+import {defineStore} from 'pinia'
 
 /**
  * 全局应用状态 store。
@@ -21,5 +21,5 @@ export const useAppStore = defineStore('app', () => {
     loadingCount.value = Math.max(loadingCount.value - 1, 0)
   }
 
-  return { loadingCount, loading, startLoading, stopLoading }
+  return {loadingCount, loading, startLoading, stopLoading}
 })

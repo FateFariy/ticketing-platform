@@ -78,7 +78,7 @@ function parseDateTime(value: string): DateTimeParts | null {
   const weekday = WEEKDAY_LABELS[utcDate.getUTCDay()]
   if (!weekday) return null
 
-  return { month: monthText, day: dayText, hour: hourText, minute: minuteText, weekday }
+  return {month: monthText, day: dayText, hour: hourText, minute: minuteText, weekday}
 }
 
 /**
