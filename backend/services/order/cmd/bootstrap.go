@@ -79,12 +79,13 @@ func Build(c *config.Config) (*infra.Server, error) {
 	pay := rpc.NewPayClientFromConn(payConn)
 	createGuard := coord.NewIdempotencyGuard(rdb) // 仅创建订单使用短窗口守卫；支付与取消以订单状态裁定
 	limitCounter := storage.NewLimitCounter(rdb)
-	producer, err := mq.NewProducer(&c.RocketMQ)
+	orderEventsCfg := c.RocketMQ.Compose(c.OrderEvents)
+	producer, err := mq.NewProducer(&orderEventsCfg)
 	if err != nil {
 		return nil, fmt.Errorf("初始化 RocketMQ 生产者失败: %w", err)
 	}
-	logx.Infof("[order] RocketMQ 生产者已装配: topic=%s group=%s", c.RocketMQ.Topic, c.RocketMQ.Group)
-	delayCancelHandler, err := portmq.NewDelayCancelHandler(producer, c.DelayCancelMQ.Topic, time.Now)
+	logx.Infof("[order] RocketMQ 生产者已装配: topic=%s group=%s", c.OrderEvents.Topic, c.OrderEvents.Group)
+	delayCancelHandler, err := portmq.NewDelayCancelHandler(producer, c.DelayCancel.Topic, time.Now)
 	if err != nil {
 		return nil, fmt.Errorf("初始化延迟取消消息 Handler 失败: %w", err)
 	}
@@ -95,7 +96,7 @@ func Build(c *config.Config) (*infra.Server, error) {
 		dispatcher logic.OutboxDispatcher
 	)
 	if c.Outbox.Enabled {
-		cancelled, paid, refunded, err := portmq.NewOrderEventHandlers(producer, c.RocketMQ.Topic, limitCounter, time.Now)
+		cancelled, paid, refunded, err := portmq.NewOrderEventHandlers(producer, c.OrderEvents.Topic, limitCounter, time.Now)
 		if err != nil {
 			return nil, fmt.Errorf("构造订单事件 Handler 失败: %w", err)
 		}
@@ -120,11 +121,12 @@ func Build(c *config.Config) (*infra.Server, error) {
 	)
 
 	delayCancelConsumer := triggermq.NewDelayCancelConsumer(orderLogic)
-	delayConsumer, err := mq.NewConsumer(&c.DelayCancelMQ, delayCancelConsumer.Handle)
+	delayCancelCfg := c.RocketMQ.Compose(c.DelayCancel)
+	delayConsumer, err := mq.NewConsumer(&delayCancelCfg, delayCancelConsumer.Handle)
 	if err != nil {
 		return nil, fmt.Errorf("初始化延迟取消消费者失败: %w", err)
 	}
-	logx.Infof("[order] 延迟取消消费者已装配: topic=%s group=%s", c.DelayCancelMQ.Topic, c.DelayCancelMQ.Group)
+	logx.Infof("[order] 延迟取消消费者已装配: topic=%s group=%s", c.DelayCancel.Topic, c.DelayCancel.Group)
 
 	apiImpl := handler.NewOrderService(orderLogic)
 

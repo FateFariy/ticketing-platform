@@ -17,8 +17,9 @@ type Config struct {
 	IdempotentTTL     time.Duration         `json:",default=3s"`  // 下单幂等窗口
 	ProgramLimitCache ProgramLimitCacheConf // 节目限购阈值缓存配置
 	Outbox            OutboxConf            // outbox 中继配置
-	DelayCancelMQ     mq.Config             // 延迟取消定时消息消费配置
-	RocketMQ          mq.Config             // 领域事件发布配置
+	RocketMQ          mq.BaseConfig         // RocketMQ 连接配置
+	OrderEvents       mq.TopicConfig        // 领域事件发布主题配置
+	DelayCancel       mq.TopicConfig        // 延迟取消主题配置
 }
 
 // Validate 聚合订单服务专属配置校验
@@ -32,10 +33,16 @@ func (c Config) Validate() error {
 	if err := c.Outbox.validate(); err != nil {
 		return err
 	}
-	if err := c.DelayCancelMQ.Validate(); err != nil {
-		return fmt.Errorf("延迟取消 MQ 配置非法: %w", err)
+	if err := c.RocketMQ.Validate(); err != nil {
+		return fmt.Errorf("RocketMQ 连接配置非法: %w", err)
 	}
-	return c.RocketMQ.Validate()
+	if err := c.OrderEvents.Validate(); err != nil {
+		return fmt.Errorf("订单事件主题配置非法: %w", err)
+	}
+	if err := c.DelayCancel.Validate(); err != nil {
+		return fmt.Errorf("延迟取消主题配置非法: %w", err)
+	}
+	return nil
 }
 
 // ProgramLimitCacheConf 节目限购阈值缓存配置
