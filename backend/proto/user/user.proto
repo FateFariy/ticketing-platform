@@ -1,0 +1,43 @@
+syntax = "proto3";
+package user;
+option go_package = "github.com/swiftbit/ticketing-platform/pkg/grpc/gen/user;user";
+
+message VerifyTicketUserReq {
+  int64 userId = 1;
+  repeated int64 ticketUserIds = 2;
+}
+
+message VerifyTicketUserResp {
+  int32 code = 1;
+  string msg = 2;
+}
+
+// 只读收藏清单：gRPC 仅返回节目 ID 与总数
+message ListFavoriteReq {
+  int64 userId = 1;
+  int32 limit = 2;
+}
+
+message ListFavoriteResp {
+  int32 code = 1;
+  string msg = 2;
+  repeated int64 programIds = 3;
+}
+
+// 单点查询某用户是否已收藏某节目，供节目详情补齐收藏状态
+message IsFavoriteReq {
+  int64 userId = 1;
+  int64 programId = 2;
+}
+
+message IsFavoriteResp {
+  int32 code = 1;
+  string msg = 2;
+  bool isFavorite = 3;
+}
+
+service User {
+  rpc VerifyTicketUser(VerifyTicketUserReq) returns (VerifyTicketUserResp);
+  rpc ListFavorite(ListFavoriteReq) returns (ListFavoriteResp);
+  rpc IsFavorite(IsFavoriteReq) returns (IsFavoriteResp);
+}

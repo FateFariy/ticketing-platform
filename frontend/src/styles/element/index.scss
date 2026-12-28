@@ -1,0 +1,13 @@
+@forward 'element-plus/theme-chalk/src/common/var.scss' with (
+  $colors: (
+    'primary': (
+      'base': #1e3fff,
+    ),
+    'success': (
+      'base': #15803d,
+    ),
+    'danger': (
+      'base': #b3261e,
+    ),
+  ),
+);

@@ -1,0 +1,70 @@
+// Package adapter 声明 assistant 域依赖的仓储端口，实现落在 infrastructure/persistence
+package adapter
+
+import (
+	"context"
+	"time"
+
+	"github.com/swiftbit/ticketing-platform/services/assistant/internal/domain/model/entity"
+	"github.com/swiftbit/ticketing-platform/services/assistant/internal/domain/model/enum"
+)
+
+// ConversationRepository 会话仓储：持有会话执行权与租约的读写
+type ConversationRepository interface {
+	// SelectConversationByUser 按用户 ID 查询唯一会话，不存在时返回 ErrRunNotFound
+	SelectConversationByUser(ctx context.Context, userId int64) (*entity.Conversation, error)
+
+	// InsertConversation 按用户 ID 幂等插入会话，唯一键冲突时不做任何改动
+	InsertConversation(ctx context.Context, s *entity.Conversation) error
+
+	// UpdateConversationClaim 以单条条件更新抢占执行权，返回受影响行数，0 行表示抢占失败
+	UpdateConversationClaim(ctx context.Context, s *entity.Conversation) (int64, error)
+
+	// UpdateConversationLease 续租：仅当会话仍由 owner 持有时延长租约，返回受影响行数
+	UpdateConversationLease(ctx context.Context, conversationId, owner string, leaseExpireAt time.Time) (int64, error)
+
+	// DeleteConversationClaim 释放执行权：仅当会话仍由 owner 持有时清空执行权字段，返回受影响行数
+	DeleteConversationClaim(ctx context.Context, conversationId, owner string) (int64, error)
+}
+
+// ConversationTurnRepository 对话轮次仓储
+type ConversationTurnRepository interface {
+	// InsertTurn 写入一轮问答，answer 留空等待成功收口补写
+	InsertTurn(ctx context.Context, turn *entity.ConversationTurn) error
+
+	// UpdateTurnContent 以轮次实体按轮次 ID 与会话 ID 一次补写助手回答、节目卡快照与插入位置
+	UpdateTurnContent(ctx context.Context, turn *entity.ConversationTurn) error
+
+	// ListTurnByUser 按用户归属列出 created_at 不早于 since 的最近轮次，按 created_at 倒序返回；limit <= 0 时返回空切片
+	ListTurnByUser(ctx context.Context, userId int64, limit int, since time.Time) ([]*entity.ConversationTurn, error)
+
+	// DeleteTurnsBefore 软删除用户 created_at 早于 since 的轮次，返回受影响行数
+	DeleteTurnsBefore(ctx context.Context, userId int64, since time.Time) (int64, error)
+}
+
+// AgentRunRepository 轮次运行态仓储
+type AgentRunRepository interface {
+	// UpsertAgentRun 写入运行记录，冲突时刷新状态与终态字段
+	UpsertAgentRun(ctx context.Context, run *entity.AgentRun) error
+
+	// SelectAgentRunById 按用户与运行 ID 查询运行记录，未命中返回 6003
+	SelectAgentRunById(ctx context.Context, userId int64, runId string) (*entity.AgentRun, error)
+
+	// UpdateAgentRunTerminal 以运行实体更新终态：仅当该轮仍为 running 时按实体状态、最终文本、步数与结束时间条件更新，返回受影响行数
+	UpdateAgentRunTerminal(ctx context.Context, run *entity.AgentRun) (int64, error)
+}
+
+// UserPreferenceRepository 长期记忆偏好仓储
+type UserPreferenceRepository interface {
+	// ListUserPreferenceByUser 按更新时间倒序列出用户偏好；limit <= 0 时返回空切片
+	ListUserPreferenceByUser(ctx context.Context, userId int64, limit int) ([]*entity.UserPreference, error)
+
+	// UpsertUserPreferences 一次写入整批偏好，空切片直接返回，唯一键冲突时刷新用户原话与更新时间
+	UpsertUserPreferences(ctx context.Context, preferences []*entity.UserPreference) error
+
+	// DeleteUserPreferenceByIds 按偏好 ID 与用户归属物理删除；未传 preferenceIds 时清空该用户全部偏好，0 行视为成功
+	DeleteUserPreferenceByIds(ctx context.Context, userId int64, preferenceIds ...string) (int64, error)
+
+	// DeleteUserPreferenceBySlot 按槽位与取值物理删除；value 为空表示清空整个槽位，返回受影响行数
+	DeleteUserPreferenceBySlot(ctx context.Context, userId int64, slot enum.Slot, value string) (int64, error)
+}
